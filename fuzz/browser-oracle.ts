@@ -5,9 +5,12 @@
 //   pnpm fuzz:browser --runs 20000 --browsers chromium,firefox,webkit
 //   pnpm fuzz:browser --impl parse5 --seed 42
 //   pnpm fuzz:browser --browsers chromium --probe '<table><form>' --probe '<p>x'
+//   pnpm fuzz:browser --browsers chromium --skip-known --runs 20000
 //
 // --probe prints the browser's tree next to ours for the given inputs and
 // exits, without fuzzing; --probe-file takes a JSON array of inputs instead.
+// --skip-known leaves out inputs that can hit a documented Chromium deviation
+// from the spec (KNOWN_CHROMIUM_DEVIATIONS), so what remains is actionable.
 //
 // Each divergence is minimized and written to fuzz/findings/. Exit code 1 if
 // anything diverged.
@@ -32,10 +35,50 @@ const { values: opts } = parseArgs({
     'max-findings': { type: 'string', default: '25' },
     probe: { type: 'string', multiple: true },
     'probe-file': { type: 'string' },
+    'skip-known': { type: 'boolean', default: false },
   },
 })
 
 const ENGINES: Record<string, BrowserType> = { chromium, firefox, webkit }
+
+// Legacy named character references (no semicolon), from the spec's entities.json.
+const LEGACY_REFS = Object.keys(JSON.parse(readFileSync(new URL('../scripts/data/entities.json', import.meta.url), 'utf8')))
+  .filter((k) => !k.endsWith(';'))
+  .map((k) => k.slice(1))
+
+// Where Chromium 141 (Playwright 1.56.1) deviates from the current spec,
+// each confirmed with --probe; see docs/ARCHITECTURE.md ("Browser oracle
+// findings") for the evidence. Inputs matching any of these are skipped by
+// --skip-known.
+const KNOWN_CHROMIUM_DEVIATIONS: [string, (s: string) => boolean][] = [
+  ['processing instructions are bogus comments (pre-PI tokenizer)', (s) => /<\?/.test(s)],
+  ['"<" followed by U+0000 yields "<\uFFFD" in body text', (s) => /<\u0000/.test(s)],
+  [
+    'a legacy named reference followed by an alphanumeric is decoded in attribute values when any ";" follows later in the input',
+    (s) => new RegExp(`&(?:${LEGACY_REFS.join('|')})[0-9A-Za-z][\\s\\S]*;`).test(s),
+  ],
+  ['"<!" + a partial "DOCTYPE" is dropped, with text pending before it', (s) => /<!d(?!octype)/i.test(s)],
+  ['<command> is a void element', (s) => /<command\b/i.test(s)],
+  ['<search> is not in the special category', (s) => /<search\b/i.test(s)],
+  ['<![CDATA[ at an HTML or MathML text integration point is a bogus comment', (s) => /<!\[CDATA\[/.test(s) && /<(?:svg|math)\b/i.test(s)],
+  ['fragment parsing never clones the selected option into <selectedcontent>', (s) => /<selectedcontent\b/i.test(s)],
+  [
+    '"in template" handles base, basefont, bgsound, noframes and title as "any other start tag"',
+    (s) => /<template\b/i.test(s) && /<(?:base|basefont|bgsound|noframes|title)\b/i.test(s),
+  ],
+  ['U+0000 after a character reference in a quoted attribute value is kept, not replaced', (s) => /&[\s\S]*\u0000/.test(s)],
+]
+
+// Deviations no input filter can isolate; recognized on the minimized input.
+const FORMATTING = 'a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u'
+const KNOWN_MINIMIZED: [string, (s: string) => boolean][] = [
+  [
+    // The spec removes the 4th and later formatting elements met in the
+    // adoption agency's inner loop; Chromium stops the loop after 3 steps.
+    'adoption agency inner loop stops after 3 iterations',
+    (s) => new RegExp(`^(?:<[a-z][a-z0-9]*>){6,}(?:</(?:${FORMATTING})>)+$`, 'i').test(s),
+  ],
+]
 const FINDINGS_DIR = new URL('./findings/', import.meta.url).pathname
 
 type Mode = { scripting: boolean }
@@ -206,7 +249,12 @@ async function main() {
   const seeds = loadSuite('tree-construction')
     .filter((c) => c.fields['document-fragment'] === undefined)
     .map((c) => c.fields.data ?? '')
-  const inputs = [...new Set(fc.sample(seededHtmlArbitrary(seeds), { numRuns: runs, seed }))]
+  let inputs = [...new Set(fc.sample(seededHtmlArbitrary(seeds), { numRuns: runs, seed }))]
+  if (opts['skip-known']) {
+    const before = inputs.length
+    inputs = inputs.filter((s) => !KNOWN_CHROMIUM_DEVIATIONS.some(([, hit]) => hit(s)))
+    console.log(`--skip-known: ${before - inputs.length} of ${before} inputs could hit a known Chromium deviation`)
+  }
 
   console.log(`impl=${implName} seed=${seed} inputs=${inputs.length} browsers=${engines.map((e) => e.name).join(',')}`)
   mkdirSync(FINDINGS_DIR, { recursive: true })
@@ -214,6 +262,7 @@ async function main() {
   let findings = 0
   let engineDisagreements = 0
   const seen = new Set<string>()
+  const known = new Map<string, number>()
 
   for (const mode of [{ scripting: true }, { scripting: false }]) {
     for (let start = 0; start < inputs.length && findings < maxFindings; start += batchSize) {
@@ -248,6 +297,11 @@ async function main() {
           const key = `${engine.name}:${mode.scripting}:${minimal}`
           if (seen.has(key)) continue
           seen.add(key)
+          const knownAs = opts['skip-known'] ? KNOWN_MINIMIZED.find(([, hit]) => hit(minimal)) : undefined
+          if (knownAs) {
+            known.set(knownAs[0], (known.get(knownAs[0]) ?? 0) + 1)
+            continue
+          }
           findings++
           const [expected] = await engine.dump([minimal], mode)
           let minimalActual: string
@@ -269,6 +323,7 @@ async function main() {
     }
   }
 
+  for (const [label, n] of known) console.log(`known Chromium deviation (${n} minimized input(s)): ${label}`)
   console.log(`\n${findings} divergence(s) written to fuzz/findings/; ${engineDisagreements} input(s) where browsers disagreed with each other.`)
   await Promise.all(engines.map((e) => e.browser.close()))
   process.exitCode = findings > 0 ? 1 : 0

@@ -33,6 +33,7 @@ import {
   SEG_STRIDE,
   Tree,
 } from './arena.ts'
+import { parsePseudoAttrs } from './pseudo-attrs.ts'
 import * as G from './tags.ts'
 
 const T = TagId
@@ -201,6 +202,9 @@ export class TreeBuilder {
   private ctxNs = 0
   private ctxId = 0
 
+  /** Content patching: template -> [insertion target, start marker, end marker (0: none)]. */
+  private readonly patches = new Map<number, number[]>()
+
   // Output of place(): the appropriate place for inserting a node.
   private insParent = 0
   private insRef = 0
@@ -361,6 +365,7 @@ export class TreeBuilder {
     this.skipLF = false
     this.stopped = false
     this.isFragment = false
+    if (this.patches.size > 0) this.patches.clear()
   }
 
   private run(): void {
@@ -1223,8 +1228,15 @@ export class TreeBuilder {
       }
     }
     if (t.tag[target] === T.TEMPLATE && t.ns[target] === HTML && t.kind[target] === ELEMENT) {
-      target = t.c[target]!
-      ref = 0
+      const patch = this.patches.size > 0 ? this.patches.get(target) : undefined
+      if (patch === undefined) {
+        target = t.c[target]!
+        ref = 0
+      } else {
+        target = patch[0]!
+        const end = patch[2]!
+        ref = end !== 0 && t.parent[end] === target ? end : 0
+      }
     }
     if (target === this.redirectFrom) target = t.root
     this.insParent = target
@@ -1911,11 +1923,7 @@ export class TreeBuilder {
           this.mode = TEXT_MODE
           return false
         case T.TEMPLATE:
-          this.afeAppend(0)
-          this.framesetOk = false
-          this.mode = IN_TEMPLATE
-          this.pushTemplateMode(IN_TEMPLATE)
-          this.insertHtmlElement()
+          this.startTemplate()
           return false
         case T.HEAD:
           return false
@@ -1942,9 +1950,98 @@ export class TreeBuilder {
     return true
   }
 
+  private startTemplate(): void {
+    this.afeAppend(0)
+    this.framesetOk = false
+    this.mode = IN_TEMPLATE
+    this.pushTemplateMode(IN_TEMPLATE)
+    const t = this.tree
+    const n = this.createElement(HTML)
+    // The insertion location is computed before the template is pushed (after
+    // that, the appropriate place would be inside its contents).
+    this.place(0)
+    const parent = this.insParent
+    let ref = this.insRef
+    this.push(n)
+    if (this.tok.attrCount > 0) {
+      const i = this.attrIndexOf(n, 'for')
+      if (i >= 0) this.preparePatching(parent, n, t.attrValue(i))
+    }
+    if (ref !== 0 && t.parent[ref] !== parent) ref = 0
+    t.insertBefore(parent, n, ref)
+  }
+
+  /**
+   * Prepare content patching (<template for>): find the marker processing
+   * instructions named `name` under `scope`; the template's contents then go
+   * there instead of into its template contents.
+   */
+  private preparePatching(scope: number, template: number, name: string): void {
+    if (name === '') return
+    const t = this.tree
+    if (!this.isFragment && this.isHtml(scope, T.BODY) && t.parent[scope] === this.htmlEl && t.kind[scope] === ELEMENT) {
+      scope = this.htmlEl
+    }
+    let start = 0
+    let end = 0
+    for (let n = t.firstChild[scope]!; n !== 0; n = this.nextInTree(n, scope, false)) {
+      if (t.kind[n] !== NodeKind.PROCESSING_INSTRUCTION) continue
+      if (this.piAttr(n, 'name') !== name) continue
+      const target = t.localName(n)
+      if (target === 'marker') {
+        start = end = n
+        break
+      }
+      if (target === 'start') {
+        start = n
+        let nesting = 0
+        for (let sib = t.nextSibling[n]!; sib !== 0; sib = t.nextSibling[sib]!) {
+          if (t.kind[sib] !== NodeKind.PROCESSING_INSTRUCTION) continue
+          const st = t.localName(sib)
+          if (st === 'start') nesting++
+          else if (st === 'end') {
+            if (nesting === 0) {
+              end = sib
+              break
+            }
+            nesting--
+          }
+        }
+        break
+      }
+    }
+    if (start === 0) return
+    this.patches.set(template, [t.parent[start]!, start, end])
+    if (start === end) return
+    for (let n = t.nextSibling[start]!; n !== 0 && n !== end; ) {
+      const next = t.nextSibling[n]!
+      t.detach(n)
+      n = next
+    }
+  }
+
+  /** A processing instruction's pseudo-attribute (DOM "get a processing instruction attribute"). */
+  private piAttr(pi: number, name: string): string | null {
+    return parsePseudoAttrs(this.tree.data(pi))?.get(name) ?? null
+  }
+
   private endTemplate(): void {
     if (!this.hasTemplateOnStack()) return
     this.generateImpliedEndTagsThoroughly()
+    if (this.patches.size > 0) {
+      const t = this.tree
+      for (let i = this.openLen - 1; i >= 0; i--) {
+        const n = this.open[i]!
+        if (!this.isHtml(n, T.TEMPLATE)) continue
+        const patch = this.patches.get(n)
+        if (patch !== undefined) {
+          t.detach(patch[1]!)
+          if (patch[2] !== 0) t.detach(patch[2]!)
+          this.patches.delete(n)
+        }
+        break
+      }
+    }
     this.popUntil(T.TEMPLATE)
     this.clearFormattingToMarker()
     this.tmodesLen--

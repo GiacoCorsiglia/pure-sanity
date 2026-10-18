@@ -70,9 +70,65 @@ Pull-based, allocation-free, spec-exact (WHATWG §13.2.5).
   "historical reasons" rule).
 - Parse error reporting is **off the hot path**: optional and not needed for
   sanitization.
-- Conformance: 100% of `vendor/html5lib-tests/tokenizer/*.test` (excluding
-  only cases that test parse-error codes, if we don't implement them), via a
-  test-only adapter that converts tokens to the html5lib JSON format.
+- Conformance: 100% of `vendor/html5lib-tests/tokenizer/*.test` (7,049 runs;
+  `xmlViolation.test` excluded, it tests XML infoset coercion), parse errors
+  not compared. Plus a fast-check differential test against parse5's
+  tokenizer (`test/tokenizer-differential.test.ts`).
+
+#### API contract (for the tree builder)
+
+`src/tokenizer/index.ts`. One `Tokenizer` instance is reused across inputs
+(`reset(input, state?, lastStartTag?)`); `next()` returns a `TokenKind`:
+`EOF`, `CHARACTERS`, `NULL`, `START_TAG`, `END_TAG`, `COMMENT`, `DOCTYPE`,
+`PROCESSING_INSTRUCTION`. Token data lives in fields and is **only valid
+until the next `next()`**; copy what you keep.
+
+- **Strings** are `(start, end, inBuf)`: a range of `tok.input`, or of
+  `tok.buf` (a `Uint16Array`, reset by every `next()`) when `inBuf`.
+  Off the hot path, `text()`, `name()`, `attrName(i)`, `attrValue(i)`,
+  `publicId()`, `systemId()` and `str(start, end, inBuf)` materialize them.
+  Strings are fully preprocessed: CR/CRLF → LF, NUL → U+FFFD where the spec
+  says, character references decoded, tag/attribute/DOCTYPE names
+  ASCII-lowercased.
+- **Text**: `textStart/textEnd/textInBuf`. `CHARACTERS` runs are maximal
+  only within a state and may be split anywhere (at markup, at decoding
+  points, at an appropriate end tag), so treat consecutive runs as one
+  stream. `textWsLen` = count of leading tab/LF/FF/space; the run is
+  whitespace-only iff `textWsLen === textEnd - textStart`. U+0000 in the
+  data and CDATA section states is emitted as-is as separate `NULL` runs
+  (tree construction ignores them in body, replaces them in foreign
+  content); `CHARACTERS` never contains U+0000 in those states. Other
+  states already replaced NUL with U+FFFD.
+- **Tags**: `tagId` (`TagId.*`, 0 = unknown; then use `name()`),
+  `nameStart/nameEnd/nameInBuf`, `selfClosing`, `attrCount`, and
+  `attrs: Int32Array` with `ATTR_STRIDE` slots per attribute: name
+  start/end, value start/end, flags (`ATTR_NAME_IN_BUF`,
+  `ATTR_VALUE_IN_BUF`). Duplicate attributes are already dropped. End tags
+  carry attributes too (the spec keeps them; tree construction ignores them).
+  `src/tokenizer/tag-ids.ts` also has `TAG_NAMES`, `SVG_TAG_ADJUST` (by ID)
+  and `tagIdOf(name)`.
+- **Comments**: data in the text fields. **DOCTYPE**: name in the name
+  fields (`nameStart < 0` = missing), `publicStart/End/InBuf`,
+  `systemStart/End/InBuf` (`start < 0` = missing), `forceQuirks`.
+- **Processing instructions** (`<?target data?>`, in the current spec and
+  `dom.ts`): target in the name fields, data in the text fields. `<?xml…`
+  and `<?xml-stylesheet…` targets become bogus comments, per spec.
+- **State control**, between tokens: `setState(State.RCDATA | RAWTEXT |
+  SCRIPT_DATA | PLAINTEXT | DATA)` right after processing the start tag that
+  requires it (a start tag's own emission already set the state to DATA and
+  recorded it as the last start tag); `setLastStartTag(name)` for fragment
+  parsing contexts; `cdataAllowed = true` while there is an adjusted
+  current node not in the HTML namespace (must be current before the
+  `next()` that would reach `<![CDATA[`).
+- Every markup construct is tokenized to completion within one `next()`;
+  between calls the tokenizer is always in one of the `State` text states.
+- Parse errors are not reported. The tree builder must still do its own
+  token-level checks (e.g. acknowledging the self-closing flag).
+
+Generated files (commit generator and output together):
+`scripts/gen-tag-ids.ts` → `src/tokenizer/tag-ids.ts`;
+`scripts/gen-named-refs.ts` (from `scripts/data/entities.json`, the spec's
+`entities.json`) → `src/tokenizer/named-refs.ts`.
 
 ### 2. Tree builder on an arena (`src/tree/`)
 
@@ -141,7 +197,22 @@ Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
 ## Phases
 
 1. **Tokenizer** to 100% of the html5lib tokenizer suite, with a tokenizer-only
-   benchmark. ← *in progress*
+   benchmark. ✅ *done*: 7,049/7,049 html5lib runs, parse5 differential
+   green; `ours: tokenize` runs at about 2× htmlparser2's (non-spec) tokenizer
+   on every corpus case (≈90–100 MB/s on rich text, Node 22).
+   Future work, not done:
+   - Per-token overhead (~40–50 ns) dominates tag-heavy input: tag-name
+     hashing plus verification is ~30% of the messy case. Ideas: verify short
+     names by exact packed keys, a trie walk instead of hash and verify.
+   - Attribute names → integer IDs (for sanitizer allow lists), computed
+     while scanning like tag IDs.
+   - Decoded attribute values cost ~2 ns/unit to copy into `buf`
+     (`Uint16Array` stores are slow in V8); JS string slices + concat were
+     ~10× cheaper per unit in a micro-benchmark, at the cost of allocation.
+   - Optional parse-error reporting (codes and positions) for html5lib
+     `errors` coverage.
+   - The bench harness caps iterations at 2,000, so tiny inputs (plain text)
+     are measured mostly before full JIT optimization.
 2. **Tree builder** on the arena, driving the WPT ratchet to zero (except
    spec-pending cases, if any), plus differential tests green.
 3. **Serializer** + public `parseFragment` / round-trip property tests.

@@ -1,6 +1,6 @@
 // Throughput benchmark: our sanitizer vs. the libraries we aim to replace.
-//   npm run bench                 # everything
-//   npm run bench -- --only ours  # substring match on implementation name
+//   pnpm bench                 # everything
+//   pnpm bench --only ours     # substring match on implementation name
 //
 // Each case runs for a fixed time budget after warm-up, with an iteration cap
 // (isomorphic-dompurify exhausted an 8 GB heap in an uncapped loop on 509 KB).

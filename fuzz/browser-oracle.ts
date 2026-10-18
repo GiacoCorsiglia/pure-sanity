@@ -2,8 +2,8 @@
 // resulting trees against our parser (or parse5, to validate the harness).
 // Browsers are the ground truth: sanitized HTML is ultimately parsed by one.
 //
-//   npm run fuzz:browser -- --runs 20000 --browsers chromium,firefox,webkit
-//   npm run fuzz:browser -- --impl parse5 --seed 42
+//   pnpm fuzz:browser --runs 20000 --browsers chromium,firefox,webkit
+//   pnpm fuzz:browser --impl parse5 --seed 42
 //
 // Each divergence is minimized and written to fuzz/findings/. Exit code 1 if
 // anything diverged.

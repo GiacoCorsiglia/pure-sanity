@@ -5,6 +5,7 @@
   "description": "Zero-dependency, spec-compliant HTML sanitizer in TypeScript",
   "type": "module",
   "license": "MIT",
+  "packageManager": "pnpm@12.14.0",
   "exports": {
     ".": "./dist/index.js",
     "./package.json": "./package.json"

@@ -5,20 +5,18 @@ WHATWG-compliant parser. **Status: test harness only — the parser is a stub.**
 
 ## Development
 
-Requires Node ≥ 22.18 (tsdown's minimum). TypeScript 7 (the native compiler)
-type-checks; tsdown builds ESM + `.d.ts` into `dist/`.
+Requires Node ≥ 22.18 (tsdown's minimum) and pnpm (version pinned in
+`packageManager`; pnpm ≥ 9.7 or Corepack switches to it automatically).
+TypeScript 7 (the native compiler) type-checks; tsdown builds ESM + `.d.ts`
+into `dist/`.
 
 ```sh
-npm ci              # install from the lockfile
-npm run typecheck   # tsc 7, no emit
-npm test            # vitest
-npm run build       # tsdown
-npm run bench       # throughput vs. sanitize-html, DOMPurify, parse5
+pnpm install          # install from the lockfile
+pnpm typecheck        # tsc 7, no emit
+pnpm test             # vitest
+pnpm build            # tsdown
+pnpm bench            # throughput vs. sanitize-html, DOMPurify, parse5
 ```
-
-Use `npm ci` / `npm install` with the committed lockfile. Re-resolving the
-dependency tree from scratch (no lockfile) crashes npm 10 on tsdown's optional
-peer dependencies; regenerate the lockfile with `npx npm@11 install`.
 
 ## Testing strategy
 
@@ -28,15 +26,15 @@ browsers are the final judge.
 
 | Tier | What | Command | When |
 |---|---|---|---|
-| 1 | WPT tree-construction suite (1,870 cases × scripting on/off) with a ratchet baseline | `npm test` | Every PR |
-| 2 | Property tests: our tree == parse5's tree on generated inputs | `npm test` (`FC_RUNS=50000` for more) | Every PR |
-| 3 | Browser oracle: our tree == Chromium/Firefox/WebKit tree; divergences minimized to `fuzz/findings/` | `npm run fuzz:browser -- --runs 20000` | Short on PRs, long nightly |
+| 1 | WPT tree-construction suite (1,870 cases × scripting on/off) with a ratchet baseline | `pnpm test` | Every PR |
+| 2 | Property tests: our tree == parse5's tree on generated inputs | `pnpm test` (`FC_RUNS=50000` for more) | Every PR |
+| 3 | Browser oracle: our tree == Chromium/Firefox/WebKit tree; divergences minimized to `fuzz/findings/` | `pnpm fuzz:browser --runs 20000` | Short on PRs, long nightly |
 
 ### The ratchet baseline
 
 `test/baseline/<impl>.tree-construction.json` lists the WPT cases each
 implementation currently fails. A case outside the list must pass; a case in
-the list must still fail. When you fix cases, run `npm run baseline` and commit
+the list must still fail. When you fix cases, run `pnpm baseline` and commit
 the shrunken list — it can only get shorter.
 
 `parse5` runs through the same suite (`test/reference.test.ts`) to validate the
@@ -56,7 +54,7 @@ node --experimental-strip-types scripts/show-case.ts --impl parse5 'template.dat
 `vendor/wpt/` holds `.dat` files from
 [web-platform-tests](https://github.com/web-platform-tests/wpt) (3-Clause BSD,
 see `vendor/wpt/LICENSE.md`), pinned to the commit in `vendor/wpt/REVISION`.
-Refresh with `npm run update-wpt [sha]`.
+Refresh with `pnpm update-wpt [sha]`.
 
 ## Not yet built
 

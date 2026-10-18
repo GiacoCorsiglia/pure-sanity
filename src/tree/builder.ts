@@ -195,6 +195,12 @@ export class TreeBuilder {
   private stopped = false
   private isFragment = false
 
+  // The last fragment context string, parsed (so a repeated context allocates nothing).
+  private ctxString = ''
+  private ctxLocal = ''
+  private ctxNs = 0
+  private ctxId = 0
+
   // Output of place(): the appropriate place for inserting a node.
   private insParent = 0
   private insRef = 0
@@ -229,11 +235,17 @@ export class TreeBuilder {
     this.isFragment = true
     t.root = t.alloc(NodeKind.FRAGMENT)
 
-    const sp = context.indexOf(' ')
-    const prefix = sp < 0 ? '' : context.slice(0, sp)
-    const local = sp < 0 ? context : context.slice(sp + 1)
-    const ns = prefix === 'svg' ? SVG : prefix === 'math' ? MATHML : HTML
-    const id = tagIdOf(local.toLowerCase())
+    if (context !== this.ctxString) {
+      const sp = context.indexOf(' ')
+      const prefix = sp < 0 ? '' : context.slice(0, sp)
+      this.ctxLocal = sp < 0 ? context : context.slice(sp + 1)
+      this.ctxNs = prefix === 'svg' ? SVG : prefix === 'math' ? MATHML : HTML
+      this.ctxId = tagIdOf(this.ctxLocal.toLowerCase())
+      this.ctxString = context
+    }
+    const local = this.ctxLocal
+    const ns = this.ctxNs
+    const id = this.ctxId
     const ctx = t.alloc(ELEMENT)
     t.ns[ctx] = ns
     t.tag[ctx] = id

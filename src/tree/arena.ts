@@ -274,7 +274,9 @@ export class Tree {
   copyChars(src: Uint16Array, start: number, end: number): number {
     this.reserveChars(end - start)
     const at = this.charsLen
-    this.chars.set(src.subarray(start, end), at)
+    const ch = this.chars
+    // A loop, not set(subarray()): a subarray view is an allocation per call.
+    for (let i = start, j = at; i < end; i++, j++) ch[j] = src[i]!
     this.charsLen = at + (end - start)
     return at
   }

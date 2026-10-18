@@ -74,6 +74,9 @@ const NOT_MARKUP = -2
 // linear scan to a Set, so hostile inputs can't go quadratic.
 const DUP_SET_MIN = 32
 
+// Longest verbatim stretch copied into a decoded text run (see dataText).
+const MAX_COPY = 32
+
 // Numeric character reference end state: C1 controls remapped per the spec
 // table (0 = left as is).
 const C1_REMAP = new Uint16Array([
@@ -144,12 +147,17 @@ export class Tokenizer {
   private len = 0
   // Next position >= the scan point of "&", CR, NUL ("len" when none), so
   // text scanning jumps between specials with native indexOf speed.
+  private nLt = -1
   private nAmp = -1
   private nCR = -1
   private nNul = -1
   // Decoded character reference: one or two UTF-16 units (refB -1 if one).
   private refA = 0
   private refB = -1
+  // A reference decoded while scanning a verbatim run, reused by the
+  // decodedRun() that the run hands over to.
+  private refPos = -1
+  private refEnd = -1
   // Last start tag, for "appropriate end tag": a TagId, or (when 0) its
   // name in lastStartBuf. lastStartLen -1 means no start tag yet.
   private lastStartId = 0
@@ -165,7 +173,8 @@ export class Tokenizer {
     this.pos = 0
     this.state = state
     this.cdataAllowed = false
-    this.nAmp = this.nCR = this.nNul = -1
+    this.nLt = this.nAmp = this.nCR = this.nNul = -1
+    this.refPos = -1
     this.setLastStartTag(lastStartTag)
     this.bufLen = 0
     this.textStart = this.textEnd = this.textWsLen = 0
@@ -321,6 +330,15 @@ export class Tokenizer {
     return b0
   }
 
+  private ltFrom(p: number): number {
+    let n = this.nLt
+    if (n < p) {
+      n = this.input.indexOf('<', p)
+      this.nLt = n = n < 0 ? this.len : n
+    }
+    return n
+  }
+
   private ampFrom(p: number): number {
     let n = this.nAmp
     if (n < p) {
@@ -393,7 +411,14 @@ export class Tokenizer {
     return NULL
   }
 
-  /** Data state text from `start`, scanning from `from` (past a literal "<"). */
+  // Text that needs decoding (character references, lone CR -> LF, NUL ->
+  // U+FFFD) goes to the buffer, but copying verbatim text there costs more
+  // than an extra token once the stretch is long. So a buffered run absorbs
+  // verbatim gaps of up to MAX_COPY units, and a verbatim run longer than
+  // that ends where decoding starts. A CRLF at a run start begins a verbatim
+  // run at the LF, so CRLF input stays mostly verbatim too.
+
+  /** Data state run from `start`, scanning from `from` (past a literal "<" or "&"). */
   private dataText(start: number, from: number): number {
     const s = this.input
     const len = this.len
@@ -401,14 +426,14 @@ export class Tokenizer {
     let seg = start
     let b0 = -1
     for (;;) {
-      let stop = s.indexOf('<', pos)
-      if (stop < 0) stop = len
+      let stop = this.ltFrom(pos)
       let n = this.ampFrom(pos)
       if (n < stop) stop = n
       n = this.crFrom(pos)
       if (n < stop) stop = n
       n = this.nulFrom(pos)
       if (n < stop) stop = n
+      if (b0 >= 0 && stop - seg > MAX_COPY) break
       pos = stop
       if (pos >= len) break
       const c = s.charCodeAt(pos)
@@ -418,17 +443,27 @@ export class Tokenizer {
         if (isAlpha(c1) || c1 === 0x21 || c1 === 0x3f || (c1 === 0x2f && pos + 2 < len)) break
         pos++
       } else if (c === 0x26) {
-        const e = this.charRef(pos, false)
+        const e = pos === this.refPos ? this.refEnd : this.charRef(pos, false)
         if (e < 0) {
           pos++
           continue
         }
-        if (b0 < 0) b0 = this.bufLen
+        if (b0 < 0) {
+          if (pos - start > MAX_COPY) {
+            this.refPos = pos
+            this.refEnd = e
+            break
+          }
+          b0 = this.bufLen
+        }
         this.copy(seg, pos)
         this.pushRef()
         pos = seg = e
       } else if (c === 0x0d) {
-        if (b0 < 0) b0 = this.bufLen
+        if (b0 < 0) {
+          if (pos - start > MAX_COPY) break
+          b0 = this.bufLen
+        }
         this.copy(seg, pos)
         this.push(0x0a)
         pos++
@@ -438,38 +473,84 @@ export class Tokenizer {
         break // NUL: its own token
       }
     }
-    if (b0 >= 0) this.copy(seg, pos)
     this.pos = pos
-    return this.emitText(start, pos, b0)
+    if (b0 < 0) return this.emitText(start, pos, -1)
+    this.copy(seg, pos)
+    return this.emitText(0, 0, b0)
+  }
+
+  /**
+   * Decode a run of character references (if `amp`), CRs and (if `nul`)
+   * NULs at p into the buffer. Returns NOT_MARKUP if nothing at p decodes.
+   */
+  private decodedRun(p: number, amp: boolean, nul: boolean): number {
+    const s = this.input
+    const len = this.len
+    const b0 = this.bufLen
+    let pos = p
+    while (pos < len) {
+      const c = s.charCodeAt(pos)
+      if (c === 0x26 && amp) {
+        const e = pos === this.refPos ? this.refEnd : this.charRef(pos, false)
+        if (e < 0) break
+        this.pushRef()
+        pos = e
+      } else if (c === 0x0d) {
+        this.push(0x0a)
+        pos++
+        if (pos < len && s.charCodeAt(pos) === 0x0a) pos++
+      } else if (c === 0 && nul) {
+        this.push(0xfffd)
+        pos++
+      } else {
+        break
+      }
+    }
+    if (pos === p) return NOT_MARKUP
+    this.pos = pos
+    return this.emitText(0, 0, b0)
   }
 
   private data(): number {
+    const s = this.input
     const pos = this.pos
     if (pos >= this.len) return EOF
-    const c = this.input.charCodeAt(pos)
+    const c = s.charCodeAt(pos)
     if (c === 0x3c) {
       const k = this.markup(pos)
       if (k !== NOT_MARKUP) return k
       return this.dataText(pos, pos + 1)
     }
+    if (c === 0x0d && pos + 1 < this.len && s.charCodeAt(pos + 1) === 0x0a) return this.dataText(pos + 1, pos + 1)
     if (c === 0) return this.nullRun(pos)
     return this.dataText(pos, pos)
   }
 
-  /** RCDATA, RAWTEXT and PLAINTEXT: one run up to an appropriate end tag or EOF. */
+  /**
+   * RCDATA, RAWTEXT and PLAINTEXT: verbatim runs up to an appropriate end tag
+   * or EOF, split where decoding is needed (rare in these elements).
+   */
   private rawText(): number {
     const s = this.input
     const len = this.len
     const state = this.state
-    const start = this.pos
+    let start = this.pos
+    if (start >= len) return EOF
     let pos = start
-    let seg = start
-    let b0 = -1
+    let c = s.charCodeAt(start)
+    if (c === 0x0d || c === 0 || (c === 0x26 && state === RCDATA)) {
+      if (c === 0x0d && start + 1 < len && s.charCodeAt(start + 1) === 0x0a) {
+        pos = ++start
+      } else {
+        const k = this.decodedRun(start, state === RCDATA, true)
+        if (k !== NOT_MARKUP) return k
+        pos++
+      }
+    }
     for (;;) {
       let stop = len
       if (state !== PLAINTEXT) {
-        stop = s.indexOf('<', pos)
-        if (stop < 0) stop = len
+        stop = this.ltFrom(pos)
         if (state === RCDATA) {
           const n = this.ampFrom(pos)
           if (n < stop) stop = n
@@ -481,41 +562,27 @@ export class Tokenizer {
       if (n < stop) stop = n
       pos = stop
       if (pos >= len) break
-      const c = s.charCodeAt(pos)
+      c = s.charCodeAt(pos)
       if (c === 0x3c) {
         if (this.isAppropriateEndTag(pos)) {
           if (pos > start) break
           return this.tag(pos + 2, true)
         }
         pos++
-        continue
-      }
-      let e = -1
-      if (c === 0x26 && (e = this.charRef(pos, false)) < 0) {
+      } else if (c === 0x26) {
+        const e = this.charRef(pos, false)
+        if (e >= 0) {
+          this.refPos = pos
+          this.refEnd = e
+          break
+        }
         pos++
-        continue
-      }
-      if (b0 < 0) b0 = this.bufLen
-      if (c === 0x26) {
-        this.copy(seg, pos)
-        this.pushRef()
-        pos = seg = e
-      } else if (c === 0x0d) {
-        this.copy(seg, pos)
-        this.push(0x0a)
-        pos++
-        if (pos < len && s.charCodeAt(pos) === 0x0a) pos++
-        seg = pos
       } else {
-        this.copy(seg, pos)
-        this.push(0xfffd)
-        seg = ++pos
+        break // CR, NUL
       }
     }
     this.pos = pos
-    if (pos === start) return EOF
-    if (b0 >= 0) this.copy(seg, pos)
-    return this.emitText(start, pos, b0)
+    return this.emitText(start, pos, -1)
   }
 
   /** Script data and its escaped / double-escaped substates, as one run. */
@@ -530,8 +597,7 @@ export class Tokenizer {
     let sub = 0
     for (;;) {
       if (sub === 0) {
-        let stop = s.indexOf('<', pos)
-        if (stop < 0) stop = len
+        let stop = this.ltFrom(pos)
         let n = this.crFrom(pos)
         if (n < stop) stop = n
         n = this.nulFrom(pos)
@@ -710,6 +776,7 @@ export class Tokenizer {
   private charRef(p: number, inAttr: boolean): number {
     const s = this.input
     const len = this.len
+    this.refPos = -1
     let q = p + 1
     if (q >= len) return -1
     let c = s.charCodeAt(q)
@@ -842,7 +909,12 @@ export class Tokenizer {
       pos++
     }
     let id = TAG_HASH_TABLE[(h ^ (h >>> TAG_HASH_SHIFT)) & TAG_HASH_MASK]!
-    if (id !== 0 && !this.isTagName(id, p, pos)) id = 0
+    if (id !== 0) {
+      // The hash only proposes a candidate; verify it (natively when no case folding is needed).
+      const name = TAG_NAMES[id]!
+      const n = name.length
+      if (n !== pos - p || !(rewrite || n <= 6 ? this.isTagName(name, p) : s.startsWith(name, p))) id = 0
+    }
     this.tagId = id
     if (rewrite) {
       this.nameStart = this.bufLen
@@ -1021,44 +1093,45 @@ export class Tokenizer {
   /** Quoted attribute value input[vs, ve) that needs decoding; b indexes its value-start slot. */
   private decodeAttrValue(vs: number, ve: number, b: number): void {
     const s = this.input
+    // Decoding never lengthens: every reference is at least as long as its value.
+    if (this.bufLen + (ve - vs) > this.buf.length) this.grow(this.bufLen + (ve - vs))
+    const buf = this.buf
     const b0 = this.bufLen
-    let seg = vs
+    let j = b0
     let pos = vs
     while (pos < ve) {
       const c = s.charCodeAt(pos)
-      if (c === 0x26) {
+      if (c > 0x26) {
+        buf[j++] = c
+        pos++
+      } else if (c === 0x26) {
         const e = this.charRef(pos, true)
         if (e < 0) {
+          buf[j++] = c
           pos++
-          continue
+        } else {
+          buf[j++] = this.refA
+          if (this.refB >= 0) buf[j++] = this.refB
+          pos = e
         }
-        this.copy(seg, pos)
-        this.pushRef()
-        pos = seg = e
       } else if (c === 0x0d) {
-        this.copy(seg, pos)
-        this.push(0x0a)
+        buf[j++] = 0x0a
         pos++
         if (pos < ve && s.charCodeAt(pos) === 0x0a) pos++
-        seg = pos
-      } else if (c === 0) {
-        this.copy(seg, pos)
-        this.push(0xfffd)
-        seg = ++pos
       } else {
+        buf[j++] = c === 0 ? 0xfffd : c
         pos++
       }
     }
-    this.copy(seg, ve)
+    this.bufLen = j
     const a = this.attrs
     a[b] = b0
-    a[b + 1] = this.bufLen
+    a[b + 1] = j
     a[b + 2] = a[b + 2]! | ATTR_VALUE_IN_BUF
   }
 
-  private isTagName(id: number, start: number, end: number): boolean {
-    const name = TAG_NAMES[id]!
-    if (name.length !== end - start) return false
+  /** Does input at `start` match `name` (same length), ASCII case-insensitively? */
+  private isTagName(name: string, start: number): boolean {
     const s = this.input
     for (let i = 0; i < name.length; i++) {
       let c = s.charCodeAt(start + i)

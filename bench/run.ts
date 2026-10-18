@@ -11,6 +11,7 @@ import { Parser } from 'htmlparser2'
 import * as parse5 from 'parse5'
 import sanitizeHtml from 'sanitize-html'
 import { NotImplementedError, parseFragment } from '../src/index.ts'
+import { Tokenizer } from '../src/tokenizer/index.ts'
 import { CORPUS } from './corpus.ts'
 
 const { values: opts } = parseArgs({
@@ -31,6 +32,8 @@ const ourParserReady = (() => {
   }
 })()
 
+const tokenizer = new Tokenizer()
+
 const IMPLS: Record<string, (s: string) => unknown> = {
   'floor: indexOf("<") scan': (s) => {
     let n = 0
@@ -39,6 +42,12 @@ const IMPLS: Record<string, (s: string) => unknown> = {
     return n
   },
   'htmlparser2 tokenize (not spec)': (s) => new Parser({}).end(s),
+  'ours: tokenize': (s) => {
+    tokenizer.reset(s)
+    let n = 0
+    while (tokenizer.next() !== 0) n++
+    return n
+  },
   'parse5 parseFragment (spec, no sanitize)': (s) => parse5.parseFragment(s),
   'sanitize-html': (s) => sanitizeHtml(s),
   'isomorphic-dompurify': (s) => DOMPurify.sanitize(s),

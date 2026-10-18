@@ -4,19 +4,23 @@
 //
 //   pnpm fuzz:browser --runs 20000 --browsers chromium,firefox,webkit
 //   pnpm fuzz:browser --impl parse5 --seed 42
+//   pnpm fuzz:browser --browsers chromium --probe '<table><form>' --probe '<p>x'
+//
+// --probe prints the browser's tree next to ours for the given inputs and
+// exits, without fuzzing; --probe-file takes a JSON array of inputs instead.
 //
 // Each divergence is minimized and written to fuzz/findings/. Exit code 1 if
 // anything diverged.
 
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import fc from 'fast-check'
 import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } from 'playwright'
-import { NotImplementedError, dumpTree, parseFragment } from '../src/index.ts'
+import { NotImplementedError, parseFragment } from '../src/index.ts'
 import { loadSuite } from '../test/support/dat.ts'
 import { seededHtmlArbitrary } from '../test/support/html-arbitrary.ts'
-import { referenceParseFragment } from '../test/support/reference.ts'
+import { ours as oursImpl, reference as referenceImpl } from '../test/support/run-tree.ts'
 
 const { values: opts } = parseArgs({
   options: {
@@ -26,6 +30,8 @@ const { values: opts } = parseArgs({
     impl: { type: 'string' },
     batch: { type: 'string', default: '500' },
     'max-findings': { type: 'string', default: '25' },
+    probe: { type: 'string', multiple: true },
+    'probe-file': { type: 'string' },
   },
 })
 
@@ -36,8 +42,8 @@ type Mode = { scripting: boolean }
 type Impl = (html: string, mode: Mode) => string
 
 function pickImpl(): [string, Impl] {
-  const reference: Impl = (h, { scripting }) => dumpTree(referenceParseFragment(h, 'div', { scripting }))
-  const ours: Impl = (h, { scripting }) => dumpTree(parseFragment(h, 'div', { scripting }))
+  const reference: Impl = (h, { scripting }) => referenceImpl.fragment(h, 'div', scripting)
+  const ours: Impl = (h, { scripting }) => oursImpl.fragment(h, 'div', scripting)
   if (opts.impl === 'parse5') return ['parse5', reference]
   if (opts.impl === 'ours') return ['ours', ours]
   try {
@@ -179,6 +185,23 @@ async function main() {
     }
   }
   if (engines.length === 0) throw new Error('no browsers could be launched')
+
+  const probes = opts['probe-file'] ? (JSON.parse(readFileSync(opts['probe-file'], 'utf8')) as string[]) : opts.probe
+  if (probes) {
+    for (const mode of [{ scripting: true }, { scripting: false }]) {
+      for (const engine of engines) {
+        const got = await engine.dump(probes, mode)
+        for (const [i, html] of probes.entries()) {
+          const mine = impl(html, mode)
+          console.log(`\n== ${JSON.stringify(html)} [${engine.name}, scripting ${mode.scripting ? 'on' : 'off'}] ${mine === got[i] ? 'SAME' : 'DIFFERENT'}`)
+          console.log(`-- ${engine.name}\n${got[i]}`)
+          if (mine !== got[i]) console.log(`-- ${implName}\n${mine}`)
+        }
+      }
+    }
+    await Promise.all(engines.map((e) => e.browser.close()))
+    return
+  }
 
   const seeds = loadSuite('tree-construction')
     .filter((c) => c.fields['document-fragment'] === undefined)

@@ -304,7 +304,6 @@ export const SVG_TAG_ADJUST: ReadonlyMap<number, string> = new Map([
   [230, "glyphRef"],
   [233, "linearGradient"],
   [243, "radialGradient"],
-  [246, "solidColor"],
   [251, "textPath"],
 ])
 

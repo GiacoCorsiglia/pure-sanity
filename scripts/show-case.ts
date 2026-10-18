@@ -1,16 +1,27 @@
 // Show WPT tree-construction cases with expected vs actual output.
 //   node --experimental-strip-types scripts/show-case.ts [--impl parse5|ours] 'tests1.dat#12' ['tests1.dat#13 script-off'] ...
-import { parseDocument, parseFragment } from '../src/index.ts'
+//   node --experimental-strip-types scripts/show-case.ts --html '<p>x' [--context div] [--script-off]
 import { loadSuite } from '../test/support/dat.ts'
-import { referenceParseDocument, referenceParseFragment } from '../test/support/reference.ts'
-import { runTree, type ParserImpl } from '../test/support/run-tree.ts'
+import { ours, reference, runTree, type ParserImpl } from '../test/support/run-tree.ts'
 
 const args = process.argv.slice(2)
-const implIdx = args.indexOf('--impl')
-const implName = implIdx >= 0 ? args.splice(implIdx, 2)[1] : 'ours'
-const impl: ParserImpl = implName === 'parse5'
-  ? { parseDocument: referenceParseDocument, parseFragment: referenceParseFragment }
-  : { parseDocument, parseFragment }
+const take = (flag: string): string | undefined => {
+  const i = args.indexOf(flag)
+  return i >= 0 ? args.splice(i, 2)[1] : undefined
+}
+const implName = take('--impl') ?? 'ours'
+const impl: ParserImpl = implName === 'parse5' ? reference : ours
+
+const html = take('--html')
+if (html !== undefined) {
+  const context = take('--context')
+  const off = args.indexOf('--script-off')
+  const scripting = off < 0
+  const fields: Record<string, string> = { data: html }
+  if (context !== undefined) fields['document-fragment'] = context
+  console.log(runTree(impl, fields, scripting))
+  process.exit(0)
+}
 
 const suite = loadSuite('tree-construction')
 for (const arg of args) {
@@ -25,7 +36,7 @@ for (const arg of args) {
   try {
     actual = runTree(impl, c.fields, scripting)
   } catch (e) {
-    actual = String(e)
+    actual = String((e as Error).stack)
   }
   const ctx = c.fields['document-fragment']
   console.log(`== ${id} (${implName}, scripting ${scripting ? 'on' : 'off'}${ctx ? `, fragment in ${ctx}` : ''})`)

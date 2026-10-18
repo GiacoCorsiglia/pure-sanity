@@ -32,7 +32,8 @@ const MATHML = `
 `
 
 // SVG elements; camelCase ones are exactly the tree construction's
-// case-adjustment table and are looked up lowercased.
+// case-adjustment table and are looked up lowercased. (solidcolor is not in
+// that table, so it stays lowercase here.)
 const SVG = `
   svg altGlyph altGlyphDef altGlyphItem animate animateColor animateMotion
   animateTransform circle clipPath cursor defs desc ellipse feBlend
@@ -43,7 +44,7 @@ const SVG = `
   feTurbulence filter font-face font-face-format font-face-name font-face-src
   font-face-uri foreignObject g glyph glyphRef hkern line linearGradient
   marker mask metadata missing-glyph mpath path pattern polygon polyline
-  radialGradient rect set solidColor stop switch symbol text textPath tref
+  radialGradient rect set solidcolor stop switch symbol text textPath tref
   tspan use view vkern
 `
 

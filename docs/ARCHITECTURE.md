@@ -300,6 +300,88 @@ is documented as unsafe where it is.
    `<li>` under 100k `<div>`s) is a slow-input DoS risk, fixed in phase 5 with a
    per-scope index and verified with the adversarial benchmarks.
 
+#### Status of phases 3–4 (paused mid-phase; resume from here)
+
+Spec text followed: whatwg/html `source` at `de953a7` (same commit as the
+tree builder; the Sanitizer API now lives there: "HTML sanitization",
+"parser sanitizer configuration", "insertion target redirection map", the
+adoption agency's sanitizer steps). WICG/sanitizer-api at `c56c3d7` only
+holds the explainer now. WPT pinned at `vendor/wpt/REVISION` (831ff48).
+
+**Key finding: the spec sanitizes *inside* the parser**, and the WPT
+expectations depend on it (`sanitizer-in-adoption-agency.sub.dat`,
+`sethtml-tree-construction.sub.dat`). Removed / replaced-with-children
+elements are created and pushed (the parse continues identically, so it
+is still "parse everything, then flag"), but never inserted; insertions
+into a replaced element are redirected to where it would have been, and the
+adoption agency algorithm has extra steps. Parse-then-unwrap gives
+different trees, e.g. `<b><div><section>Text</b>after` with
+`replaceWithChildrenElements: ["div","section"]`. Attributes are filtered at
+element creation, but Noah's Ark still compares the *parsed* attributes.
+
+**Done (committed):**
+- `scripts/update-wpt.sh` now vendors the whole `sanitizer-api/` WPT
+  directory (`.dat` + `.html` + `support/`), re-run at the pinned revision.
+  Not yet trimmed to what the tests use.
+- Tree builder: opt-in parser sanitizer configuration (`ParseOptions.sanitizer`,
+  a `ParserSanitizer` hook interface + `SanitizerAction` in
+  `src/tree/builder.ts`; fragment parsing only). New `NodeFlag.SANITIZE_REMOVE`
+  / `SANITIZE_REPLACE` (copied to clones), `ATTR_REMOVED` record flag
+  (dumps and `attrIndexOf` skip removed records; `sameAttrs` doesn't), the
+  redirection map as node-indexed `redirParent/redirRef` (shrunk with the
+  stacks), redirect applied in `place()`, `sanitizedInsert()` (spec guards +
+  remove/replace) in `insertElement` and `startTemplate`, comment/PI
+  filtering, and `adoptionAgencySanitized()` (pendingRedirects, lastNode
+  nulling, newElement actions, below-node redirect updates). With no
+  sanitizer none of it runs: WPT ratchet unchanged (6), all tests green.
+  **Untested so far** (no sanitizer implementation exists yet to drive it).
+
+**Not done yet (next steps, in order):**
+1. `mergeAttrs` (html/body start tags) should call `filterAttributes` on the
+   records it adds and ignore removed records in its duplicate check (only
+   affects the fragment root's `html`, which is never output).
+2. `src/sanitize/config.ts`: WebIDL-like conversion of `SanitizerConfig`
+   (strings vs `{name, namespace}` dicts, `ToString` of non-objects),
+   canonicalize, validity (TypeError), built-in safe default config (HTML
+   elements marked Default in the spec, extracted list: html head title body
+   article section nav aside h1–h6 hgroup header footer address p hr pre
+   blockquote(cite) ol(reversed,start,type) ul menu li(value) dl dt dd figure
+   figcaption main search div a(href,hreflang,type) em strong small s cite q
+   dfn abbr ruby rt rp data(value) time(datetime) code var samp kbd sub i b u
+   mark bdi bdo span br wbr ins/del(cite,datetime) table caption
+   colgroup/col(span) tbody thead tfoot tr td(colspan,headers,rowspan)
+   th(abbr,colspan,headers,rowspan,scope), plus the spec's MathML/SVG table
+   and global attribute list), "remove unsafe" (baseline: html base, embed,
+   frame, iframe, object, script; svg script, use; event handlers;
+   javascriptURLs false), navigating URL attributes (a/area href, form
+   action, input/button formaction, svg a href + xlink:href, MathML href on
+   any element), animating attributes (svg animate/animateTransform/set
+   attributeName = href|xlink:href). Compile into typed-array tables by
+   (namespace, TagId) plus a range-hashed attribute-name table (no string
+   materialization except URL values and unknown names). Planned deviation:
+   event handlers = spec list + Chromium extras; when an attribute is allowed
+   only implicitly (remove-list mode), also drop every `on*` name.
+3. `src/serialize/`: spec fragment serialization (escape `& NBSP < >`, plus
+   `"` in attributes; spec-exact by default), iterative, input slices where
+   verbatim; measure `+=` vs join vs typed buffer + `fromCharCode`.
+   Sanitizer mode extras: re-escape `&` always, escape CR as `&#13;`, extra
+   LF for pre/textarea/listing, PIs dropped, template `for` dropped,
+   `selectedcontent` empty, `command` childless, `noscript` text only if it
+   has no `<`/`&`, nothing after `plaintext` (and no end tags after it),
+   maxDepth drops, namespace-boundary drops.
+4. Round-trip guarantee: serializer computes a sound "plain" flag (HTML
+   phrasing/block elements in a body-like context with no p/a/nobr/li/heading
+   conflicts); otherwise re-parse the output and compare with the intended
+   tree; on mismatch re-sanitize the output (fixpoint, ≤ 4 rounds, else
+   return ''). Default context `body`; context `script`/`svg script` → ''.
+5. Public API in `src/index.ts` (`sanitize`, `createSanitizer`, config
+   types; note master's new section 6: no callbacks, `dangerously…`
+   options, `createSanitizer` exposing `isSafe` — plan the return shape for
+   that), WPT `.dat` runner with ratchet (`{{host}}` → a fixed host;
+   setHTMLUnsafe cases N/A; compare by re-parsing the output), ports of the
+   `.html` tests, mXSS regressions, fast-check idempotence/round-trip
+   properties, `fuzz/xss-oracle.ts`, bench + memory thresholds, README.
+
 ### 4. Serializer (`src/serialize/`)
 
 - Walks the arena and emits the HTML fragment serialization, skipping or
@@ -658,7 +740,10 @@ target page) levels parses the same in Chromium as per spec; a default
    - `selectedcontent` microtask updates (an option moved by the adoption
      agency) and declarative shadow roots, if a caller needs them.
 3. **Serializer** + public `parseFragment` / round-trip property tests.
-4. **Sanitizer**: config compiler, WPT Sanitizer API suite, then DOMPurify /
+   ⏸ *not started* (see "Status of phases 3–4").
+4. ⏸ *in progress*: parser sanitizer hooks in the tree builder done but
+   untested; everything else not started (see "Status of phases 3–4").
+   **Sanitizer**: config compiler, WPT Sanitizer API suite, then DOMPurify /
    sanitize-html compatibility presets and their test suites.
 5. **Hardening and speed**: execution oracle, fast paths, profiling, CI bench
    gate, nightly multi-browser fuzzing.

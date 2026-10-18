@@ -12,6 +12,7 @@ const PREFIX: readonly string[] = ['', '', 'svg', 'math', 'xlink', 'xml', 'xmlns
 function attrLines(t: Tree, n: number, pad: string): string[] {
   const attrs: [string, string][] = []
   for (let i = t.a[n]!, e = t.b[n]!; i < e; i++) {
+    if (t.attrRemoved(i)) continue
     const ns = t.attrNamespace(i)
     attrs.push([ns === 0 ? t.attrLocalName(i) : `${PREFIX[ns]} ${t.attrLocalName(i)}`, t.attrValue(i)])
   }
@@ -92,6 +93,7 @@ export function toDom(t: Tree): Document | DocumentFragment {
       default: {
         const attrs: Attribute[] = []
         for (let i = t.a[n]!, e = t.b[n]!; i < e; i++) {
+          if (t.attrRemoved(i)) continue
           const a: Attribute = { name: t.attrLocalName(i), value: t.attrValue(i) }
           const ns = t.attrNamespace(i)
           if (ns !== 0) {

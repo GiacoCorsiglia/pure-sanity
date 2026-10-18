@@ -68,13 +68,22 @@ export const NodeFlag = {
   IN_STACK: 32,
   /** Builder-internal: in the list of active formatting elements. */
   IN_FORMATTING: 64,
+  /** Parsing with a sanitizer: the element is removed (created and pushed, never inserted). */
+  SANITIZE_REMOVE: 128,
+  /** Parsing with a sanitizer: the element is replaced with its children (insertions into it are redirected). */
+  SANITIZE_REPLACE: 256,
 } as const
 
 /** Int32 slots per attribute record in `attrs`. */
 export const ATTR_STRIDE = 5
-/** Attribute record flags (slot 4): bits 0-1 in-buf flags, bits 8+ the adjusted name id. */
+/** Attribute record flags (slot 4): bits 0-1 in-buf flags, bit 2 removed, bits 8+ the adjusted name id. */
 export const ATTR_NAME_IN_BUF = 1
 export const ATTR_VALUE_IN_BUF = 2
+/**
+ * Removed by the sanitizer. The record stays: the list of active formatting
+ * elements compares elements by the attributes they were parsed with.
+ */
+export const ATTR_REMOVED = 4
 export const ATTR_ADJ_SHIFT = 8
 
 /** Int32 slots per text segment in `segs`: start, end, flags (1 = in chars), next. */
@@ -394,6 +403,11 @@ export class Tree {
   attrValue(i: number): string {
     const r = i * ATTR_STRIDE
     return this.str(this.attrs[r + 2]!, this.attrs[r + 3]!, (this.attrs[r + 4]! & ATTR_VALUE_IN_BUF) !== 0)
+  }
+
+  /** Was attribute record `i` removed by the sanitizer? */
+  attrRemoved(i: number): boolean {
+    return (this.attrs[i * ATTR_STRIDE + 4]! & ATTR_REMOVED) !== 0
   }
 
   /** Attribute namespace (NamespaceId.*; 0 for none). */

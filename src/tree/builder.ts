@@ -15,6 +15,15 @@
 //   selected option into <selectedcontent> when an option is popped or a
 //   selectedcontent is connected) is applied synchronously; updates the spec
 //   defers to microtasks (when the adoption agency moves an option) are not.
+// - With a ParserSanitizer (parseFragment's `sanitizer` option) this is the
+//   spec's parser with a non-null "parser sanitizer configuration": elements
+//   the configuration removes or replaces with their children are still
+//   created and pushed, so the parse goes on exactly as without one, but they
+//   are never inserted; insertions into a replaced element are redirected to
+//   where it would have been (the insertion target redirection map), and the
+//   adoption agency algorithm takes its extra sanitizer steps. Removed
+//   attributes keep their records, flagged ATTR_REMOVED. Without a sanitizer
+//   none of this code runs.
 
 import { State, Tokenizer, TokenKind, ATTR_STRIDE as TOK_STRIDE } from '../tokenizer/index.ts'
 import { TAG_NAMES, TagId, tagIdOf } from '../tokenizer/tag-ids.ts'
@@ -25,6 +34,7 @@ import {
   ADJ_TOKEN_NAME,
   ATTR_ADJ_SHIFT,
   ATTR_NAME_IN_BUF,
+  ATTR_REMOVED,
   ATTR_STRIDE,
   ATTR_VALUE_IN_BUF,
   NamespaceId,
@@ -61,8 +71,11 @@ const F_SELECTED = NodeFlag.SELECTED
 const F_SC_DISABLED = NodeFlag.SELECTEDCONTENT_DISABLED
 const F_IN_STACK = NodeFlag.IN_STACK
 const F_IN_AFE = NodeFlag.IN_FORMATTING
+const F_SAN_REMOVE = NodeFlag.SANITIZE_REMOVE
+const F_SAN_REPLACE = NodeFlag.SANITIZE_REPLACE
+const F_SAN = F_SAN_REMOVE | F_SAN_REPLACE
 /** Flags a clone (adoption agency, reconstruction) keeps from its original. */
-const F_CLONED = F_NAME_IN_BUF | F_HTML_IP | F_SELECTED
+const F_CLONED = F_NAME_IN_BUF | F_HTML_IP | F_SELECTED | F_SAN
 
 // Insertion modes.
 const INITIAL = 0
@@ -146,6 +159,30 @@ const QUIRKS_PUBLIC_PREFIXES = [
 export interface ParseOptions {
   /** Scripting flag (affects <noscript>). Defaults to true, as in browsers. */
   scripting?: boolean
+  /** Parser sanitizer configuration (fragment parsing only; null = none). */
+  sanitizer?: ParserSanitizer | null
+}
+
+/** Sanitizer actions for an element name (spec: "get the sanitizer action for an element name"). */
+export const SanitizerAction = { KEEP: 0, REMOVE: 1, REPLACE_WITH_CHILDREN: 2 } as const
+export type SanitizerAction = (typeof SanitizerAction)[keyof typeof SanitizerAction]
+
+/**
+ * A parser sanitizer configuration, as the hooks the tree builder needs.
+ * src/sanitize compiles a SanitizerConfig into one.
+ */
+export interface ParserSanitizer {
+  /** The action for a new element `n` (namespace, tag and name set; attributes not yet). */
+  elementAction(t: Tree, n: number): SanitizerAction
+  /**
+   * Flag the attribute records [first, end) of element `n` that the
+   * configuration doesn't allow with ATTR_REMOVED.
+   */
+  filterAttributes(t: Tree, n: number, first: number, end: number): void
+  /** Insert comments? */
+  readonly comments: boolean
+  /** Insert processing instruction `n` (target and data set)? */
+  allowsProcessingInstruction(t: Tree, n: number): boolean
 }
 
 export interface TreeBuilderOptions {
@@ -202,6 +239,13 @@ export class TreeBuilder {
   private ctxNs = 0
   private ctxId = 0
 
+  private san: ParserSanitizer | null = null
+  /** Insertion target redirection map, by node: where a replaced element's children go (parent, reference child). */
+  private redirParent = new Int32Array(0)
+  private redirRef = new Int32Array(0)
+  /** The adoption agency's pendingRedirects (reused). */
+  private readonly pendRedir: number[] = []
+
   /** Content patching: template -> [insertion target, start marker, end marker (0: none)]. */
   private readonly patches = new Map<number, number[]>()
 
@@ -221,6 +265,7 @@ export class TreeBuilder {
   // ---- Entry points ----
 
   parseDocument(html: string, opts: ParseOptions = {}): Tree {
+    if (opts.sanitizer) throw new TypeError('parseDocument does not take a sanitizer')
     this.begin(html, opts)
     const t = this.tree
     t.root = t.alloc(NodeKind.DOCUMENT)
@@ -306,6 +351,7 @@ export class TreeBuilder {
    * afterwards (unless it was handed over).
    */
   release(): void {
+    this.san = null
     this.tree.release(this.byteSize() > this.retainBytes)
     this.tok.releaseIfLarger(0)
     this.shrinkStacks()
@@ -317,7 +363,10 @@ export class TreeBuilder {
   }
 
   private stackBytes(): number {
-    return this.open.byteLength + this.afe.byteLength + this.tmodes.byteLength + this.pend.byteLength
+    return (
+      this.open.byteLength + this.afe.byteLength + this.tmodes.byteLength + this.pend.byteLength +
+      this.redirParent.byteLength + this.redirRef.byteLength
+    )
   }
 
   private shrinkStacks(): void {
@@ -325,6 +374,10 @@ export class TreeBuilder {
     if (this.afe.length > 32) this.afe = new Int32Array(32)
     if (this.tmodes.length > 16) this.tmodes = new Uint8Array(16)
     if (this.pend.length > 48) this.pend = new Int32Array(48)
+    if (this.redirParent.length > 1024) {
+      this.redirParent = new Int32Array(0)
+      this.redirRef = new Int32Array(0)
+    }
   }
 
   /**
@@ -335,6 +388,7 @@ export class TreeBuilder {
    */
   private finish(): Tree {
     const t = this.tree
+    this.san = null
     this.tok.releaseIfLarger(Math.max(0, this.retainBytes - t.byteSize() - this.stackBytes()))
     if (this.byteSize() > this.retainBytes) {
       this.shrinkStacks()
@@ -348,6 +402,7 @@ export class TreeBuilder {
     this.tree.reset(html)
     this.tok.reset(html)
     this.scripting = opts.scripting ?? true
+    this.san = opts.sanitizer ?? null
     this.openLen = 0
     this.afeLen = 0
     this.tmodesLen = 0
@@ -1132,6 +1187,7 @@ export class TreeBuilder {
         }
       }
     }
+    if (this.san !== null) return this.adoptionAgencySanitized(subject)
     for (let outer = 0; outer < 8; outer++) {
       let fi = -1
       for (let i = this.afeLen - 1; i >= 0; i--) {
@@ -1218,6 +1274,149 @@ export class TreeBuilder {
     return true
   }
 
+  /**
+   * The adoption agency algorithm's outer loop with the parser sanitizer
+   * steps (after the current-node fast path). Replaced elements are never in
+   * the tree, so their redirection entries follow the elements that take
+   * their place.
+   */
+  private adoptionAgencySanitized(subject: number): boolean {
+    const t = this.tree
+    for (let outer = 0; outer < 8; outer++) {
+      let fi = -1
+      for (let i = this.afeLen - 1; i >= 0; i--) {
+        const e = this.afe[i]!
+        if (e === 0) break
+        if (t.tag[e] === subject) {
+          fi = i
+          break
+        }
+      }
+      if (fi < 0) return false
+      const fe = this.afe[fi]!
+      if ((t.flags[fe]! & F_IN_STACK) === 0) {
+        this.afeRemoveAt(fi)
+        return true
+      }
+      if (!this.nodeInScope(fe)) return true
+      const feIdx = this.stackIndexOf(fe)
+      let fbIdx = -1
+      for (let j = feIdx + 1; j < this.openLen; j++) {
+        if (this.isSpecial(this.open[j]!)) {
+          fbIdx = j
+          break
+        }
+      }
+      if (fbIdx < 0) {
+        this.popUntilNode(fe)
+        this.afeRemoveAt(this.afeIndexOf(fe))
+        return true
+      }
+      const fb = this.open[fbIdx]!
+      const common = this.open[feIdx - 1]!
+      let bookmark = fi
+      let bookmarkMoved = false
+      let nodeIdx = fbIdx
+      let lastNode = fb
+      // pendingRedirects: replaced elements whose new location isn't known yet.
+      let pendStart = this.pendRedir.length = 0
+      const fbFlags = t.flags[fb]!
+      if ((fbFlags & F_SAN) !== 0) {
+        lastNode = 0
+        if ((fbFlags & F_SAN_REPLACE) !== 0) this.pendRedir.push(fb)
+      }
+      for (let inner = 1; ; inner++) {
+        nodeIdx--
+        let node = this.open[nodeIdx]!
+        if (node === fe) break
+        let ai = (t.flags[node]! & F_IN_AFE) !== 0 ? this.afeIndexOf(node) : -1
+        if (inner > 3 && ai >= 0) {
+          this.afeRemoveAt(ai)
+          if (ai < bookmark) bookmark--
+          ai = -1
+        }
+        if (ai < 0) {
+          this.removeFromStackAt(nodeIdx)
+          continue
+        }
+        const clone = this.cloneElement(node)
+        t.flags[node]! &= ~(F_IN_AFE | F_IN_STACK)
+        t.flags[clone]! |= F_IN_AFE | F_IN_STACK
+        this.afe[ai] = clone
+        this.open[nodeIdx] = clone
+        node = clone
+        if (!bookmarkMoved) {
+          bookmark = ai + 1
+          bookmarkMoved = true
+        }
+        const f = t.flags[node]!
+        if ((f & F_SAN_REPLACE) === 0) {
+          for (let i = pendStart; i < this.pendRedir.length; i++) this.setRedirect(this.pendRedir[i]!, node, 0)
+          this.pendRedir.length = pendStart = 0
+        }
+        if ((f & F_SAN) === 0) {
+          if (lastNode !== 0) {
+            t.detach(lastNode)
+            t.appendChild(node, lastNode)
+          }
+          lastNode = node
+        } else if ((f & F_SAN_REMOVE) !== 0) {
+          if (lastNode !== 0) t.detach(lastNode)
+          lastNode = 0
+        } else {
+          this.pendRedir.push(node)
+        }
+      }
+      this.place(common)
+      const target = this.insParent
+      const ref = this.insRef
+      for (let i = pendStart; i < this.pendRedir.length; i++) this.setRedirect(this.pendRedir[i]!, target, ref)
+      this.pendRedir.length = 0
+      if (lastNode !== 0) {
+        t.detach(lastNode)
+        let ok = t.kind[target] !== NodeKind.DOCUMENT && (ref === 0 || t.parent[ref] === target)
+        for (let p = target; ok && p !== 0; p = t.parent[p]!) if (p === lastNode) ok = false
+        if (ok) t.insertBefore(target, lastNode, ref)
+      }
+      const ne = this.cloneElement(fe)
+      const neFlags = t.flags[ne]!
+      if ((neFlags & F_SAN_REPLACE) !== 0) {
+        this.adjustedAt(fb)
+        this.setRedirect(ne, this.insParent, this.insRef)
+      } else {
+        t.moveChildren(fb, ne)
+        if ((neFlags & F_SAN_REMOVE) === 0) {
+          this.adjustedAt(fb)
+          t.insertBefore(this.insParent, ne, this.insRef)
+        }
+      }
+      const fi2 = this.afeIndexOf(fe)
+      this.afeRemoveAt(fi2)
+      if (fi2 < bookmark) bookmark--
+      this.afeInsertAt(bookmark, ne)
+      this.removeFromStack(fe)
+      const fbAt = this.stackIndexOf(fb)
+      if (this.openLen === this.open.length) {
+        const g = new Int32Array(this.open.length * 2)
+        g.set(this.open)
+        this.open = g
+      }
+      this.open.copyWithin(fbAt + 2, fbAt + 1, this.openLen)
+      this.open[fbAt + 1] = ne
+      this.openLen++
+      t.flags[ne]! |= F_IN_STACK
+      this.tagCount[subject]!++
+      // Replaced elements below newElement now have it between them and furthestBlock.
+      for (let j = fbAt + 2; j < this.openLen; j++) {
+        const below = this.open[j]!
+        if ((t.flags[below]! & F_SAN_REPLACE) === 0) break
+        this.adjustedAt(ne)
+        this.setRedirect(below, this.insParent, this.insRef)
+      }
+    }
+    return true
+  }
+
   // ---- Creating and inserting nodes ----
 
   /** Set insParent/insRef to the appropriate place for inserting a node (adjusted). */
@@ -1257,8 +1456,69 @@ export class TreeBuilder {
       }
     }
     if (target === this.redirectFrom) target = t.root
+    else if ((t.flags[target]! & F_SAN_REPLACE) !== 0 && this.san !== null) {
+      // The insertion target redirection map (a replaced element is never inserted).
+      ref = this.redirRef[target]!
+      target = this.redirParent[target]!
+    }
     this.insParent = target
     this.insRef = ref
+  }
+
+  /** "The adjusted insertion location" given (parent, null), as the adoption agency algorithm uses it. */
+  private adjustedAt(parent: number): void {
+    const t = this.tree
+    let ref = 0
+    if (parent === this.redirectFrom) parent = t.root
+    else if ((t.flags[parent]! & F_SAN_REPLACE) !== 0) {
+      ref = this.redirRef[parent]!
+      parent = this.redirParent[parent]!
+    }
+    this.insParent = parent
+    this.insRef = ref
+  }
+
+  private setRedirect(n: number, parent: number, ref: number): void {
+    if (n >= this.redirParent.length) {
+      const len = Math.max(256, this.tree.kind.length)
+      const p = new Int32Array(len)
+      const r = new Int32Array(len)
+      p.set(this.redirParent)
+      r.set(this.redirRef)
+      this.redirParent = p
+      this.redirRef = r
+    }
+    this.redirParent[n] = parent
+    this.redirRef[n] = ref
+  }
+
+  /** Apply the sanitizer to a new element: its action, and its attributes. */
+  private sanitizeNew(n: number): void {
+    const san = this.san!
+    const t = this.tree
+    const action = san.elementAction(t, n)
+    if (action === 1) t.flags[n]! |= F_SAN_REMOVE
+    else if (action === 2) t.flags[n]! |= F_SAN_REPLACE
+    if (t.b[n]! > t.a[n]!) san.filterAttributes(t, n, t.a[n]!, t.b[n]!)
+  }
+
+  /**
+   * The sanitizer's part of "insert an element at the adjusted insertion
+   * location", for the location in insParent/insRef: false if the element
+   * must not be inserted (removed, replaced with its children, or one of the
+   * spec's guards).
+   */
+  private sanitizedInsert(n: number): boolean {
+    const t = this.tree
+    const parent = this.insParent
+    if (t.parent[n] !== 0) return false
+    for (let p = parent; p !== 0; p = t.parent[p]!) if (p === n) return false
+    const f = t.flags[n]!
+    if ((f & F_SAN_REPLACE) !== 0) {
+      this.setRedirect(n, parent, this.insRef)
+      return false
+    }
+    return (f & F_SAN_REMOVE) === 0
   }
 
   /** Create an element for the current tag token in `ns`, with namespace-specific attribute adjustments. */
@@ -1281,6 +1541,7 @@ export class TreeBuilder {
     }
     const count = tok.attrCount
     if (count > 0) this.copyAttrs(n, ns)
+    if (this.san !== null) this.sanitizeNew(n)
     if (ns === HTML) {
       if (id === T.TEMPLATE) t.c[n] = t.alloc(NodeKind.FRAGMENT)
       else if (id === T.OPTION && this.hasAttr(n, 'selected')) t.flags[n]! |= F_SELECTED
@@ -1298,6 +1559,7 @@ export class TreeBuilder {
     const n = t.alloc(ELEMENT)
     t.ns[n] = HTML
     t.tag[n] = tag
+    if (this.san !== null) this.sanitizeNew(n)
     return n
   }
 
@@ -1361,7 +1623,7 @@ export class TreeBuilder {
     const at = t.attrs
     for (let i = t.a[n]!, e = t.b[n]!; i < e; i++) {
       const r = i * ATTR_STRIDE
-      if (at[r + 4]! >>> ATTR_ADJ_SHIFT !== 0) continue
+      if (at[r + 4]! >>> ATTR_ADJ_SHIFT !== 0 || (at[r + 4]! & ATTR_REMOVED) !== 0) continue
       const s = at[r]!
       if (at[r + 1]! - s !== name.length) continue
       const inBuf = (at[r + 4]! & ATTR_NAME_IN_BUF) !== 0
@@ -1423,8 +1685,10 @@ export class TreeBuilder {
   /** Insert an element at the adjusted insertion location and push it. */
   private insertElement(n: number): void {
     this.place(0)
-    this.tree.insertBefore(this.insParent, n, this.insRef)
-    this.inserted(n)
+    if (this.san === null || this.sanitizedInsert(n)) {
+      this.tree.insertBefore(this.insParent, n, this.insRef)
+      this.inserted(n)
+    }
     this.push(n)
   }
 
@@ -1502,6 +1766,7 @@ export class TreeBuilder {
 
   /** Insert a comment (data from the token) at `parent` (0: the appropriate place). */
   private insertComment(parent: number): void {
+    if (this.san !== null && !this.san.comments) return
     const t = this.tree
     const n = t.alloc(NodeKind.COMMENT)
     this.setData(n)
@@ -1526,6 +1791,7 @@ export class TreeBuilder {
       t.c[n] = tok.nameStart
       t.d[n] = tok.nameEnd
     }
+    if (this.san !== null && !this.san.allowsProcessingInstruction(t, n)) return
     if (parent === 0) {
       this.place(0)
       t.insertBefore(this.insParent, n, this.insRef)
@@ -1981,6 +2247,8 @@ export class TreeBuilder {
     const parent = this.insParent
     let ref = this.insRef
     this.push(n)
+    // A removed or replaced template is never inserted (it has no children, only contents).
+    if (this.san !== null && ((t.flags[n]! & F_SAN) !== 0 || !this.sanitizedInsert(n))) return
     if (this.tok.attrCount > 0) {
       const i = this.attrIndexOf(n, 'for')
       if (i >= 0) this.preparePatching(parent, n, t.attrValue(i))

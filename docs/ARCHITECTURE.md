@@ -184,15 +184,68 @@ template contents). So we keep a tree, but as a **struct-of-arrays arena**:
 ## Memory
 
 Speed on one call is not enough: a busy server feels allocation as GC pauses,
-and grow-only buffers can pin memory forever. Measured per call on the 5.1 KB
-rich-text input (heap growth across a GC-free window, Node 22):
+and grow-only buffers can pin memory forever. `pnpm bench:memory`
+(`bench/memory.ts`) measures it; numbers below are Node 22.22, Linux x64.
+Ours is only the tokenizer so far; `parseFragment` and `sanitize` join every
+table automatically once they stop throwing `NotImplementedError`.
 
-| | Allocated per call |
-|---|---|
-| ours: tokenize | 0.00 KB |
-| htmlparser2 tokenize | 34 KB |
-| parse5 parseFragment | ≥ 136 KB |
-| sanitize-html | 371 KB (≈ 73× the input) |
+**Allocated per call** (bytes; × input size):
+
+| | plain text, 66 B | rich text, 5.1 KB | messy, 6.3 KB | large rich text, 509 KB |
+|---|---|---|---|---|
+| ours: tokenize | 0 | 0 | 0 | 0 |
+| htmlparser2 tokenize | 931 B (14×) | 30 KB (5.9×) | 39 KB (6.2×) | 2.9 MB (5.7×) |
+| parse5 parseFragment | 5.3 KB (83×) | 302 KB (59×) | 345 KB (55×) | 29.7 MB (60×) |
+| sanitize-html | 5.3 KB (82×) | 355 KB (70×) | 325 KB (52×) | 34.1 MB (69×) |
+| isomorphic-dompurify | 4.7 KB (73×) | 2.1 MB (423×) | 2.8 MB (460×) | ≈ 206 MB (415×) |
+
+(An earlier "parse5 ≥ 136 KB" here came from a window with GCs in it; the
+current method gets a GC-free window or corrects for the GCs.)
+
+**Leaks** across 100,000 varied calls (corpus + 2,000 generated documents),
+heap growth after GC excluding JIT code, per 1,000 calls: ours 0.45 KB
+(noise), htmlparser2 0.76 KB, sanitize-html 1.2 KB, parse5 5.1 KB,
+isomorphic-dompurify 9.9 KB (67k calls in the 20 s box). parse5's and
+jsdom's growth is steady, ~0.5 MB over the run: small, but a longer run
+would tell a slow leak from a cache warming up.
+
+**Peak heap during one call** (V8 heap + external, × input; time):
+
+| | ours: tokenize | htmlparser2 | parse5 | sanitize-html | isomorphic-dompurify |
+|---|---|---|---|---|---|
+| large rich text, 509 KB | 0 · 7 ms | 2.0 MB (4×) · 31 ms | 15.8 MB (32×) · 176 ms | 16.2 MB (33×) · 111 ms | 63 MB (126×) · 615 ms |
+| deep nesting, 100k `<div>`, 488 KB | 0 · 6 ms | 5.1 MB (11×) · **4.1 s** | **> 30 s** (81 s with a 120 s limit) | 51 MB (108×) · **2.5 s** | **> 30 s** |
+| attribute flood, 100k attrs, 868 KB | 12.3 MB (15×) · 41 ms | 4.6 MB (5×) · 22 ms | **> 30 s** (29 s with a 120 s limit) | 19 MB (22×) · 112 ms | **> 30 s** |
+| char refs, text + 1 attribute, 2.1 MB | 6.1 MB (3×) · 49 ms | 8.0 MB (4×) · 90 ms | 25 MB (12×) · 129 ms | 28 MB (13×) · 256 ms | skipped (> 2 MB) |
+| unclosed formatting (adoption agency), 527 KB | 0 · 17 ms | 2.8 MB (5×) · **2.4 s** | 29 MB (56×) · 115 ms | 35 MB (68×) · **3.2 s** | **> 30 s** |
+| huge table (foster parenting), 1.1 MB | 0 · 19 ms | 3.9 MB (4×) · 67 ms | 42 MB (40×) · **4.5 s** | 30 MB (28×) · 302 ms | 232 MB (219×) · 2.0 s |
+| rich text, 50 MB | 0 · 540 ms | 4.0 MB · 1.2 s | **> 30 s** | 507 MB (10×) · 8.8 s | skipped (> 2 MB) |
+
+Bold: superlinear blowups in other libraries. **Retained after the call and
+a GC**: 0 for every library except isomorphic-dompurify (46.6 MB after the
+509 KB input: jsdom holds on to the last document) and ours:
+
+- attribute flood: **7.3 MB**: `attrs` (`Int32Array`, grown to fit 100k
+  attributes) plus `dupSet` (a `Set` of the 100k attribute names, cleared
+  only by the next tag with as many attributes);
+- char refs: **4.0 MB**: `buf` (`Uint16Array`) grown to hold the decoded
+  1 MB attribute value.
+
+The tokenizer has no shrink-back yet; policy 2 below makes the tree builder
+responsible for it.
+
+**Fixed footprint** (fresh process each):
+
+| | bundle, min + gzip | import time | heap after import | first call, rich text |
+|---|---|---|---|---|
+| ours: tokenize | 26.8 KB (53 KB min) | 4 ms | 0.45 MB | 2.1 ms |
+| htmlparser2 | — | 21 ms | 1.2 MB | 4.2 ms |
+| parse5 | — | 22 ms | 1.2 MB | 10 ms |
+| sanitize-html | — | 48 ms | 2.4 MB | 14 ms |
+| isomorphic-dompurify | — | 736 ms | 34 MB | 39 ms |
+
+`dist/index.js` is still the stub (689 B min + gzip); the tokenizer isn't
+exported yet, so the benchmark bundles it separately with rolldown.
 
 ### Policy (all phases must follow it)
 
@@ -223,14 +276,71 @@ rich-text input (heap growth across a GC-free window, Node 22):
 
 ### What `pnpm bench:memory` measures
 
-1. Allocation per call (bytes, from a GC-free window) for every corpus case.
-2. Retention and leaks: heap after GC is flat across ~100k varied calls.
-3. Peak and post-call retained memory for large and adversarial inputs, and
-   that buffers shrink back under the retain limit.
-4. Fixed footprint: bundle size, heap growth on `import`, first-call time.
+```sh
+pnpm bench:memory                       # all four, every implementation (~10 min)
+pnpm bench:memory --only ours           # substring match on implementation name
+pnpm bench:memory --sections alloc,leak # any of alloc, leak, peak, footprint
+pnpm bench:memory --check               # CI: ours only, alloc+leak+peak (~20 s), exit 1 on violation
+pnpm bench:memory --json [path]         # also write bench/results/memory.json (gitignored)
+```
 
-`--check` mode enforces thresholds for (1) and (2) and exits non-zero on a
-regression, for CI.
+Every measurement runs in a forked process (`bench/memory-probe.ts`) that
+loads only the implementation under test, with `--expose-gc`, a 4 GB heap
+cap and a time limit, so one library's retained state or crash never
+pollutes another's numbers. "Heap" is V8's `used_heap_size` plus
+`external_memory`: typed array backing stores (our buffers) are external.
+
+1. **Allocation per call** for every corpus case. Warm up (≤ 1 s), then run
+   N calls between two heap readings, with a 128 MB young generation and
+   `v8.GCProfiler` watching. A window with any GC is discarded and N halved;
+   the result is the median of 3 GC-free windows ÷ N. If even one call GCs
+   (isomorphic-dompurify on 509 KB), it adds back what each GC freed (the
+   profiler gives heap size before and after every GC) and is shown as "≈".
+   Validated every run against calibrators of known size (no allocation,
+   `Array(1000)`, a 64 KiB `Uint8Array`, 8 MB per call, and 8 MB per call
+   with GCs forced to check the correction): all within 0.3%. A window has a
+   fixed overhead of a few KB (JIT code, bookkeeping), so a few bytes per
+   call on large inputs (few calls per window) is noise.
+2. **Retention**: up to 100,000 calls round-robin over the corpus under
+   100 KB plus 2,000 generated documents (`test/support/html-arbitrary.ts`,
+   fixed seed), time-boxed at 20 s per implementation, after up to 5
+   warm-up passes. Heap after a full GC is compared with the post-warm-up
+   baseline at ¼, ½, ¾ and the end. Growth of the code and trusted spaces
+   (JIT code; V8 keeps optimizing new paths) is reported separately and
+   excluded from the check. A control that retains a 48-byte object per call
+   must read back as calls × 48 B (it does, within 0.4%).
+3. **Peak and retained** for the 509 KB corpus case and `ADVERSARIAL` in
+   `bench/corpus.ts`, one fresh process per implementation × input (30 s
+   limit, `--peak-timeout-s`). Peak = highest heap during the call: the heap
+   only grows between GCs, so the maximum of `GCProfiler`'s before-GC
+   readings and the end reading is the peak at that granularity (it includes
+   the result, e.g. parse5's tree). Also the rise in the process's max RSS,
+   which is coarse (page granularity, young-generation reservation, 0 when
+   under an earlier peak). Retained = heap after dropping the result and a
+   full GC, minus the baseline before the call. JIT code compiled during the
+   call is excluded from both. isomorphic-dompurify skips inputs over 2 MB.
+4. **Fixed footprint**: `pnpm build`, then bundle sizes (raw, minified,
+   minified + gzip, via rolldown), and per implementation in a fresh
+   process: import time and heap growth (including setup such as
+   `new Tokenizer()`; ours imported from the bundle), first-call time on rich
+   text, and the mean of the next ≤ 1,000 calls.
+
+`--check` enforces `THRESHOLDS` in `bench/memory.ts`, for ours only:
+
+- calibrations and the leak control within 5% (else the method is broken);
+- allocation per call: tokenizer ≤ 256 B; `sanitize` ≤ 2 × output length +
+  4 KB (TODO: tighten when it lands); `parseFragment` not enforced (it
+  returns a DOM; TODO once the arena tree lands);
+- leak run: growth excluding JIT code ≤ 256 KB (ours: ~45 KB);
+- retained after each large/adversarial call ≤ the 4 MB retain limit +
+  256 KB, for `parseFragment` and `sanitize` (policy 2). Skipped, with a
+  message, for the bare tokenizer, which retains up to 7.3 MB today.
+
+For those checks to pass once the tree builder lands, after any call that
+grew buffers past the retain limit it must reset the tokenizer's `buf` and
+`attrs` (and clear `dupSet`) as well as its own arena arrays and stacks, and
+`parseFragment`/`sanitize` must not allocate per token or per node beyond
+what they return.
 
 ## Verification
 

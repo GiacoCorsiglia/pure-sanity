@@ -19,3 +19,32 @@ export const CORPUS: { name: string; html: string }[] = [
   { name: 'messy / adversarial', html: messy.repeat(20) },
   { name: 'large rich text', html: richText.repeat(100) },
 ]
+
+// Large and adversarial inputs for `pnpm bench:memory` (peak and retained
+// memory). Built on demand: some are tens of MB once flattened.
+export const ADVERSARIAL: { name: string; make: () => string }[] = [
+  { name: 'deep nesting (100k <div>)', make: () => '<div>'.repeat(100_000) },
+  {
+    name: 'attribute flood (100k attrs)',
+    make: () => `<div ${Array.from({ length: 100_000 }, (_, i) => `a${i}=x`).join(' ')}>x</div>`,
+  },
+  {
+    // A long decoded text run, and one attribute value that must be decoded whole.
+    name: 'char refs (text + 1 attr)',
+    make: () => {
+      const refs = '&amp;&notin;&notit;&#x41;&lt'.repeat(40_000)
+      return `<p>${refs}</p><a title="${refs}">x</a>`
+    },
+  },
+  {
+    // Unclosed formatting elements, then misnested end tags with a special
+    // element as furthest block: the adoption agency's outer and inner loops.
+    name: 'unclosed formatting (adoption agency)',
+    make: () => '<b><i><u><s><em><strong><font><code>'.repeat(5_000) + '<p>x</b>y</i>z</u>'.repeat(20_000),
+  },
+  {
+    name: 'huge table (foster parenting)',
+    make: () => '<table>' + '<tr><td>c</td>foster <b>text</b></tr>'.repeat(30_000) + '</table>',
+  },
+  { name: 'rich text, 50 MB', make: () => richText.repeat(10_000) },
+]

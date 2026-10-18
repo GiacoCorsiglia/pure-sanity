@@ -1,0 +1,66 @@
+// Throughput benchmark: our sanitizer vs. the libraries we aim to replace.
+//   npm run bench                 # everything
+//   npm run bench -- --only ours  # substring match on implementation name
+//
+// Each case runs for a fixed time budget after warm-up, with an iteration cap
+// (isomorphic-dompurify exhausted an 8 GB heap in an uncapped loop on 509 KB).
+
+import { parseArgs } from 'node:util'
+import DOMPurify from 'isomorphic-dompurify'
+import { Parser } from 'htmlparser2'
+import * as parse5 from 'parse5'
+import sanitizeHtml from 'sanitize-html'
+import { NotImplementedError, parseFragment } from '../src/index.ts'
+import { CORPUS } from './corpus.ts'
+
+const { values: opts } = parseArgs({
+  options: {
+    only: { type: 'string' },
+    'budget-ms': { type: 'string', default: '1000' },
+    'max-iters': { type: 'string', default: '2000' },
+  },
+})
+
+const ourParserReady = (() => {
+  try {
+    parseFragment('')
+    return true
+  } catch (e) {
+    if (e instanceof NotImplementedError) return false
+    throw e
+  }
+})()
+
+const IMPLS: Record<string, (s: string) => unknown> = {
+  'floor: indexOf("<") scan': (s) => {
+    let n = 0
+    let i = -1
+    while ((i = s.indexOf('<', i + 1)) !== -1) n++
+    return n
+  },
+  'htmlparser2 tokenize (not spec)': (s) => new Parser({}).end(s),
+  'parse5 parseFragment (spec, no sanitize)': (s) => parse5.parseFragment(s),
+  'sanitize-html': (s) => sanitizeHtml(s),
+  'isomorphic-dompurify': (s) => DOMPurify.sanitize(s),
+  ...(ourParserReady ? { 'ours: parseFragment': (s: string) => parseFragment(s) } : {}),
+}
+
+const budget = Number(opts['budget-ms'])
+const maxIters = Number(opts['max-iters'])
+
+for (const { name, html } of CORPUS) {
+  console.log(`\n## ${name} (${(html.length / 1024).toFixed(1)} KB)`)
+  for (const [impl, fn] of Object.entries(IMPLS)) {
+    if (opts.only && !impl.includes(opts.only)) continue
+    for (let i = 0; i < Math.min(50, maxIters); i++) fn(html)
+    let n = 0
+    const t0 = performance.now()
+    while (performance.now() - t0 < budget && n < maxIters) {
+      fn(html)
+      n++
+    }
+    const ms = (performance.now() - t0) / n
+    const mbps = html.length / 1e6 / (ms / 1000)
+    console.log(`${impl.padEnd(42)} ${(ms * 1000).toFixed(1).padStart(10)} µs/op ${mbps.toFixed(1).padStart(8)} MB/s`)
+  }
+}

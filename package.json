@@ -8,21 +8,28 @@
   "exports": {
     ".": "./dist/index.js"
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "baseline": "UPDATE_BASELINE=1 vitest run test/conformance.test.ts test/reference.test.ts",
-    "fuzz:browser": "node --experimental-strip-types fuzz/browser-oracle.ts",
-    "update-wpt": "sh scripts/update-wpt.sh"
+    "fuzz:browser": "node --experimental-strip-types --no-warnings fuzz/browser-oracle.ts",
+    "update-wpt": "sh scripts/update-wpt.sh",
+    "bench": "node --experimental-strip-types --no-warnings bench/run.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/sanitize-html": "^2.16.2",
     "fast-check": "4.10.2",
+    "htmlparser2": "^12.0.0",
+    "isomorphic-dompurify": "^4.6.0",
     "parse5": "8.0.1",
     "playwright": "1.56.1",
+    "sanitize-html": "^2.18.1",
     "typescript": "^5.9.0",
     "vitest": "5.0.5"
   }

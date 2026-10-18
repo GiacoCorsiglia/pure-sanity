@@ -16,6 +16,8 @@ pnpm typecheck        # tsc 7, no emit
 pnpm test             # vitest
 pnpm build            # tsdown
 pnpm bench            # throughput vs. sanitize-html, DOMPurify, parse5
+pnpm bench:memory     # allocation per call, leaks, peak/retained memory, footprint
+pnpm bench:memory --check   # ours only: fail on memory threshold violations (CI)
 ```
 
 ## Testing strategy

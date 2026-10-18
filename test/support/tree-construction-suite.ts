@@ -3,7 +3,7 @@
 //   - a case not in the baseline must pass (regressions fail CI);
 //   - a case in the baseline must still fail (progress forces a baseline
 //     update, so the baseline only ever shrinks).
-// `npm run baseline` (UPDATE_BASELINE=1) rewrites the baseline from results.
+// `pnpm baseline` (UPDATE_BASELINE=1) rewrites the baseline from results.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { afterAll, describe, expect, test } from 'vitest'
@@ -34,7 +34,7 @@ export function defineTreeConstructionSuite(name: string, impl: ParserImpl): voi
           if (!passed) failing.push(id)
           if (UPDATE) return
           if (known.has(id)) {
-            expect(passed, `${id} now passes: run \`npm run baseline\` to ratchet`).toBe(false)
+            expect(passed, `${id} now passes: run \`pnpm baseline\` to ratchet`).toBe(false)
           } else {
             expect(actual, `input: ${JSON.stringify(c.fields.data)}`).toBe(expected)
           }

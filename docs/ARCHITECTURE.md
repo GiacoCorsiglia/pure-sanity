@@ -132,18 +132,136 @@ Generated files (commit generator and output together):
 
 ### 2. Tree builder on an arena (`src/tree/`)
 
-The spec's tree construction can reparent nodes after creation (adoption
-agency algorithm, foster parenting, `<html>`/`<body>` attribute merging,
-template contents). So we keep a tree, but as a **struct-of-arrays arena**:
+WHATWG tree construction (§13.2.6) and fragment parsing (§13.4) as of the
+spec in October 2026 (whatwg/html `de953a7`), including processing
+instructions, the customizable `<select>` parser changes, and content
+patching (`<template for>`). The spec can reparent nodes after creation
+(adoption agency, foster parenting, template contents, patching), so it
+builds a real tree, as a **struct-of-arrays arena**: a node is an integer
+index into parallel typed arrays, and reparenting is a few integer writes.
 
-- A node is an integer index. `parent`, `firstChild`, `lastChild`,
-  `nextSibling`, `kind`, `tagId`, `namespace`, `flags`, `textStart/End`,
-  `attrStart/Count` are typed arrays.
-- Reparenting is a handful of integer writes, so the rare spec paths stay cheap.
-- The stack of open elements and the list of active formatting elements are
-  `Int32Array` stacks of node indices.
-- `src/tree-dump.ts` gets an arena-aware variant so the existing WPT ratchet
-  and differential tests run unchanged.
+Files: `arena.ts` (the `Tree` and its layout), `builder.ts` (`TreeBuilder`:
+insertion modes, dispatcher, foreign content, select/selectedcontent
+hooks, patching), `tags.ts` (per-`TagId` category tables), `dump.ts`
+(html5lib dump and `src/dom.ts` conversion, off the hot path),
+`pseudo-attrs.ts` (processing instruction pseudo-attributes, patching only).
+
+The test harness dumps the arena directly (`dumpArena`, same format as
+`src/tree-dump.ts`); `toDom` converts to `src/dom.ts` objects for
+debugging, and a test checks both agree on every WPT input. Neither is on
+the parse path.
+
+#### Arena layout
+
+Node 0 is the null node; `tree.count` nodes are allocated (including 0).
+
+| array | type | meaning |
+|---|---|---|
+| `kind` | `Uint8Array` | `NodeKind`: ELEMENT 1, TEXT 3, PROCESSING_INSTRUCTION 7, COMMENT 8, DOCUMENT 9, DOCTYPE 10, FRAGMENT 11 (DOM `nodeType` values) |
+| `ns` | `Uint8Array` | `NamespaceId` of elements: HTML 1, SVG 2, MATHML 3 |
+| `tag` | `Uint16Array` | `TagId` (namespace-independent; 0 = unknown name) |
+| `flags` | `Uint16Array` | `NodeFlag` bits, below |
+| `parent`, `firstChild`, `lastChild`, `nextSibling`, `prevSibling` | `Int32Array` | links (0 = none) |
+| `a`, `b`, `c`, `d` | `Int32Array` | per-kind data, below |
+
+| kind | `a`, `b` | `c`, `d` |
+|---|---|---|
+| ELEMENT | attribute records `[a, b)` | name range when `tag` is 0; HTML `template`: `c` = its contents (a FRAGMENT node); `option`: `d` = cached nearest select |
+| TEXT | first data segment | first and last extra segment (`segs`), 0 if none |
+| COMMENT, PI | data range | PI target range |
+| DOCTYPE | attribute records: `a` = (name: doctype name, value: public id), `a + 1` = (value: system id) | — |
+
+42 bytes per node; with attributes and decoded text, 44–51 bytes per node
+and 2.0–2.4 bytes of arena per input byte (UTF-16) on the bench corpus.
+
+**Strings** are ranges into `tree.input`, or into `tree.chars` (the arena's
+own `Uint16Array`) when a flag says so: `DATA_IN_BUF` for `a..b`,
+`NAME_IN_BUF` for `c..d`, and per attribute record. Everything is fully
+preprocessed and decoded (character references, CR/LF, NUL). Element names
+come from `TAG_NAMES[tag]` (SVG names via `SVG_TAG_ADJUST`), or `c..d` for
+unknown tags; `tree.localName(n)` does both.
+
+**Text** nodes hold a chain of segments: the first in `a..b`, more in
+`segs` (`SEG_STRIDE` = 4: start, end, flags (1 = in `chars`), next). The
+builder extends the last segment when the new run is contiguous, so
+almost every text node is one segment, and verbatim input stays a slice of
+the input. Adjacent text is merged per spec (the parser never creates two
+adjacent TEXT siblings; `selectedcontent` clones and patching can leave
+them, as in a DOM).
+
+**Attributes**: `attrs` (`ATTR_STRIDE` = 5 Int32 slots: name start/end,
+value start/end, flags). Flags: `ATTR_NAME_IN_BUF`, `ATTR_VALUE_IN_BUF`,
+and from bit 8 (`ATTR_ADJ_SHIFT`) an adjusted-name id for foreign
+attributes (`ADJ_LOCAL_NAME`, `ADJ_PREFIX`, `ADJ_NAMESPACE`: SVG case
+fixes, `definitionURL`, `xlink:`/`xml:`/`xmlns` namespaced attributes); 0
+means the name is the record's range. Elements recreated by the adoption
+agency or formatting reconstruction **share** their original's records, so
+records are immutable once written (`<html>`/`<body>` attribute merging
+copies to a new range).
+
+**Flags** (`NodeFlag`): `DATA_IN_BUF`, `NAME_IN_BUF`,
+`HTML_INTEGRATION_POINT` (MathML `annotation-xml` with an HTML `encoding`),
+`SELECTED` (option selectedness), `SELECTEDCONTENT_DISABLED`; `IN_STACK`
+and `IN_FORMATTING` are builder-internal and meaningless after a parse.
+
+The stack of open elements and the list of active formatting elements
+(marker = 0) are `Int32Array` stacks; per-`TagId` counts of HTML elements
+on the stack make "has X in scope" O(1) when X is absent.
+
+#### API contract (for the serializer and sanitizer)
+
+- `new TreeBuilder({ retainBytes })` (default 4 MiB) is the reusable unit;
+  `builder.parseFragment(html, context = 'div', { scripting })` and
+  `builder.parseDocument(html, { scripting })` return a `Tree`.
+  `parseFragment`/`parseDocument` in `src/parser.ts` use one shared builder.
+  `context` is the html5lib format: `'div'`, `'svg path'`, `'math mi'`,
+  `'template'`, … (an element with no attributes, no ancestors, in a
+  no-quirks document). Scripting defaults to on, as in browsers.
+- **Walking**: start at `tree.root` (DOCUMENT or FRAGMENT) and follow
+  `firstChild`/`nextSibling`; HTML `template` elements keep their contents
+  under `c` (`tree.templateContents(n)`), not as children. Walk
+  iteratively: depth is unbounded (100k-deep inputs are tested). Nodes
+  unreachable from the root (detached by the adoption agency, frameset,
+  patching or selectedcontent updates) are garbage; never scan the arrays
+  linearly.
+- **Strings**: compare and copy ranges without materializing them;
+  `tree.str/data/localName/attrLocalName/attrValue/attrNamespace/attrPrefix`
+  materialize (allocating) off the hot path.
+- **Lifetime**: a returned tree is the builder's arena, valid until that
+  builder's next parse or `release()`. A tree whose buffers exceed the
+  retain limit is handed over instead: the builder starts the next parse
+  with a fresh arena, so the caller owns it and nothing large stays
+  reachable once the caller drops it. After every parse the tokenizer
+  drops its input and shrinks its own buffers when over the limit
+  (`Tokenizer.releaseIfLarger`). `release()` drops everything.
+- **Fragment parsing** builds into the FRAGMENT root directly (the spec's
+  insertion target redirection for the context's `html` root).
+- Not modeled: script execution, `document.write`, custom elements,
+  declarative shadow roots (off, as for `innerHTML`/`DOMParser`), the
+  parser sanitizer configuration (null). `selectedcontent` updates the
+  spec queues as microtasks (when an `option` is moved) are not applied;
+  the synchronous ones are (option popped; selectedcontent or option
+  inserted while connected).
+
+#### Notes for the serializer and sanitizer
+
+- The spec now integrates a sanitizer into the parser (§13.2.4 "parser
+  sanitizer configuration", the insertion target redirection map, extra
+  adoption agency steps for "replace with children"). Phase 4 should
+  follow it: removed elements are still created and pushed, so the parse
+  continues identically, which fits "parse everything, then flag".
+- Content patching moves a `<template for>`'s contents out of the inert
+  template into the live tree at `<?marker?>`/`<?start?>…<?end?>`
+  processing instructions. Browsers implementing it will do the same with
+  sanitizer output, so the sanitizer must drop `for` on templates or drop
+  PIs (or both) unless it vets the patched content like any other.
+- Chromium decodes some legacy character references in attributes that
+  the spec leaves literal (see "Browser oracle findings"), so attribute
+  values must be re-escaped on output even when they are verbatim input
+  slices containing `&`.
+- `maxDepth`: see "Browser oracle findings" for how Chromium flattens deep
+  trees. Output depth counts from the sanitized fragment's root, but the
+  browser's limit counts from wherever the fragment ends up.
 
 ### 3. Sanitizer during construction (`src/sanitize/`)
 
@@ -350,11 +468,67 @@ what they return.
 | 1 | WPT tree construction, ratchet baseline | `test/conformance.test.ts` |
 | 2 | Differential vs parse5 (fast-check) | `test/differential.test.ts` |
 | 3 | Browser oracle: tree equality in Chromium/Firefox/WebKit | `fuzz/browser-oracle.ts` |
+| 3 | Browser deep-nesting behavior vs ours | `fuzz/depth-probe.ts` |
 | 4 | Browser oracle: sanitized output never executes (todo) | `fuzz/` |
 | — | Benchmarks, regression-gated in CI (todo) | `bench/` |
 | — | Memory: allocation per call, leaks, retention, footprint | `bench/memory.ts` |
 
 Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
+
+### parse5 as an oracle
+
+parse5 8.0.1 deviates from the spec where Chromium agrees with us, so
+`test/differential.test.ts` filters inputs that can hit: end tags matched
+by tag ID ignoring namespace ("any other end tag" in body), `<form>` in
+table modes inside templates (older rule), table scope not stopping at
+`template`, `</tbody|tfoot|thead>` in "in row" (OR instead of AND), runs
+of U+0000 in foreign content collapsed to one U+FFFD, "reset the insertion
+mode" taking an SVG/MathML `template` for HTML, and `&#xD;` (CR) counted
+as non-whitespace in table text. The filters keep 93% of the inputs that
+pass the existing blind-spot filter.
+
+### Browser oracle findings (Chromium 141.0.7390.37, Playwright 1.56.1)
+
+`pnpm fuzz:browser --browsers chromium --runs 20000` (several seeds, and
+200k with `--seed 100`): every divergence is one of these Chromium
+deviations from the current spec. `--skip-known` filters them (default
+runs still report them); each was confirmed with `--probe`.
+
+| Deviation | Example (Chromium; spec) |
+|---|---|
+| No HTML processing instructions (pre-2025 tokenizer) | `<?x y?>` → comment `?x y?`; `<?` at EOF → comment `?` (spec: nothing) |
+| `<` followed by U+0000 in body | `a<\0b` → `"a<�b"` (spec: `"a<b"`) |
+| A legacy reference + alphanumeric in an attribute is decoded when any `;` follows later in the input, even after the tag | `<div r="&gtY;">` and `<div r="&gtY">;` → `>Y` (spec: `&gtY`); `&notit;` → `¬it;` |
+| U+0000 after a character reference in a quoted attribute value is kept | `r="a&lt;b\0"` → `a<b\0` (spec: `a<b�`) |
+| `<!` + a partial `DOCTYPE` keyword is dropped, with pending text before it | `x<!D` → nothing (spec: `"x"`, comment `D`) |
+| `<command>` is void | `<command>A` → `<command>`, `"A"` (spec: `A` inside) |
+| `<search>` is not special | `<x><search></x>y` closes `x` (spec: ignored); `<li><search><li>` |
+| `<![CDATA[` at an integration point (`mi`, `mtext`, SVG `title`/`desc`/`foreignObject`) is a bogus comment (parse5 agrees) | `<svg><desc><![CDATA[x]]>` → comment (spec: text `x`; the adjusted current node is not HTML) |
+| "in template" sends only `link meta script style template` to "in head"; `base basefont bgsound noframes title` become "any other start tag" | `<template><base><tr>` drops `tr` (spec: kept) |
+| Adoption agency inner loop stops after 3 iterations (old spec); the spec removes later nodes from the formatting list instead | `<b><em><o><f><o><aside></b></em>` → `aside > em > b` (spec: `aside > b`) |
+| Fragment parsing never clones the selected option into `<selectedcontent>` (the spec's option-popped hook has no connectedness check) | `<select><button><selectedcontent></button><option>X` → empty (spec: `"X"`) |
+| No content patching (`<template for>`) | contents stay in the template |
+
+**Deep nesting.** Chromium caps the stack, not the DOM: when the stack of
+open elements already holds more than 512 elements, a new node is attached
+to the current node's *parent* instead of the current node (and is still
+pushed). Measured with `fuzz/depth-probe.ts`:
+
+- Fragment (`innerHTML`; stack = html root + elements): nesting stops at
+  512 levels under the container. 513 nested `<div>`s → 511 levels of one
+  div, then 2 siblings at level 512; 10,000 → 9,489 siblings at level 512.
+  Same for `<b>`, SVG `<g>`, MathML `<mrow>`, and text.
+- Document (`DOMParser`; stack = html, body, …): elements reach depth 513
+  counting `html` as 1 (511 levels under `body`).
+- Not a DOM depth limit: table structures escape it, because rows and
+  cells are inserted relative to elements popped back to. 10,000 levels of
+  `<table><tr><td>` give DOM depth 2,884 (fragment); 1,000 give 634–635.
+- Below the cap Chromium's tree is identical to ours for every construct.
+
+So output nested at most 512 − (stack depth at the insertion point in the
+target page) levels parses the same in Chromium as per spec; a default
+`maxDepth` of 256 leaves 256 levels for the embedding page.
+
 
 ## Phases
 
@@ -377,6 +551,26 @@ Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
      are measured mostly before full JIT optimization.
 2. **Tree builder** on the arena, driving the WPT ratchet to zero (except
    spec-pending cases, if any), plus differential tests green.
+   ✅ *done*: 3,898/3,904 WPT tree-construction runs; the 6 left
+   (`scripted_*.dat`, script-on) execute JavaScript during parsing. parse5
+   differential green over 1.2M generated inputs; browser oracle: only
+   known Chromium deviations (above). Rich text 5.1 KB: 107–144 µs vs
+   parse5's 278–300 µs (harness-dependent); 509 KB: 11.5–12.3 ms vs
+   108–129 ms (parse5 is GC-bound). Allocation per call within noise of
+   0 B (parse5: ~350 KB on rich text). Retained after a 50 MB input: 0 B.
+   Future work, not done:
+   - Tokenizer tag scanning is 14% (rich text) to 25% (messy) of parse
+     time; see phase 1's per-token ideas.
+   - `alloc` writes 13 typed arrays per node; packing kind/ns/tag/flags
+     into one Int32 would cut stores and bounds checks.
+   - Scope checks walk the stack (per-TagId counts make the common "not
+     present" case O(1)), so adversarial nesting can still make some
+     tokens cost O(depth) (e.g. `<li>` under 100k `<div>`s). A
+     per-scope-kind index would bound them.
+   - Growth by doubling peaks at ~9× the input in heap on a 50 MB input;
+     sizing the arena from the input length up front would cut copies.
+   - `selectedcontent` microtask updates (an option moved by the adoption
+     agency) and declarative shadow roots, if a caller needs them.
 3. **Serializer** + public `parseFragment` / round-trip property tests.
 4. **Sanitizer**: config compiler, WPT Sanitizer API suite, then DOMPurify /
    sanitize-html compatibility presets and their test suites.

@@ -1,7 +1,9 @@
 # pure-sanity
 
 A zero-dependency HTML sanitizer in TypeScript, built on its own
-WHATWG-compliant parser. **Status: test harness only — the parser is a stub.**
+WHATWG-compliant parser. **Status: tokenizer and tree builder done (WPT tree
+construction: all but the 6 cases that execute scripts); serializer and
+sanitizer not yet built.**
 
 ## Development
 
@@ -49,6 +51,8 @@ differential oracle.
 ```sh
 node --experimental-strip-types scripts/show-case.ts 'tests1.dat#12'
 node --experimental-strip-types scripts/show-case.ts --impl parse5 'template.dat#3 script-off'
+node --experimental-strip-types scripts/show-case.ts --html '<table><b>x' --context div
+pnpm fuzz:browser --browsers chromium --probe '<table><b>x'   # Chromium vs ours
 ```
 
 ### Test data
@@ -60,7 +64,6 @@ Refresh with `pnpm update-wpt [sha]`.
 
 ## Not yet built
 
-- The tokenizer and tree builder (`src/parser.ts`)
 - The sanitizer, its WPT Sanitizer API suite runner (`vendor/wpt/sanitizer-api/`,
   which adds `#config`/`#method` sections) and the DOMPurify / sanitize-html
   compatibility suites

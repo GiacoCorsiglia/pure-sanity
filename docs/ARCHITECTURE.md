@@ -181,6 +181,57 @@ template contents). So we keep a tree, but as a **struct-of-arrays arena**:
 - **Skipping tree construction** (tokenizer-only sanitizing, as sanitize-html
   does): fast, but cannot match browser parsing, so it's unsafe by design.
 
+## Memory
+
+Speed on one call is not enough: a busy server feels allocation as GC pauses,
+and grow-only buffers can pin memory forever. Measured per call on the 5.1 KB
+rich-text input (heap growth across a GC-free window, Node 22):
+
+| | Allocated per call |
+|---|---|
+| ours: tokenize | 0.00 KB |
+| htmlparser2 tokenize | 34 KB |
+| parse5 parseFragment | ≥ 136 KB |
+| sanitize-html | 371 KB (≈ 73× the input) |
+
+### Policy (all phases must follow it)
+
+1. **Allocation per call ≈ output string only.** No per-node, per-token or
+   per-attribute objects; strings materialized only where the design already
+   says so (decoded text the output needs, unknown names, URL checks).
+2. **Buffers are owned by a reusable instance, grow on demand, and shrink
+   back.** After a call that grew any buffer (tree arrays, stacks, side
+   buffers) beyond a retain limit, reallocate it to its initial capacity
+   before returning. Default retain limit: about 4 MB of buffers in total;
+   configurable. So a single 50 MB input never pins memory after it returns.
+3. **Bounded bytes per node.** The arena should cost at most ~48 bytes per
+   node (about a dozen 32-bit fields). Track "arena bytes per input byte".
+4. **Nesting depth limit, without breaking parsing.** Real browsers deviate
+   from the spec on very deep trees (Chromium's tree builder has a maximum
+   DOM depth, 512 as far as I know — verify with the browser oracle), and
+   nesting-based mXSS against DOMPurify has exploited exactly that gap. So:
+   - the tree builder parses the full input exactly per spec, at any depth;
+   - the sanitizer drops (with descendants) any node deeper than `maxDepth`
+     (default well under browser limits, e.g. 256), so output never contains
+     nesting a browser would parse differently.
+   This also bounds the serializer's work and the output size per level.
+5. **Optional input size limit.** `maxInputLength` (default: none) rejects
+   oversized input up front with a `RangeError`, before allocating.
+6. **Adversarial inputs are benchmarked**: deep nesting, attribute floods,
+   long runs of `&` references, unclosed formatting elements (the adoption
+   agency's worst case), huge tables (foster parenting).
+
+### What `pnpm bench:memory` measures
+
+1. Allocation per call (bytes, from a GC-free window) for every corpus case.
+2. Retention and leaks: heap after GC is flat across ~100k varied calls.
+3. Peak and post-call retained memory for large and adversarial inputs, and
+   that buffers shrink back under the retain limit.
+4. Fixed footprint: bundle size, heap growth on `import`, first-call time.
+
+`--check` mode enforces thresholds for (1) and (2) and exits non-zero on a
+regression, for CI.
+
 ## Verification
 
 | Tier | Oracle | Where |
@@ -191,6 +242,7 @@ template contents). So we keep a tree, but as a **struct-of-arrays arena**:
 | 3 | Browser oracle: tree equality in Chromium/Firefox/WebKit | `fuzz/browser-oracle.ts` |
 | 4 | Browser oracle: sanitized output never executes (todo) | `fuzz/` |
 | — | Benchmarks, regression-gated in CI (todo) | `bench/` |
+| — | Memory: allocation per call, leaks, retention, footprint | `bench/memory.ts` |
 
 Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
 

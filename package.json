@@ -21,7 +21,8 @@
     "baseline": "UPDATE_BASELINE=1 vitest run test/conformance.test.ts test/reference.test.ts",
     "fuzz:browser": "node --experimental-strip-types --no-warnings fuzz/browser-oracle.ts",
     "update-wpt": "sh scripts/update-wpt.sh",
-    "bench": "node --experimental-strip-types --no-warnings bench/run.ts"
+    "bench": "node --experimental-strip-types --no-warnings bench/run.ts",
+    "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

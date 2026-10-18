@@ -276,6 +276,30 @@ on the stack make "has X in scope" O(1) when X is absent.
   by `vendor/wpt/sanitizer-api/*.dat`. DOMPurify- and sanitize-html-compatible
   presets come later, as configs over the same engine.
 
+#### Decided defaults (accepted by the project owner)
+
+These hold in every preset unless a config explicitly opts out, and the opt-out
+is documented as unsafe where it is.
+
+1. **`maxDepth` = 256.** Chromium caps its stack of open elements at 512 (see
+   "Browser oracle findings"); deeper nodes are reparented, so deeper output
+   would parse differently. Nodes nested deeper than `maxDepth` below the
+   fragment root are dropped with their descendants, leaving 256 levels of
+   headroom for the page's insertion point. The parser itself still parses
+   every depth exactly per spec.
+2. **Content patching is neutralized.** The `for` attribute is always removed
+   from `<template>`, and processing instructions are always dropped from the
+   output. The parser keeps implementing content patching per spec; sanitized
+   output just can never trigger it. (No browser ships it yet, and it moves
+   content out of inert templates into the live page.)
+3. **`<selectedcontent>` is emitted empty.** The parser keeps the spec's
+   behavior of cloning the selected option into it; the serializer drops its
+   children, and browsers repopulate it themselves. Avoids a spec-vs-Chromium
+   difference (Chromium doesn't clone for `innerHTML`).
+4. **Depth-proportional work under hostile nesting** (e.g. scope checks for
+   `<li>` under 100k `<div>`s) is a slow-input DoS risk, fixed in phase 5 with a
+   per-scope index and verified with the adversarial benchmarks.
+
 ### 4. Serializer (`src/serialize/`)
 
 - Walks the arena and emits the HTML fragment serialization, skipping or

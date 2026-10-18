@@ -9,7 +9,7 @@ near-zero allocation in JavaScript is not.
 
 ## Baseline (what we're beating)
 
-Node 22.22, this repo's `npm run bench` (`bench/corpus.ts`), 700 ms budget per case:
+Node 22.22, this repo's `pnpm bench` (`bench/corpus.ts`), 700 ms budget per case:
 
 | Input | floor: `indexOf('<')` | htmlparser2 tokenize (not spec) | parse5 (spec parse, no sanitize) | sanitize-html | isomorphic-dompurify |
 |---|---|---|---|---|---|

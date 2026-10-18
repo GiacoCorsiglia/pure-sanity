@@ -1,4 +1,4 @@
-# pure-sanitize (working name)
+# pure-sanity
 
 A zero-dependency HTML sanitizer in TypeScript, built on its own
 WHATWG-compliant parser. **Status: test harness only — the parser is a stub.**

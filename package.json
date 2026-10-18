@@ -1,5 +1,5 @@
 {
-  "name": "pure-sanitize",
+  "name": "pure-sanity",
   "version": "0.0.0",
   "private": true,
   "description": "Zero-dependency, spec-compliant HTML sanitizer in TypeScript",

@@ -156,8 +156,13 @@ export interface TreeBuilderOptions {
 }
 
 export class TreeBuilder {
-  /** The arena of the last parse. Valid until the next parse or release(). */
-  readonly tree = new Tree()
+  /**
+   * The arena parses build into, reused across calls. A parse returns it, so
+   * a result is valid until the next parse or release(), except that a
+   * result too big to retain is handed over: the builder starts the next
+   * parse with a fresh arena and never touches that one again.
+   */
+  tree = new Tree()
   private readonly tok = new Tokenizer()
   private readonly retainBytes: number
 
@@ -211,7 +216,7 @@ export class TreeBuilder {
     t.root = t.alloc(NodeKind.DOCUMENT)
     this.mode = INITIAL
     this.run()
-    return t
+    return this.finish()
   }
 
   /**
@@ -276,42 +281,54 @@ export class TreeBuilder {
     this.resetInsertionMode()
     if (ns === HTML && id === T.FORM) this.formEl = ctx
     this.run()
-    return t
+    return this.finish()
   }
 
   /**
-   * Drop the reference to the last input and, if the buffers grew beyond the
-   * retain limit, shrink them back. The last tree is invalid afterwards.
+   * Drop the builder's references to the last input and tree, shrinking
+   * buffers that grew beyond the retain limit. The last tree is invalid
+   * afterwards (unless it was handed over).
    */
   release(): void {
-    const shrink = this.byteSize() > this.retainBytes
-    this.tree.release(shrink)
-    this.tok.reset('')
-    if (shrink) {
-      this.tok.buf = new Uint16Array(1024)
-      this.tok.attrs = new Int32Array(TOK_STRIDE * 16)
-      this.open = new Int32Array(64)
-      this.afe = new Int32Array(32)
-      this.tmodes = new Uint8Array(16)
-      this.pend = new Int32Array(48)
-    }
+    this.tree.release(this.byteSize() > this.retainBytes)
+    this.tok.releaseIfLarger(0)
+    this.shrinkStacks()
   }
 
-  /** Bytes held by this builder's buffers (arena, stacks, tokenizer buffers). */
+  /** Bytes held by this builder's reusable buffers (arena, stacks, tokenizer). */
   byteSize(): number {
-    return (
-      this.tree.byteSize() +
-      this.open.byteLength +
-      this.afe.byteLength +
-      this.tmodes.byteLength +
-      this.pend.byteLength +
-      this.tok.buf.byteLength +
-      this.tok.attrs.byteLength
-    )
+    return this.tree.byteSize() + this.stackBytes() + this.tok.byteSize()
+  }
+
+  private stackBytes(): number {
+    return this.open.byteLength + this.afe.byteLength + this.tmodes.byteLength + this.pend.byteLength
+  }
+
+  private shrinkStacks(): void {
+    if (this.open.length > 64) this.open = new Int32Array(64)
+    if (this.afe.length > 32) this.afe = new Int32Array(32)
+    if (this.tmodes.length > 16) this.tmodes = new Uint8Array(16)
+    if (this.pend.length > 48) this.pend = new Int32Array(48)
+  }
+
+  /**
+   * After a parse: the tokenizer drops its input, and if the buffers exceed
+   * the retain limit, the stacks and tokenizer shrink back and an oversized
+   * arena is handed to the caller instead of being kept for reuse. So a huge
+   * input never pins memory once the caller lets go of its tree.
+   */
+  private finish(): Tree {
+    const t = this.tree
+    this.tok.releaseIfLarger(Math.max(0, this.retainBytes - t.byteSize() - this.stackBytes()))
+    if (this.byteSize() > this.retainBytes) {
+      this.shrinkStacks()
+      this.tok.releaseIfLarger(0)
+      if (this.byteSize() > this.retainBytes) this.tree = new Tree()
+    }
+    return t
   }
 
   private begin(html: string, opts: ParseOptions): void {
-    if (this.byteSize() > this.retainBytes) this.release()
     this.tree.reset(html)
     this.tok.reset(html)
     this.scripting = opts.scripting ?? true

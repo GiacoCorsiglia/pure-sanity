@@ -74,6 +74,10 @@ const NOT_MARKUP = -2
 // linear scan to a Set, so hostile inputs can't go quadratic.
 const DUP_SET_MIN = 32
 
+// Initial capacities of the reusable buffers (units, attributes).
+const INITIAL_BUF = 1024
+const INITIAL_ATTRS = 16
+
 // Longest verbatim stretch copied into a decoded text run (see dataText).
 const MAX_COPY = 32
 
@@ -114,7 +118,7 @@ export class Tokenizer {
   pos = 0
 
   /** Side buffer for token text that is not a verbatim input slice; overwritten by the next next(). */
-  buf = new Uint16Array(1024)
+  buf = new Uint16Array(INITIAL_BUF)
   bufLen = 0
 
   /** CHARACTERS / NULL text, COMMENT data, PROCESSING_INSTRUCTION data. */
@@ -133,7 +137,7 @@ export class Tokenizer {
   selfClosing = false
   /** Attributes of the current tag (duplicates already dropped), ATTR_STRIDE slots each. */
   attrCount = 0
-  attrs = new Int32Array(ATTR_STRIDE * 16)
+  attrs = new Int32Array(ATTR_STRIDE * INITIAL_ATTRS)
 
   /** DOCTYPE identifiers; start is -1 when missing. */
   publicStart = -1
@@ -216,6 +220,28 @@ export class Tokenizer {
       }
       if (k >= 0) return k as TokenKind
     }
+  }
+
+  // ---- Memory ----
+
+  /** Bytes held by the reusable buffers (the duplicate-attribute set estimated). */
+  byteSize(): number {
+    return this.buf.byteLength + this.attrs.byteLength + this.lastStartBuf.byteLength + this.dupSet.size * 64
+  }
+
+  /**
+   * Shrink the reusable buffers back to their initial sizes if they hold more
+   * than `limitBytes`, and drop the input reference. Call between inputs.
+   * Returns whether anything was reallocated.
+   */
+  releaseIfLarger(limitBytes: number): boolean {
+    this.reset('')
+    if (this.dupSet.size > 0) this.dupSet = new Set()
+    if (this.byteSize() <= limitBytes) return false
+    this.buf = new Uint16Array(INITIAL_BUF)
+    this.attrs = new Int32Array(ATTR_STRIDE * INITIAL_ATTRS)
+    this.lastStartBuf = new Uint16Array(32)
+    return true
   }
 
   // ---- Materializing strings (off the hot path) ----

@@ -316,6 +316,68 @@ is documented as unsafe where it is.
   order, return the original string. Re-sanitizing stored content becomes
   nearly free.
 
+### 6. CSS and the sanitize-html compatibility preset (phase 4b)
+
+Runs after the core sanitizer (phases 3–4). Target: sanitize-html's own test
+suite, minus the features listed as unsupported below.
+
+#### CSS (`src/css/`)
+
+- A spec-exact CSS Syntax Level 3 tokenizer and "parse a list of
+  declarations", zero-dependency and allocation-free like the HTML side.
+  Conformance: a CSS parsing test suite (candidates: SimonSapin/css-parsing-tests,
+  WPT `css/css-syntax`) plus a browser-oracle mode comparing Chromium's parsed
+  `element.style` with ours.
+- **One pass over the document.** The sanitizer, on reaching an allowed `style`
+  attribute, runs the CSS parser over the attribute's *already-decoded* value
+  range (input or side buffer) and writes filtered declarations straight to the
+  output. The switch lives in the sanitizer, not the HTML tokenizer: browsers
+  decode character references before CSS parsing, and so must we.
+- Allowlists match the **parsed** form (escapes decoded, comments stripped), and
+  output is a canonical re-serialization, never the raw text: no CSS parser
+  differential survives. sanitize-html matches regexes against postcss output.
+- `url()`, `image-set()` and friends go through the same URL scheme/host policy
+  as `href` (sanitize-html: "URLs in inline styles are NOT filtered by any
+  mechanism other than your regular expression").
+- `<style>` elements stay dropped; stylesheet sanitizing (selectors, at-rules,
+  attribute-selector exfiltration) is out of scope unless requested.
+- Options: sanitize-html-compatible `allowedStyles` (per-tag regex lists, `*`
+  inherited; regexes run on the parsed value) and `allowedClasses` (incl. globs
+  and regexes).
+
+#### Feature mapping
+
+| sanitize-html | Ours |
+|---|---|
+| `allowedTags`, `allowedAttributes` (`*`, globs like `data-*`, allowed values) | Compiled into lookup tables. |
+| `disallowedTagsMode` `discard` / `completelyDiscard`, `nonTextTags` | Unwrap / drop flags. |
+| `disallowedTagsMode` `escape` / `recursiveEscape` | Supported; escaped tags are reconstructed from the spec tree, so implied or reparented tags may differ from the source text (documented). |
+| `allowedSchemes`, `allowedSchemesByTag`, `allowedSchemesAppliedToAttributes`, `allowProtocolRelative` | URL policy, also applied to CSS URLs. |
+| `allowedIframeHostnames`, `allowedIframeDomains`, `allowIframeRelativeUrls` | Host checks via the built-in WHATWG `URL` (no dependency), only on attributes that need them. |
+| `nestingLimit` | Unwraps deeper tags (sanitize-html semantics) in the compat preset; `maxDepth` still enforces the browser ceiling. |
+| SVG animations targeting URL attributes | Always discarded, in every preset. |
+| `selfClosing`, `nonBooleanAttributes`, `enforceHtmlBoundary` | Output formatting options. |
+| `transformTags` (static string renames only, e.g. `{ ol: 'ul' }`) | Rename table. |
+| `allowedStyles`, `parseStyleAttributes`, `allowedClasses` | CSS section above. |
+| `allowVulnerableTags`, `allowedScriptDomains`, `allowedScriptHostnames` | Mapped to `dangerously…` options (below). |
+| **Unsupported:** callbacks (`transformTags` functions, `exclusiveFilter`, `textFilter`, `onOpenTag`/`onCloseTag`), `logger`, `parser` (htmlparser2 options) | Rejected: callbacks force per-node objects and strings, and `parser` options are non-spec by definition (the common reason, preserving SVG case, is already spec behavior). Configs using them throw a clear error naming the option. |
+
+#### Unsafe capabilities: `dangerously…` options
+
+The library's guarantee is "safe by default, and unsafe only when spelled out":
+
+1. Every unsafe capability has its own `dangerously…` option (e.g.
+   `dangerouslyAllowScripts: { hostnames: [...] }`,
+   `dangerouslyAllowStyleElements`). Presets never enable them implicitly; the
+   compat preset maps `allowVulnerableTags` / `allowedScript*` onto them.
+2. Each one opens exactly what it names and nothing else: allowing scripts by
+   host means `<script src>` from those hosts only — no inline script text, no
+   event handlers — and parsing, depth limits and every other rule still apply.
+3. `createSanitizer` exposes `isSafe: false` whenever any `dangerously…` option
+   is set, so applications and lint rules can assert it.
+4. The execution oracle covers safe configs only; each `dangerously…` option
+   instead has tests proving it allows exactly what is listed and no more.
+
 ### Explicitly rejected
 
 - **WASM**: violates "pure TypeScript", and copying UTF-16 strings into linear

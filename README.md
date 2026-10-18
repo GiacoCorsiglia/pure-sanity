@@ -3,6 +3,23 @@
 A zero-dependency HTML sanitizer in TypeScript, built on its own
 WHATWG-compliant parser. **Status: test harness only — the parser is a stub.**
 
+## Development
+
+Requires Node ≥ 22.18 (tsdown's minimum). TypeScript 7 (the native compiler)
+type-checks; tsdown builds ESM + `.d.ts` into `dist/`.
+
+```sh
+npm ci              # install from the lockfile
+npm run typecheck   # tsc 7, no emit
+npm test            # vitest
+npm run build       # tsdown
+npm run bench       # throughput vs. sanitize-html, DOMPurify, parse5
+```
+
+Use `npm ci` / `npm install` with the committed lockfile. Re-resolving the
+dependency tree from scratch (no lockfile) crashes npm 10 on tsdown's optional
+peer dependencies; regenerate the lockfile with `npx npm@11 install`.
+
 ## Testing strategy
 
 Sanitizers fail when their parser disagrees with the browser that later

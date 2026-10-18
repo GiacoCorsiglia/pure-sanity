@@ -374,9 +374,10 @@ export class TreeBuilder {
     while (!this.stopped) {
       // cdataAllowed must be current before the next() that could reach "<![CDATA[".
       const n = this.openLen
-      tok.cdataAllowed = n > 0 && t.ns[n === 1 && this.context !== 0 ? this.context : this.open[n - 1]!] !== HTML
+      const html = n === 0 || t.ns[n === 1 && this.context !== 0 ? this.context : this.open[n - 1]!] === HTML
+      tok.cdataAllowed = !html
       const k = tok.next()
-      this.processToken(k)
+      this.processToken(k, html)
       if (k === EOF) break
     }
     if (!this.stopped) this.stop()
@@ -390,7 +391,8 @@ export class TreeBuilder {
 
   // ---- Token dispatch ----
 
-  private processToken(k: TokenKind): void {
+  /** `html`: the adjusted current node is in the HTML namespace (or there is none). */
+  private processToken(k: TokenKind, html: boolean): void {
     if (k === CHARACTERS || k === NULL) {
       const tok = this.tok
       this.cs = tok.textStart
@@ -406,6 +408,8 @@ export class TreeBuilder {
     } else {
       this.skipLF = false
     }
+    // Common case: HTML content; the dispatcher only runs again on reprocessing.
+    if (html && !this.html(k)) return
     for (;;) {
       if (this.useHtmlRules(k)) {
         if (!this.html(k)) return
@@ -1110,9 +1114,23 @@ export class TreeBuilder {
   private adoptionAgency(subject: number): boolean {
     const t = this.tree
     const cur = this.current()
-    if (t.tag[cur] === subject && t.ns[cur] === HTML && (t.flags[cur]! & F_IN_AFE) === 0) {
-      this.pop()
-      return true
+    if (t.tag[cur] === subject && t.ns[cur] === HTML) {
+      if ((t.flags[cur]! & F_IN_AFE) === 0) {
+        this.pop()
+        return true
+      }
+      // Fast path, same result as the loop below: the formatting element is
+      // the current node, so it is in scope and has no furthest block.
+      for (let i = this.afeLen - 1; i >= 0; i--) {
+        const e = this.afe[i]!
+        if (e === 0) break
+        if (t.tag[e] === subject) {
+          if (e !== cur) break
+          this.pop()
+          this.afeRemoveAt(i)
+          return true
+        }
+      }
     }
     for (let outer = 0; outer < 8; outer++) {
       let fi = -1

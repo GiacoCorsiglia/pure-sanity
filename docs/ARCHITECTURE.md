@@ -1040,15 +1040,24 @@ export type PureAttribute =
       $tokens?: Pattern[]
       /** Treat the value as a URL under this policy (overrides $urls for this attribute). */
       $url?: UrlPolicy
-      /** `style` only: filter the value as CSS declarations (src/css/), keeping these
-       *  properties (parsed, escape-decoded, lowercase names). URLs in values follow
-       *  this attribute's $url, else $urls. Output is re-serialized, never raw. */
-      $style?: string[]
+      /** `style` only: filter the value as CSS declarations (src/css/).
+       *  Output is re-serialized, never raw. */
+      $style?: StylePolicy
     }
 
 /** Exact string, or a glob where `*` matches any run of characters ('lang-*').
  *  No RegExp: configs stay plain JSON, like the spec's, and matching stays linear. */
 export type Pattern = string
+
+export interface StylePolicy {
+  /** Allowed properties (parsed, escape-decoded, lowercase names), optionally with
+   *  allowed values: patterns matched against the canonical re-serialized value. */
+  properties: string[] | Record<string, Pattern[]>
+  /** URL policy for url()/image-set()/… in values. Default: the attribute's $url, else $urls. */
+  urls?: UrlPolicy
+  /** Keep `!important`. Default true. */
+  important?: boolean
+}
 
 export interface UrlPolicy {
   /** Allowed schemes, lowercase, no colon (e.g. ['https', 'mailto']). Unset: any but javascript:. */
@@ -1100,8 +1109,9 @@ Rules:
 7. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
    stylesheets (`<style>` content), and options considered and dropped:
    unwrapping or escaping unlisted elements (use `replaceWithChildrenElements`),
-   a lower `maxDepth` (256 is always enforced), tag renames, RegExp patterns,
-   per-property CSS value patterns, `isClean()` (`s.sanitize(x) === x` costs
+   a lower `maxDepth` (256 is always enforced), tag renames, RegExp patterns
+   (globs only for now, CSS values included; revisit if globs prove too weak
+   there), `isClean()` (`s.sanitize(x) === x` costs
    the same once the "already clean" fast path returns the input string).
 
 Recipe, embeds from one host (the allowlist is the only protection here: no

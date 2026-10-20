@@ -301,7 +301,7 @@ is documented as unsafe where it is.
    `<li>` under 100k `<div>`s) is a slow-input DoS risk, fixed in phase 5 with a
    per-scope index and verified with the adversarial benchmarks.
 
-#### Status of phases 3–4 (paused mid-phase; resume from here)
+#### Status of phases 3–4 (steps 1–5 done)
 
 Spec text followed: whatwg/html `source` at `de953a7` (same commit as the
 tree builder; the Sanitizer API now lives there: "HTML sanitization",
@@ -408,6 +408,13 @@ Findings and deviations (sanitizer):
   `src/index.ts`), `Serializer.plain` / `Serializer.log`,
   `src/serialize/match.ts` (`TreeMatcher`). See "Round-trip guarantee"
   below for the design, numbers and findings.
+- ✅ Public API (step 5): `createSanitizer` / `createUnsafeSanitizer`
+  (`src/sanitizer.ts`, the only exports of `src/index.ts`), the `$`
+  extensions compiled into the engine (`src/sanitize/extensions.ts`,
+  `src/sanitize/compile.ts`), the CSS filter wired in for style values, the
+  parser moved to `pure-sanity/parser`, the execution oracle. See "Public
+  API (step 5): implementation" below for the design, deviations, tests and
+  numbers.
 
 #### Round-trip guarantee
 
@@ -478,7 +485,9 @@ properties below); coverage targets rich text. Everything else is still
 correct, just verified by the reparse.
 
 **Results.** `test/sanitizer-wpt.test.ts` now runs the sanitizer-api cases
-end to end through `sanitizeChecked`: every output reparses to the tree it
+end to end through `sanitizeChecked` (since step 5: through the public API,
+`test/sanitizer-api-wpt.test.ts`, with the cases below in the ratchet
+baseline `test/baseline/sanitizer-api.json`): every output reparses to the tree it
 was serialized from and is idempotent; **206 of 219** `.dat` cases (the 3
 `TypeError` cases have no output) reparse to the expected tree, and the
 other 13 are cases whose expected tree **no markup reparses to**, now listed
@@ -565,6 +574,133 @@ Findings and deviations (round trip):
   3.3 MB) and plain calls never touch the checker.
 - `SanitizeEngine.sanitizeChecked` (tests only) always reparses and reports
   `verified`; `rounds`, `plain` and `gaveUp` describe the last call.
+
+#### Public API (step 5): implementation
+
+Section 7 is the spec; this is how it is built and what it found.
+
+- **Entry points.** `src/index.ts` exports `createSanitizer`,
+  `createUnsafeSanitizer` and the section 7 types, nothing else;
+  `src/parser-entry.ts` is the experimental `pure-sanity/parser` subpath
+  (`parseFragment`, `parseDocument`, `dumpTree`, the arena tree and DOM
+  types, `NotImplementedError`): a second tsdown entry and package export,
+  sharing a chunk with the main one.
+- **Compiling a config** (once, in the factory): `prepareConfig`
+  (`src/sanitize/extensions.ts`) walks the object, throws a `TypeError` on
+  any unknown key at any level, validates and takes out the `$` members,
+  and hands a plain `SanitizerConfig` to the existing conversion,
+  canonicalization, validity check and "remove unsafe"
+  (`getSanitizerConfig`). `CompiledSanitizer` then compiles the extensions
+  next to the spec tables: every attribute name a rule, `$urls` or
+  `$setAttributes` mentions gets an attribute id; a per-id flag says
+  whether an allowed value needs a look; rules are an index per attribute
+  id (global) and per (element entry × attribute id), so the element's
+  rule beats the global one by lookup order. Patterns compile to a `Set`
+  of exact strings plus `*`-split globs (prefix, suffix, then leftmost
+  `indexOf` per segment: linear, no backtracking; a 100 KB value against
+  `*a*a*…*b` is tested). URL policies compile to `UrlChecker`; style rules
+  to the CSS module's `CompiledCssPolicy` (glob value predicates, a
+  `urlCheck` callback, `anyProperty` for `$urls` on unruled style values).
+- **Per call**, nothing about the config runs except the table reads.
+  Values are materialized only for attributes whose flag is set (rules,
+  and URL-valued names when `$urls` is set). `tokens`, `style` and `$urls`
+  on style rewrite a value: the new string goes to the tree's side buffer
+  and the attribute record points there (`ATTR_VALUE_IN_BUF`), so the
+  serializer, the plain flag and the round-trip matcher see it like any
+  decoded value. `$setAttributes` uses a new optional `ParserSanitizer`
+  hook, `addAttributes`, called for kept elements after
+  `filterAttributes`: the element's attribute records are copied to a new
+  range with same-named live records flagged removed and the set ones
+  appended (names lowercased and adjusted for SVG/MathML as the parser
+  would, e.g. `viewBox`, `xlink:title`). Clones made by the adoption
+  agency and reconstruction share the range, so they carry them too.
+- **URLs.** `UrlChecker.allows` finds the scheme as the WHATWG URL parser
+  does (leading C0/space stripped, tabs and newlines ignored), checks it
+  against `schemes` (unset: anything but `javascript`), and parses with the
+  built-in `URL` only when `hosts` is set (absolute URLs as is,
+  protocol-relative ones against a fixed `https:` base). Two leading
+  slashes of either kind make a URL protocol-relative (`\\evil`, `/\evil`).
+  URL syntax is by attribute name: `srcset`/`imagesrcset` follow the HTML
+  "parse a srcset attribute" URL extraction, `ping`/`archive` are
+  whitespace-separated lists, `style` and the SVG presentation attributes
+  that take `url()` (`fill`, `stroke`, `clip-path`, `mask`, `filter`,
+  `marker-*`, `cursor`) go through the CSS filter, the rest are one URL.
+  URL-valued names, on any element: `href`, `xlink:href`, `src`, `action`,
+  `formaction`, `cite`, `poster`, `background`, `longdesc`, `data`,
+  `codebase`, `manifest`, `dynsrc`, `lowsrc`, `classid`, `icon`, plus the
+  lists above.
+- **CSS.** A `style` rule filters the value with `src/css/filter.ts`
+  (allowed properties, glob value patterns on the canonical value,
+  `!important` kept or dropped, every `url()`/`image-set()`/`src()` string
+  through the rule's `urls`, else `$urls`, else the spec's rule: any scheme
+  but `javascript:`); output is the canonical re-serialization, never
+  source text. `$urls` without a style rule filters any allowed `style`
+  value the same way with every property allowed (the filter's dangerous
+  properties, `expression()` and URL-taking substitutions are still
+  dropped).
+
+Ambiguities in section 7 were resolved the safe way; the list is in
+section 7 ("Resolved in implementation").
+
+Deviation found by the ported WPT tests: `attributeName` values with any
+prefix before `:href` (`zlink:href`, `ylink:href`) are removed too, as
+`sanitizer-svg-animate.html` expects (the spec text only lists `href` and
+`xlink:href`; a document can bind any prefix to XLink). `" href "` and
+`xlink:href:x` stay (WPT expects them kept).
+
+Tests:
+- `test/sanitizer-api-wpt.test.ts`: every WPT sanitizer-api `.dat` case
+  (222) and every inline html5lib case of the `.html` runners (794 runs)
+  through the factories, output reparsed and compared, and checked
+  idempotent: **991 of 1,016 pass**; the ratchet baseline
+  `test/baseline/sanitizer-api.json` (25, each with its reason) holds the 11
+  unrepresentable trees and 2 `script`-context cases from step 4, 11
+  processing-instruction runs (decided default 2), and the config with an
+  unknown key (rule 4). `test/sanitizer-wpt.test.ts` keeps the builder-hook
+  tree checks (all pass).
+- `test/sanitizer-api-html.test.ts`: the `.html` tests checkable without a
+  live DOM (41: boolean defaults, SVG animate, context, noscript,
+  replace-with-children, inert document, config validity). Not ported:
+  the `Sanitizer` class (`get()`, modifiers, `removeUnsafe()`), document
+  parsing, custom elements, shadow roots, form owners, Trusted Types.
+  `sethtml-noscript.html` shows the serializer's noscript rule: raw text
+  with `<` is dropped (`<noscript></noscript>y`).
+- `test/api.test.ts` (204): the factories, the context option, unknown
+  keys at every level, every extension's validation and behavior,
+  per-element rules beating global ones, JSON round trips, the recipe, and
+  the 72 mXSS patterns plus 10 aimed at the extensions under the default
+  config and an extension-heavy one.
+- `test/api-properties.test.ts`: generated configs with extensions over
+  URL/CSS-heavy inputs (entity-encoded schemes, CSS escapes): idempotent;
+  the reparse re-serialized is the output; `createSanitizer` never emits a
+  baseline-removed element, an event handler, a `javascript:` navigating
+  URL or an `href` animation; every URL and style declaration a policy
+  governs passes again under the WHATWG `URL` parser (an oracle
+  independent of `UrlChecker`). 3 × 100k-run sessions: clean.
+- `fuzz/xss-oracle.ts` (`pnpm fuzz:xss`): see "Verification".
+
+Numbers (Node 22.22, µs per call, `pnpm bench`, default iteration cap;
+this run was slower than step 4's table overall: the internal engine line
+measured 188 µs on rich text, against 140 there):
+
+| Input | `createSanitizer().sanitize` | extensions config | sanitize-html | isomorphic-dompurify |
+|---|---|---|---|---|
+| plain text, 0.1 KB | 1.8 | 1.7 | 6.4 | 12.8 |
+| rich text, 5.1 KB | 191 | 247 | 736 | 5,133 |
+| messy, 6.3 KB | 364 | 265 | 747 | 8,676 |
+| large rich text, 509 KB | 22,592 | 33,071 | 65,258 | 674,487 |
+
+The public call is within noise of the internal engine; the extensions
+config (`$urls`, a `tokens` rule, `$setAttributes` on links) keeps more of
+the corpus (`title`, `href`); measured one at a time on rich text, each
+of its extensions costs a few percent at most. `<p style>` with a style rule, HTML included: 12.7 / 20.4 /
+57 / 15,128 µs on the short / typical / messy / large CSS cases
+(sanitize-html: 41 / 63 / 205 / 24,336). `pnpm bench:memory --check` on
+`createSanitizer().sanitize`: allocation per call 186 B / 5.24 KB /
+8.11 KB / 504 KB (≈ the output), leak run 1.49 KB per 1k calls of data
+growth, retained after the large and adversarial calls ≤ 4.34 MB: all
+thresholds pass. Bundle (rolldown, each entry alone): `pure-sanity` 186 KB
+minified, **66.1 KB min + gzip**; `pure-sanity/parser` 120 KB / 44.4 KB.
 
 ### 4. Serializer (`src/serialize/`)
 
@@ -739,11 +875,11 @@ The plan, as approved:
 
 ##### Status
 
-✅ **Done, as a standalone internal module** (owner-approved scope:
-declaration lists only). `src/css/` is not exported from `src/index.ts` and
-not wired into the HTML sanitizer: that, the public `sanitizeStyle` (if
-any) and the public option names (`allowedStyles` & co.) come after the
-public API is designed (step 5). Stylesheets (`<style>`, rules, selectors,
+✅ **Done** (owner-approved scope: declaration lists only), and since step 5
+wired into the sanitizer: section 7's `type: 'style'` rule and `$urls` on
+style values compile into the internal policy below (see "Public API (step
+5): implementation"). `src/css/` itself stays internal (not exported, no
+public `sanitizeStyle`). Stylesheets (`<style>`, rules, selectors,
 at-rule sanitizing) remain out of scope; nothing here precludes them (at-rules
 are already parsed to their extent, and the tape is what "consume a block's
 contents" would walk).
@@ -799,9 +935,9 @@ of declarations"), cssom-1 at `5823c7a` (2026-10-13) for serialization.
   (`properties`, per-property `values` regexes on the canonical value,
   `allowImportant`, `urlSchemes` (default http, https),
   `allowRelativeUrls`, `allowProtocolRelativeUrls`) compiled by
-  `compileCssPolicy`. These are **not** the public option names, which get
-  designed with the public API (sanitize-html's `allowedStyles` /
-  `allowedSchemes` map onto them). Per declaration: the decoded name (ASCII
+  `compileCssPolicy`, plus (step 5) `anyProperty`, predicate value checks
+  and a `urlCheck` callback, which is what the public `StylePolicy` /
+  `UrlPolicy` compile to. Per declaration: the decoded name (ASCII
   lowercase unless custom; `--` alone is reserved) must be allowed and not
   `behavior`, `-ms-behavior`, `-moz-binding`, `-webkit-binding`, `-o-link`,
   `-o-link-source`; the value must be a valid `<declaration-value>` (no
@@ -969,7 +1105,7 @@ The library's guarantee is "safe by default, and unsafe only when spelled out":
 4. The execution oracle covers safe configs only; each `dangerously…` option
    instead has tests proving it allows exactly what is listed and no more.
 
-### 7. Public API (step 5; design agreed with the project owner)
+### 7. Public API (step 5; design agreed with the project owner; ✅ implemented)
 
 The config **is** the WHATWG `SanitizerConfig` (the dictionary `setHTML`
 takes), extended only with `$`-prefixed keys. WebIDL identifiers match
@@ -1145,6 +1281,54 @@ Entry points: `pure-sanity` exports only the sanitizer API above (and its
 types). The parser exports (`parseFragment`, `parseDocument`, `dumpTree`, DOM
 types) move to an experimental `pure-sanity/parser` subpath.
 
+**Resolved in implementation** (step 5; where the above is silent, the safe
+reading; see "Public API (step 5): implementation" in section 3):
+
+1. Rule 5 against the spec's validity rules: WPT (`sanitizer-config.html`)
+   requires an element's `attributes` not to intersect the global ones, so
+   "per-element beats global" could never apply. An attribute may now be
+   listed in both places **only when one of the two entries has a
+   `$value`**; the element's entry (with its rule, or none) then decides
+   for that element, and the duplicate is left out of the spec config,
+   where it changes nothing (the global entry already allows it). The same
+   for a custom data attribute listed with a `$value` while
+   `dataAttributes` is true (e.g. `data-src` as a URL). Without a `$value`,
+   the spec's TypeError stands.
+2. `$urls` covers URL-valued attributes by name on any element (the list
+   is in section 3), and still applies to an attribute whose rule is
+   `exact` or `tokens`; only a `url` rule replaces it.
+3. A `srcset` or URL list with any failing URL drops the attribute (no
+   rewriting of candidates).
+4. Under any URL policy (`$urls` or a `url` rule), SVG animations of `href`
+   are removed even when `javascriptURLs` allows them, and the SVG
+   presentation attributes that take `url()` (`fill`, `stroke`, `clip-path`,
+   `mask`, `filter`, `marker-*`, `cursor`) are checked (and re-serialized
+   when they contain `(`; a value with `;`, `{` or `}` is dropped).
+5. `hosts`: an absolute URL must parse and have a listed host, so host-less
+   URLs (`data:`, `mailto:`) and unparsable ones are dropped; relative URLs
+   are not host-checked (they stay on the page's host); ports are not
+   compared. Host patterns must already be canonical (lowercase, punycode,
+   no port or path) and schemes lowercase without `:`, else `TypeError`.
+6. `createSanitizer` throws on `'javascript'` in any `schemes`; the unsafe
+   factory honors it. `$setAttributes` in `createSanitizer` also throws on a
+   `javascript:` value on *any* attribute and on `attributeName` values
+   that name an `href` (staying inside "remove unsafe").
+7. `$setAttributes` names must match `[a-z_:][a-z0-9_:.-]*` (ASCII case
+   ignored), values must be strings; set values are not subject to `$value`
+   or `$urls`.
+8. A `style` rule (or `$urls` on style) that leaves no declaration drops the
+   attribute; `tokens` that leaves no token drops it; kept tokens are joined
+   by single spaces. Matching is case-sensitive; `*` has no escape.
+9. Style property names must be lowercase standard names or custom
+   properties (`TypeError` otherwise); a property mapped to `[]` allows no
+   value.
+10. Extension values must be plain JSON (arrays, objects, strings,
+    booleans); spec lists still accept any iterable, as WebIDL does.
+11. `null` as a config, a non-string `html`, and a `context` that isn't an
+    element name (whitespace, `/`, `>`, NUL, or not starting with a letter)
+    throw a `TypeError`; contexts are ASCII-lowercased. `script` gives `''`
+    in both factories (setHTMLUnsafe would insert the text).
+
 ### Explicitly rejected
 
 - **WASM**: violates "pure TypeScript", and copying UTF-16 strings into linear
@@ -1157,8 +1341,9 @@ types) move to an experimental `pure-sanity/parser` subpath.
 Speed on one call is not enough: a busy server feels allocation as GC pauses,
 and grow-only buffers can pin memory forever. `pnpm bench:memory`
 (`bench/memory.ts`) measures it; numbers below are Node 22.22, Linux x64.
-Ours is only the tokenizer so far; `parseFragment` and `sanitize` join every
-table automatically once they stop throwing `NotImplementedError`.
+Since step 5, "ours: sanitize" is the public API, `createSanitizer().sanitize`
+(the safe default config, compiled once), and its footprint is measured on
+`dist/index.js`.
 
 **Allocated per call** (bytes; × input size):
 
@@ -1166,6 +1351,7 @@ table automatically once they stop throwing `NotImplementedError`.
 |---|---|---|---|---|
 | ours: tokenize | 0 | 0 | 0 | 0 |
 | ours: sanitize (step 4, default config) | 242 B (3.7×) | 5.2 KB (1.0×) | 8.1 KB (1.3×) | 504 KB (1.0×) |
+| ours: `createSanitizer().sanitize` (step 5) | 186 B (2.8×) | 5.2 KB (1.0×) | 8.1 KB (1.3×) | 504 KB (1.0×) |
 | htmlparser2 tokenize | 931 B (14×) | 30 KB (5.9×) | 39 KB (6.2×) | 2.9 MB (5.7×) |
 | parse5 parseFragment | 5.3 KB (83×) | 302 KB (59×) | 345 KB (55×) | 29.7 MB (60×) |
 | sanitize-html | 5.3 KB (82×) | 355 KB (70×) | 325 KB (52×) | 34.1 MB (69×) |
@@ -1216,8 +1402,11 @@ responsible for it.
 | sanitize-html | — | 48 ms | 2.4 MB | 14 ms |
 | isomorphic-dompurify | — | 736 ms | 34 MB | 39 ms |
 
-`dist/index.js` is still the stub (689 B min + gzip); the tokenizer isn't
-exported yet, so the benchmark bundles it separately with rolldown.
+Step 5 bundles (rolldown, each entry alone): `dist/index.js` (`pure-sanity`,
+the sanitizer API) 319 KB raw, 186 KB minified, 66.1 KB min + gzip;
+`dist/parser.js` (`pure-sanity/parser`) 185 KB / 120 KB / 44.4 KB. Import
+21.9 ms and 1.29 MB of heap, first rich-text call 9.0 ms. The tokenizer
+isn't exported, so the benchmark bundles it separately.
 
 ### Policy (all phases must follow it)
 
@@ -1325,7 +1514,9 @@ what they return.
 | 2 | Differential vs parse5 (fast-check) | `test/differential.test.ts` |
 | 3 | Browser oracle: tree equality in Chromium/Firefox/WebKit | `fuzz/browser-oracle.ts` |
 | 3 | Browser deep-nesting behavior vs ours | `fuzz/depth-probe.ts` |
-| 4 | Browser oracle: sanitized output never executes (todo) | `fuzz/` |
+| 4 | Execution oracle: safe output never executes in Chromium (innerHTML and page source) | `fuzz/xss-oracle.ts` (`pnpm fuzz:xss`) |
+| 1 | WPT sanitizer-api through the public API, ratchet baseline | `test/sanitizer-api-wpt.test.ts`, `test/sanitizer-api-html.test.ts` |
+| 2 | Public API properties: idempotence, stable reparse, nothing "remove unsafe" removes, URL/style policies by the WHATWG `URL` parser | `test/api-properties.test.ts` |
 | 0 | CSS: css-parsing-tests and WPT css-syntax (ported), ratchet baselines | `test/css-parsing-tests.test.ts`, `test/css-wpt.test.ts` |
 | 2 | CSS properties: re-tokenization round trip, filter idempotence, URL schemes by the WHATWG parser, injection regressions | `test/css.test.ts` |
 | 3 | CSS browser oracle: `element.style` vs ours, and our filter output read back | `fuzz/css-oracle.ts` |
@@ -1333,6 +1524,35 @@ what they return.
 | — | Memory: allocation per call, leaks, retention, footprint | `bench/memory.ts` |
 
 Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
+
+### Execution oracle (`pnpm fuzz:xss`, Chromium 141)
+
+`fuzz/xss-oracle.ts` sanitizes inputs with `createSanitizer` under three
+configs (the default; an extension-heavy one with `$urls` hosts, `tokens`
+and `style` rules, `$setAttributes` and SVG/MathML links; and
+`{ comments: true }`, i.e. everything "remove unsafe" leaves) in a `div`
+context, dedupes the outputs and puts them into a page in batches of 40,
+two ways: `innerHTML` into a loaded page, and as the server-rendered page
+source (scripts would run while parsing). Inputs: 25 classic vectors, the
+72 mXSS patterns, and seeded mutations of them plus generated markup
+(`seededHtmlArbitrary`). After insertion every element gets ~30 event
+types dispatched, is focused and clicked (links and submit buttons
+activate: `javascript:` URLs run, other navigations are cancelled in the
+page), and the page waits 60 ms for subresource errors (every request is
+answered 404). Execution is detected by hooks on `alert`/`confirm`/
+`prompt`/`print`/`eval`/`Function`/string timers/`fetch`/XHR/
+`sendBeacon`/`WebSocket`/`window.open` in every frame, dialogs, and the
+DevTools `Debugger.scriptParsed` event for any script compiled outside the
+harness (inline scripts, handler attributes, `javascript:` URLs). A control
+run feeds the raw vectors through the same harness first: 20 of 25 execute
+alone with `innerHTML`, 22 of 25 as page source (the rest don't execute in
+Chromium at all: `javascript:` in `embed`/`object`, a `javascript:` base
+URL, and scripts via `innerHTML`), and every batch of them is detected.
+
+Results (step 5): seeds 11 and 12, 10,000 generated inputs each (8,399 and
+8,338 distinct with the seeds): 3,028 / 2,937 / 6,917 and 3,023 / 2,915 /
+6,977 distinct outputs (default / extensions / permissive), each in both
+modes: **0 executions**, no main-frame navigation; ~65 s per seed.
 
 ### parse5 as an oracle
 
@@ -1431,16 +1651,15 @@ target page) levels parses the same in Chromium as per spec; a default
    - `selectedcontent` microtask updates (an option moved by the adoption
      agency) and declarative shadow roots, if a caller needs them.
 3. **Serializer** + public `parseFragment` / round-trip property tests.
-   ✅ *serializer done* (spec and sanitize modes, section 4), round-trip
-   guarantee and its properties done in phase 4 step 4; the public API is
-   phase 4's next step (see "Status of phases 3–4").
-4. ⏸ *in progress*: parser sanitizer hooks, config conversion/validation and
-   compiled tables done, WPT sanitizer-api tree cases all pass, sanitize-mode
-   serialization and the round-trip guarantee done (end to end, 206/219
-   `.dat` cases reparse to the expected tree; the other 13 expected trees
-   are unrepresentable in markup); public API and presets not started (see
-   "Status of phases 3–4").
-   **Sanitizer**: config compiler, WPT Sanitizer API suite, then DOMPurify /
-   sanitize-html compatibility presets and their test suites.
-5. **Hardening and speed**: execution oracle, fast paths, profiling, CI bench
-   gate, nightly multi-browser fuzzing.
+   ✅ *done*: serializer (spec and sanitize modes, section 4), round-trip
+   guarantee and its properties (phase 4 step 4); `parseFragment` is public
+   in the experimental `pure-sanity/parser` subpath.
+4. ✅ *done*: parser sanitizer hooks, config conversion/validation and
+   compiled tables, sanitize-mode serialization, the round-trip guarantee,
+   and the public API (step 5: `createSanitizer` / `createUnsafeSanitizer`
+   with the section 7 extensions). WPT sanitizer-api through the public
+   API: 991 of 1,016 runs, the other 25 in a reasoned ratchet baseline.
+   Compatibility presets for DOMPurify / sanitize-html are not planned
+   (superseded by section 7: the same functionality through `$` keys).
+5. **Hardening and speed**: execution oracle ✅ (`pnpm fuzz:xss`, step 5),
+   fast paths, profiling, CI bench gate, nightly multi-browser fuzzing.

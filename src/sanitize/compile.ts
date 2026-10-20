@@ -157,6 +157,18 @@ function rangeStartsWith(t: Tree, start: number, end: number, inBuf: boolean, pr
   return end - start >= prefix.length && rangeIs(t, start, inBuf, prefix)
 }
 
+/**
+ * Does an attributeName value name an href attribute: "href", or one prefix
+ * (any, not just xlink: a document can bind its own) and ":href"? WPT
+ * (sanitizer-svg-animate.html) expects prefixed forms like "zlink:href"
+ * removed too; "xlink:href:x" and " href " name nothing (sanitizer-javascript-url.html).
+ */
+function animatesHref(t: Tree, start: number, end: number, inBuf: boolean): boolean {
+  if (end - start < 4 || !rangeIs(t, end - 4, inBuf, 'href')) return false
+  for (let i = start; i < end - 5; i++) if (charAt(t, i, inBuf) === 0x3a) return false
+  return end - start === 4 || charAt(t, end - 5, inBuf) === 0x3a
+}
+
 const JAVASCRIPT = 'javascript:'
 
 /**
@@ -554,10 +566,7 @@ export class CompiledSanitizer implements ParserSanitizer {
       // Also under a URL policy: an animated href would bypass it.
       if (this.javascriptURLs && !(this.ext?.anyUrlPolicy ?? false)) return true
       if (tag === TagId.ANIMATE || tag === TagId.ANIMATETRANSFORM || tag === TagId.SET) {
-        const vs = at[r + 2]!
-        const len = at[r + 3]! - vs
-        const inBuf = (f & ATTR_VALUE_IN_BUF) !== 0
-        if ((len === 4 && rangeIs(t, vs, inBuf, 'href')) || (len === 10 && rangeIs(t, vs, inBuf, 'xlink:href'))) return false
+        if (animatesHref(t, at[r + 2]!, at[r + 3]!, (f & ATTR_VALUE_IN_BUF) !== 0)) return false
       }
       return true
     }

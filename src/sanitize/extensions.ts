@@ -472,7 +472,7 @@ function setAttributes(v: unknown, safe: boolean, where: string): [string, strin
       // Stay inside "remove unsafe": no event handlers, javascript: URLs or href animations.
       if (name.startsWith('on')) fail(where, `${JSON.stringify(raw)}: event handler attributes are never set by createSanitizer`)
       if (urlScheme(value) === 'javascript') fail(where, `${JSON.stringify(raw)}: javascript: URLs are never set by createSanitizer`)
-      if (name === 'attributename' && /^\s*(?:xlink:)?href\s*$/i.test(value)) {
+      if (name === 'attributename' && /^(?:[^:]*:)?href$/.test(value)) {
         fail(where, `${JSON.stringify(raw)}: animating href is never set by createSanitizer`)
       }
     }

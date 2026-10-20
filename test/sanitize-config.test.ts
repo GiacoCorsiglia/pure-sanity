@@ -317,7 +317,7 @@ function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: 
   if (c.javascriptURLs) return true
   if (NAVIGATING.some(([e, en, a, an]) => e === el && en === elNs && a === name && an === ns) && containsJavascriptURL(value)) return false
   if (elNs === MATHML_NS && name === 'href' && (ns === null || ns === XLINK_NS) && containsJavascriptURL(value)) return false
-  if (elNs === SVG_NS && ['animate', 'animateTransform', 'set'].includes(el) && name === 'attributeName' && ns === null && (value === 'href' || value === 'xlink:href')) return false
+  if (elNs === SVG_NS && ['animate', 'animateTransform', 'set'].includes(el) && name === 'attributeName' && ns === null && /^(?:[^:]*:)?href$/.test(value)) return false
   return true
 }
 

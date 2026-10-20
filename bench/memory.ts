@@ -460,8 +460,8 @@ async function buildBundles(): Promise<Bundle[]> {
   ]
   const out: Bundle[] = []
   for (const e of entries) {
-    if (e.file.startsWith(dir)) await bundle(e.input, false, e.file)
-    const raw = readFileSync(e.file).length
+    // Raw: the entry bundled alone, unminified (a dist/ entry file can import a shared chunk).
+    const raw = Buffer.byteLength(await bundle(e.input, false, e.file.startsWith(dir) ? e.file : undefined))
     const min = await bundle(e.input, true)
     out.push({ name: e.name, file: e.file, raw, min: Buffer.byteLength(min), minGzip: gzipSync(min, { level: 9 }).length })
   }

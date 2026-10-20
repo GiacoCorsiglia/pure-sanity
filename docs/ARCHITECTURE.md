@@ -969,18 +969,19 @@ The library's guarantee is "safe by default, and unsafe only when spelled out":
 4. The execution oracle covers safe configs only; each `dangerously…` option
    instead has tests proving it allows exactly what is listed and no more.
 
-### 7. Public API (step 5; `$`-extension approach accepted, details a draft under review)
+### 7. Public API (step 5; design agreed with the project owner)
 
 The config **is** the WHATWG `SanitizerConfig` (the dictionary `setHTML`
 takes), extended only with `$`-prefixed keys. WebIDL identifiers match
 `/[_-]?[A-Za-z][0-9A-Z_a-z-]*/` (WebIDL § "identifier"), so the spec can never
 add a `$` member: extensions cannot collide with upstream. The same object can
-be passed to a browser's `setHTML`, which ignores the `$` keys.
+be passed to a browser's `setHTML`, which ignores the `$` keys. Wherever the
+spec already has an answer (e.g. unlisted elements are removed with their
+contents), we follow it rather than add an option.
 
 ```ts
-export function sanitize(html: string, options?: SanitizeOptions): string // built-in safe default config
-export function createSanitizer(config?: PureSanitizerConfig): Sanitizer         // setHTML semantics
-export function createUnsafeSanitizer(config?: PureSanitizerConfig): Sanitizer   // setHTMLUnsafe semantics
+export function createSanitizer(config?: PureSanitizerConfig | 'default'): Sanitizer         // ≙ setHTML
+export function createUnsafeSanitizer(config?: PureSanitizerConfig | 'default'): Sanitizer   // ≙ setHTMLUnsafe
 // Both compile once and throw TypeError on an invalid config.
 
 export interface Sanitizer {
@@ -1013,16 +1014,6 @@ export interface PureSanitizerConfig {
    *  cite, poster, xlink:href, srcset candidates, …) and for url() in style values.
    *  Unset: the spec's rule only (javascript: removed). */
   $urls?: UrlPolicy
-  /** Allow-list mode only: what happens to elements not in `elements`.
-   *  'remove' (spec, default): dropped with their contents.
-   *  'unwrap': replaced with their children, like replaceWithChildrenElements
-   *    (elements the spec forbids unwrapping, and script/style-like raw text, are still removed).
-   *  'escape': emitted as text (`&lt;x&gt;`); tags are reconstructed from the parsed tree,
-   *    so implied or reparented tags can differ from the source text. */
-  $unlistedElements?: 'remove' | 'unwrap' | 'escape'
-  /** Nodes nested deeper than this below the fragment root are dropped with their
-   *  descendants. Default and maximum: 256 (decided default 1). */
-  $maxDepth?: number
 }
 
 export type PureElementWithAttributes =
@@ -1032,10 +1023,6 @@ export type PureElementWithAttributes =
       namespace?: string | null                  // default: HTML
       attributes?: PureAttribute[]
       removeAttributes?: SanitizerAttribute[]
-      /** Emit under another HTML element name (e.g. ol → ul). Attribute rules are the
-       *  source element's. Throws if the target is unsafe, void, raw text/RCDATA,
-       *  table-related, template, or foreign: renames must not change parsing. */
-      $rename?: string
       /** Set after filtering, overwriting parsed values. In createSanitizer, throws on
        *  event handlers and javascript: URL values. */
       $setAttributes?: Record<string, string>
@@ -1047,18 +1034,21 @@ export type PureAttribute =
       name: string
       namespace?: string | null                  // default: none
       /** Keep the attribute only if its whole value matches one of these. */
-      $values?: ValuePattern[]
+      $values?: Pattern[]
       /** Space-separated token list (class, rel, …): drop non-matching tokens;
        *  drop the attribute if none are left. */
-      $tokens?: ValuePattern[]
+      $tokens?: Pattern[]
       /** Treat the value as a URL under this policy (overrides $urls for this attribute). */
       $url?: UrlPolicy
-      /** Filter the value as a CSS declaration list (`style` only); see src/css/. */
-      $style?: StylePolicy
+      /** `style` only: filter the value as CSS declarations (src/css/), keeping these
+       *  properties (parsed, escape-decoded, lowercase names). URLs in values follow
+       *  this attribute's $url, else $urls. Output is re-serialized, never raw. */
+      $style?: string[]
     }
 
-/** A string matches exactly; a RegExp must match the entire value. */
-export type ValuePattern = string | RegExp
+/** Exact string, or a glob where `*` matches any run of characters ('lang-*').
+ *  No RegExp: configs stay plain JSON, like the spec's, and matching stays linear. */
+export type Pattern = string
 
 export interface UrlPolicy {
   /** Allowed schemes, lowercase, no colon (e.g. ['https', 'mailto']). Unset: any but javascript:. */
@@ -1072,16 +1062,6 @@ export interface UrlPolicy {
   hosts?: string[]
 }
 
-export interface StylePolicy {
-  /** Allowed property names (parsed, escape-decoded, lowercase), optionally with
-   *  allowed values matched against the canonical serialized value. */
-  properties: string[] | Record<string, ValuePattern[]>
-  /** URL policy for url()/image-set()/… in values. Default: the attribute's $url, else $urls. */
-  urls?: UrlPolicy
-  /** Keep `!important`. Default true. */
-  important?: boolean
-}
-
 // SanitizerElement, SanitizerAttribute, SanitizerPI: as in the spec (string or {name, namespace} / {target}).
 ```
 
@@ -1093,19 +1073,21 @@ Rules:
    `setHTML(html, {sanitizer: c})` (config, then "remove unsafe"; restrictive
    defaults) and `createUnsafeSanitizer(c)` ≙ `setHTMLUnsafe(html, {sanitizer:
    c})` (config only; permissive defaults, so `createUnsafeSanitizer({})`
-   removes nothing). Unsafe output is fully executable when rendered into a
-   page server-side (scripts included, unlike `innerHTML`). There are no
-   narrow "allow scripts/iframes from these hosts" keys: an unsafe sanitizer
-   with an allowlist and `$url` host policies expresses them (recipe below).
-   The top-level `sanitize()` is safe-only.
+   removes nothing; no extra requirements beyond the spec's). Unsafe output is
+   fully executable when rendered into a page server-side (scripts included,
+   unlike `innerHTML`). There are no "allow scripts/iframes from these hosts"
+   keys: an unsafe sanitizer with an allowlist and `$url` host policies
+   expresses them (recipe below). There is no top-level `sanitize()`
+   shortcut: `createSanitizer()` gives the safe default, and compiling stays
+   an explicit, once-only step.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
    (the WPT runner checks this), modulo the serializer's decided defaults.
-3. **Extensions restrict or transform; they never weaken safety.** In
-   `createSanitizer`, no key can produce output containing anything "remove
-   unsafe" removes. `$unlistedElements: 'unwrap' | 'escape'`, `$rename` and
-   `$setAttributes` keep or change content but are checked to stay inside that
-   bound (at compile time where possible).
+3. **Extensions only restrict, except `$setAttributes`.** `$urls`, `$url`,
+   `$values`, `$tokens` and `$style` only remove attributes, tokens or
+   declarations the spec config would keep. `$setAttributes` adds content but
+   is checked at compile time to stay inside "remove unsafe" in
+   `createSanitizer`.
 4. **Unknown keys throw**, `$` or not, at every level. Stricter than WebIDL
    (which ignores unknown members) on purpose: a spec key we don't support yet
    might be one that removes more, and a misspelled `$` key must not fail
@@ -1113,13 +1095,14 @@ Rules:
    WPT ratchet when `vendor/wpt` is updated.
 5. **Per-element beats global.** An attribute object under an element's
    `attributes` overrides the global entry for the same name.
-6. **Presets are exported objects, not strings** (`presets.default`,
-   `presets.text`: no elements, `$unlistedElements: 'unwrap'`), so they cannot
-   collide with future spec preset strings. `createSanitizer('default')` is
-   still accepted, as in the spec.
+6. **Presets:** only the spec's `'default'`. No string presets of our own,
+   which could collide with future spec presets.
 7. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
-   stylesheets (`<style>` content). The static `$` keys cover the common hook
-   uses (adding `rel`, renaming, class filtering, URL/host allowlists).
+   stylesheets (`<style>` content), and options considered and dropped:
+   unwrapping or escaping unlisted elements (use `replaceWithChildrenElements`),
+   a lower `maxDepth` (256 is always enforced), tag renames, RegExp patterns,
+   per-property CSS value patterns, `isClean()` (`s.sanitize(x) === x` costs
+   the same once the "already clean" fast path returns the input string).
 
 Recipe, embeds from one host (the allowlist is the only protection here: no
 `on*` or `srcdoc` listed, unlisted elements removed):
@@ -1139,12 +1122,9 @@ createUnsafeSanitizer({
 })
 ```
 
-Open questions: whether `createUnsafeSanitizer` requires allow-list mode
-(`elements`) and throws on a remove-list config (stricter than the spec;
-proposed); `Sanitizer.isClean(html)` (input would be returned unchanged;
-nearly free with the "already clean" fast path); moving the parser exports
-(`parseFragment`, `parseDocument`, `dumpTree`, DOM types) from the main entry
-to an experimental `pure-sanity/parser` subpath.
+Open question: moving the parser exports (`parseFragment`, `parseDocument`,
+`dumpTree`, DOM types) from the main entry to an experimental
+`pure-sanity/parser` subpath.
 
 ### Explicitly rejected
 

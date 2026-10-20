@@ -43,6 +43,12 @@
 //   verbatim shortcut ever skips it), which matters because Chromium
 //   decodes some legacy references in attributes that the spec leaves
 //   literal.
+//
+// Sanitize mode also records what it emitted (`log`: the emitted tree in
+// document order, for TreeMatcher in match.ts) and computes `plain`: true
+// only when the output is certain to reparse, in its context, to exactly
+// that tree (see plainStart). The sanitizer returns plain output as is and
+// reparses everything else to check it.
 
 import {
   ADJ_LOCAL_NAME,
@@ -58,7 +64,29 @@ import {
   NodeKind,
   type Tree,
 } from '../tree/arena.ts'
-import { BREAKOUT, TAG_COUNT, TAG_FLAGS } from '../tree/tags.ts'
+import {
+  BODY_START,
+  BREAKOUT,
+  B_A,
+  B_BLOCK,
+  B_DD_DT,
+  B_FORMATTING,
+  B_HEADING,
+  B_HR,
+  B_INPUT,
+  B_LI,
+  B_NOBR,
+  B_OTHER,
+  B_PARAM,
+  B_PRE,
+  B_RB_RTC,
+  B_RP_RT,
+  B_VOID,
+  IMPLIED_END,
+  SPECIAL,
+  TAG_COUNT,
+  TAG_FLAGS,
+} from '../tree/tags.ts'
 import { SVG_TAG_ADJUST, TAG_NAMES, TagId as T, tagIdOf } from '../tokenizer/tag-ids.ts'
 
 const HTML = NamespaceId.HTML
@@ -109,15 +137,21 @@ const SVG_NAMES: readonly string[] = TAG_NAMES.map((n, id) => SVG_TAG_ADJUST.get
 const ADJ_SERIALIZED: readonly string[] = ADJ_TOKEN_NAME.map((tok, id) => (ADJ_NAMESPACE[id] !== 0 ? tok : ADJ_LOCAL_NAME[id]!))
 
 // Escape tables: char code (<= 0xA0) -> index into ESCAPES, 0 = literal.
-const ESCAPES = ['', '&amp;', '&nbsp;', '&lt;', '&gt;', '&quot;', '&#13;']
-function escTable(attr: boolean, cr: boolean): Uint8Array {
+// NUL_MARK: emitted as is, but the output isn't plain (the tokenizer drops
+// or replaces U+0000; a parse never leaves one in text or attributes).
+const ESCAPES = ['', '&amp;', '&nbsp;', '&lt;', '&gt;', '&quot;', '&#13;', '\u0000']
+const NUL_MARK = 7
+function escTable(attr: boolean, san: boolean): Uint8Array {
   const t = new Uint8Array(0xa1)
   t[0x26] = 1
   t[0xa0] = 2
   t[0x3c] = 3
   t[0x3e] = 4
   if (attr) t[0x22] = 5
-  if (cr) t[0x0d] = 6
+  if (san) {
+    t[0x0d] = 6
+    t[0x00] = NUL_MARK
+  }
   return t
 }
 const TEXT_SPEC = escTable(false, false)
@@ -135,6 +169,76 @@ const CTX = -1
 
 const MI_LIKE = new Uint8Array(TAG_COUNT)
 for (const id of [T.MI, T.MO, T.MN, T.MS, T.MTEXT]) MI_LIKE[id] = 1
+
+// Plain output: what an HTML start tag's "in body" rule (tags.ts groups)
+// needs to be a plain insertion at the current node. P_NO: never plain
+// (tables, select, forms, raw text, foreign content, head/body, ...).
+const P_NO = 0
+/** Inserted at the current node, nothing else changes. */
+const P_OK = 1
+/** Closes an open p first. */
+const P_BLOCK = 2
+/** Closes an open p, and pops a heading that is the current node. */
+const P_HEADING = 3
+/** Closes an open p; a leading LF is dropped. */
+const P_PRE = 4
+/** Closes an open p, and an li it finds walking up the stack. */
+const P_LI = 5
+/** Closes an open p, and a dd or dt it finds walking up the stack. */
+const P_DD_DT = 6
+/** Formatting: Noah's Ark and the adoption agency must not see a second open one. */
+const P_A = 7
+const P_FORMATTING = 8
+const P_NOBR = 9
+/** rb rtc rp rt: pop implied-end-tag elements when a ruby is in scope. */
+const P_RUBY = 10
+
+const PLAIN = new Uint8Array(TAG_COUNT)
+for (let id = 1; id < TAG_COUNT; id++) {
+  switch (BODY_START[id]) {
+    case B_OTHER:
+    case B_VOID:
+    case B_INPUT:
+    case B_PARAM:
+      PLAIN[id] = P_OK
+      break
+    case B_BLOCK:
+    case B_HR:
+      PLAIN[id] = P_BLOCK
+      break
+    case B_HEADING:
+      PLAIN[id] = P_HEADING
+      break
+    case B_PRE:
+      PLAIN[id] = P_PRE
+      break
+    case B_LI:
+      PLAIN[id] = P_LI
+      break
+    case B_DD_DT:
+      PLAIN[id] = P_DD_DT
+      break
+    case B_A:
+      PLAIN[id] = P_A
+      break
+    case B_FORMATTING:
+      PLAIN[id] = P_FORMATTING
+      break
+    case B_NOBR:
+      PLAIN[id] = P_NOBR
+      break
+    case B_RB_RTC:
+    case B_RP_RT:
+      PLAIN[id] = P_RUBY
+      break
+  }
+}
+// "Any other start tag", but the parser clones the selected option into it.
+PLAIN[T.SELECTEDCONTENT] = P_NO
+
+const INITIAL_LOG = 256
+/** Logs above this many entries (1 MiB) are dropped by releaseLog(). */
+const RETAIN_LOG = 1 << 18
 
 /**
  * A reusable serializer: its stack and output buffer grow on demand and are
@@ -154,6 +258,33 @@ export class Serializer {
   private attrEsc = ATTR_SPEC
   private scripting = true
 
+  /**
+   * Sanitize mode, after a call: the output is certain to reparse (as the
+   * children of its context) to exactly the emitted tree, so it needs no
+   * check. Only for an HTML body or div context, and only when every
+   * element's start tag is a plain insertion at the current node there (no
+   * implied end tags, no formatting element reconstruction or adoption
+   * agency, no table, select, form, raw text, foreign content; see
+   * plainStart), with no U+0000, doctype or leading-LF loss. Sound for any
+   * tree; complete only for common rich text.
+   */
+  plain = false
+  /**
+   * Sanitize mode, after a call: the emitted tree in document order, for
+   * TreeMatcher. One node index per element start tag, text node, comment
+   * or doctype emitted, and 0 per element end (void elements included); an
+   * output cut short by <plaintext> has no entries for the ends it lacks.
+   * Unwrapped (SANITIZE_REPLACE) elements have no entries. Valid until the
+   * next call.
+   */
+  log: Int32Array = new Int32Array(INITIAL_LOG)
+  logLen = 0
+  /** Plain tracking: emitted HTML elements open, by TagId (all 0 between calls unless dirty). */
+  private readonly openCount = new Int32Array(TAG_COUNT)
+  private countsDirty = false
+  /** Plain tracking: output position right after a <pre>/<listing> start tag not followed by an extra LF (-1: none). */
+  private lfAt = -1
+
   // The context element, parsed from the html5lib string (cached across calls).
   private ctxString: string | null = null
   private ctxNs = 0
@@ -169,6 +300,13 @@ export class Serializer {
     this.attrEsc = san ? ATTR_SAN : ATTR_SPEC
     this.scripting = opts.scripting ?? true
     const maxDepth = san ? (opts.maxDepth ?? 256) : Infinity
+    this.plain = false
+    this.logLen = 0
+    this.lfAt = -1
+    if (this.countsDirty) {
+      this.openCount.fill(0)
+      this.countsDirty = false
+    }
 
     let node = opts.node ?? t.root
     let parent = 0
@@ -180,6 +318,7 @@ export class Serializer {
       if (this.ctxString !== null) {
         parent = CTX
         if (this.ctxNs === HTML && (PROPS[this.ctxTag]! & VOID) !== 0) return this.finish()
+        this.plain = san && this.ctxNs === HTML && (this.ctxTag === T.BODY || this.ctxTag === T.DIV)
       }
     }
     const contents = t.templateContents(node)
@@ -201,6 +340,10 @@ export class Serializer {
         if (e > 0) {
           depth--
           if (san && t.tag[e] === T.PLAINTEXT && t.ns[e] === HTML) return this.finish()
+          if (this.plain) {
+            if (this.lfAt >= 0) this.checkLeadingLF()
+            this.openCount[t.tag[e]!]!--
+          }
           this.endTag(e)
           n = next[e]!
         } else {
@@ -238,10 +381,12 @@ export class Serializer {
         n = next[n]!
         continue
       }
+      if (this.plain && !this.plainStart(n, parent)) this.unplain()
       this.startTag(n)
       const ns = t.ns[n]!
       const props = ns === HTML ? PROPS[t.tag[n]!]! : 0
       if ((props & VOID) !== 0) {
+        if (san) this.logPush(0)
         n = next[n]!
         continue
       }
@@ -253,8 +398,15 @@ export class Serializer {
           n = next[n]!
           continue
         }
-        if ((props & LEADING_LF) !== 0 && first !== 0 && kind[first] === NodeKind.TEXT && this.firstChar(first) === 0x0a) {
-          this.unit(0x0a)
+        if ((props & LEADING_LF) !== 0) {
+          // (Only if that text comes out: not when maxDepth drops it.)
+          if (first !== 0 && kind[first] === NodeKind.TEXT && depth + 1 < maxDepth && this.firstChar(first) === 0x0a) this.unit(0x0a)
+          else if (this.plain) {
+            // Whatever comes first must not be an LF (e.g. from a later text
+            // node when the first child was dropped); checked once it's out.
+            if (this.lfAt >= 0) this.checkLeadingLF()
+            this.lfAt = this.len
+          }
         }
       }
       if (first === 0) {
@@ -268,10 +420,91 @@ export class Serializer {
       stack[sp + 1] = parent
       sp += 2
       depth++
+      if (this.plain) this.openCount[t.tag[n]!]!++
       parent = n
       n = first
     }
+    if (this.lfAt >= 0) this.checkLeadingLF()
     return this.finish()
+  }
+
+  /** Drop a log grown past the retain limit (policy 2); call once done with `log`. */
+  releaseLog(): void {
+    if (this.log.length > RETAIN_LOG) this.log = new Int32Array(INITIAL_LOG)
+  }
+
+  private logPush(n: number): void {
+    if (this.logLen === this.log.length) {
+      const g = new Int32Array(this.log.length * 2)
+      g.set(this.log)
+      this.log = g
+    }
+    this.log[this.logLen++] = n
+  }
+
+  // ---- Plain output (sanitize mode) ----
+
+  private unplain(): void {
+    this.plain = false
+    this.countsDirty = true
+  }
+
+  /**
+   * Would element `n`'s start tag, with the emitted ancestors open (the
+   * stack of open elements so far, as long as everything before reparsed
+   * the same), be inserted at the current node `p` with no other change to
+   * the stack or the list of active formatting elements? Elements inside
+   * an emitted HTML element close in order, so that list only ever holds
+   * open elements, and nothing is reconstructed. Conservative: e.g. any p
+   * open blocks every p-closing start tag, though only button scope counts.
+   */
+  private plainStart(n: number, p: number): boolean {
+    const t = this.t
+    if (t.ns[n] !== HTML) return false
+    const tag = t.tag[n]!
+    if (tag === 0) return !this.isCommand(n)
+    const open = this.openCount
+    switch (PLAIN[tag]) {
+      case P_OK:
+        return true
+      case P_BLOCK:
+      case P_PRE:
+        return open[T.P] === 0
+      case P_HEADING: {
+        const pt = p > 0 ? t.tag[p]! : 0
+        return open[T.P] === 0 && !(pt >= T.H1 && pt <= T.H6)
+      }
+      case P_LI:
+        return open[T.P] === 0 && (open[T.LI] === 0 || this.stopsListSearch(p))
+      case P_DD_DT:
+        return open[T.P] === 0 && ((open[T.DD] === 0 && open[T.DT] === 0) || this.stopsListSearch(p))
+      case P_A:
+        return open[T.A] === 0
+      case P_NOBR:
+        return open[T.NOBR] === 0
+      case P_FORMATTING:
+        // Noah's Ark needs three in the list; the adoption agency then
+        // always finds the current node.
+        return open[tag]! < 2
+      case P_RUBY:
+        return p <= 0 || (TAG_FLAGS[t.tag[p]!]! & IMPLIED_END) === 0
+    }
+    return false
+  }
+
+  /** Does the li / dd / dt start tag's walk up the stack stop at `p`, before finding one to close? */
+  private stopsListSearch(p: number): boolean {
+    if (p <= 0) return false
+    const tag = this.t.tag[p]!
+    return (TAG_FLAGS[tag]! & SPECIAL) !== 0 && tag !== T.ADDRESS && tag !== T.DIV && tag !== T.P &&
+      tag !== T.LI && tag !== T.DD && tag !== T.DT
+  }
+
+  /** The parser drops an LF right after <pre>/<listing>: not plain if one came out there unescaped. */
+  private checkLeadingLF(): void {
+    if (this.len === this.lfAt) return
+    if (this.buf[this.lfAt] === 0x0a) this.unplain()
+    this.lfAt = -1
   }
 
   private finish(): string {
@@ -469,6 +702,7 @@ export class Serializer {
 
   private startTag(n: number): void {
     const t = this.t
+    if (this.san) this.logPush(n)
     this.unit(0x3c)
     this.name(n)
     const at = t.attrs
@@ -496,6 +730,7 @@ export class Serializer {
   }
 
   private endTag(n: number): void {
+    if (this.san) this.logPush(0)
     this.lit('</')
     this.name(n)
     this.unit(0x3e)
@@ -506,6 +741,7 @@ export class Serializer {
       this.sanitizedRawText(n, parent)
       return
     }
+    if (this.san) this.logPush(n)
     this.textData(n, this.literal(parent) ? null : this.textEsc)
   }
 
@@ -525,6 +761,7 @@ export class Serializer {
   private sanitizedRawText(n: number, parent: number): void {
     const tag = this.parentTag(parent)
     if (tag === T.TEXTAREA || tag === T.TITLE) {
+      this.logPush(n)
       this.textData(n, this.textEsc)
       return
     }
@@ -534,6 +771,7 @@ export class Serializer {
     } else if (tag !== T.PLAINTEXT && (data.includes('</') || data.includes('<!--'))) {
       return
     }
+    this.logPush(n)
     this.lit(data)
   }
 
@@ -542,7 +780,13 @@ export class Serializer {
     const inBuf = (t.flags[n]! & NodeFlag.DATA_IN_BUF) !== 0
     switch (k) {
       case NodeKind.COMMENT:
-        if (this.san && !commentRoundTrips(t.data(n))) return
+        if (this.san) {
+          const data = t.data(n)
+          if (!commentRoundTrips(data)) return
+          // The tokenizer turns U+0000 into U+FFFD and CR into LF in comments.
+          if (this.plain && (data.includes('\0') || data.includes('\r'))) this.unplain()
+          this.logPush(n)
+        }
         this.lit('<!--')
         this.range(t.a[n]!, t.b[n]!, inBuf)
         this.lit('-->')
@@ -556,6 +800,10 @@ export class Serializer {
         this.lit('?>')
         return
       case NodeKind.DOCTYPE:
+        if (this.san) {
+          this.unplain()
+          this.logPush(n)
+        }
         this.lit('<!DOCTYPE ')
         this.lit(t.doctypeName(n))
         this.unit(0x3e)
@@ -581,6 +829,7 @@ export class Serializer {
           buf[len++] = c
           continue
         }
+        if (x === NUL_MARK) this.unplain()
         const esc = ESCAPES[x]!
         this.len = len
         buf = this.reserve(e - i + esc.length)
@@ -595,6 +844,7 @@ export class Serializer {
           buf[len++] = c
           continue
         }
+        if (x === NUL_MARK) this.unplain()
         const esc = ESCAPES[x]!
         this.len = len
         buf = this.reserve(e - i + esc.length)

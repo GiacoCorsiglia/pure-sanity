@@ -162,7 +162,8 @@ const ATTR_SAN = escTable(true, true)
 const INITIAL_BUF = 4096
 /** Output buffers above this many units (2 MiB) are dropped after the call. */
 const RETAIN_BUF = 1 << 20
-const decoder = new TextDecoder('utf-16le')
+// ignoreBOM: by default TextDecoder drops a leading U+FEFF, which is content here.
+const decoder = new TextDecoder('utf-16le', { ignoreBOM: true })
 
 /** The context pseudo-parent in the stack (no arena node); 0 is "no element parent". */
 const CTX = -1

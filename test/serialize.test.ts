@@ -119,6 +119,11 @@ describe('spec serialization', () => {
     expect(rt('😀&#x1F600;')).toBe('😀😀')
   })
 
+  test('a leading U+FEFF is content, not a byte order mark', () => {
+    expect(rt('\uFEFFx<b>\uFEFF</b>')).toBe('\uFEFFx<b>\uFEFF</b>')
+    expect(san('\uFEFFx')).toBe('\uFEFFx')
+  })
+
   test('removed attributes and sanitizer-flagged elements are honored', () => {
     const s = parserSanitizer({ elements: ['p', 'b'], attributes: ['id'] }, true)
     const t = b.parseFragment('<p id=1 class=x>a<b title=t>b</b><i>c</i></p>', 'div', { sanitizer: s })

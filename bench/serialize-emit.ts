@@ -132,7 +132,7 @@ function viaJoin(t: Tree, ev: Int32Array): string {
 }
 
 let buf = new Uint16Array(1 << 16)
-const decoder = new TextDecoder('utf-16le')
+const decoder = new TextDecoder('utf-16le', { ignoreBOM: true })
 
 function viaBuffer(t: Tree, ev: Int32Array, decode: boolean): string {
   const input = t.input

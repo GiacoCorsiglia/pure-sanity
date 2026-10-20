@@ -1,7 +1,9 @@
 // The WPT Sanitizer API tree-construction cases (vendor/wpt/sanitizer-api/
 // *.dat), run through the tree builder's parser sanitizer hooks with the
-// compiled config, and compared as trees: there is no serializer yet, and the
-// expectations describe the parsed fragment, not markup. Mirrors the .html
+// compiled config, and compared as trees (the expectations describe the
+// parsed fragment, not markup). Then the same cases through parse, sanitize,
+// serialize (sanitize mode) and an unsanitized reparse, compared the same
+// way: what a browser would build from our output. Mirrors the .html
 // runners: `#config` is JSON (unparsable means absent), `#method` defaults
 // per file, `#error` names the exception the config must throw, and the
 // result is compared with isEqualNode semantics (attribute order ignored,
@@ -11,6 +13,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { parserSanitizer, removeUnsafe, sanitizerConfiguration } from '../src/sanitize/index.ts'
+import { serialize } from '../src/serialize/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 import { VENDOR_DIR, loadSuite, type SuiteCase } from './support/dat.ts'
 
@@ -76,7 +79,27 @@ function normalize(dump: string, ours: boolean): string {
   return out.join('\n')
 }
 
-function run(b: TreeBuilder, c: SuiteCase): { threw?: string; dump?: string } {
+/**
+ * Cases whose serialized output reparses to a different tree, with the
+ * reason. A listed case must still fail (so the list only shrinks).
+ */
+const KNOWN_REPARSE_FAILURES: Record<string, string> = {
+  // Removing table structure leaves rows, cells, sections and cols where
+  // the parser never builds them: on reparse they vanish or move (or, with
+  // the table kept, an implied tbody/colgroup appears). The round-trip
+  // fixpoint (ARCHITECTURE.md, phases 3-4, step 2) handles these.
+  ...Object.fromEntries([71, 87, 88, 89, 90, 91, 104, 105, 115, 116].map((i) => [
+    `sethtml-tree-construction.sub.dat#${i}`, 'table parts outside a table do not reparse',
+  ])),
+  // foreignObject replaced with its children leaves an HTML <div> directly
+  // in <svg>; the serializer drops it (it would reparse as SVG).
+  'sethtml-tree-construction.sub.dat#119': 'namespace-boundary drop',
+  // setHTMLUnsafe on a <script> context: the raw text contains "</", which
+  // sanitize mode drops. (The safe methods produce nothing for script.)
+  'sethtml-unsafety.sub.dat#1': 'raw text containing "</" is dropped',
+}
+
+function run(b: TreeBuilder, c: SuiteCase): { threw?: string; dump?: string; html?: string } {
   const f = c.fields
   const method = f.method ?? DEFAULT_METHOD[c.file] ?? 'setHTML'
   const safe = method === 'setHTML'
@@ -94,9 +117,10 @@ function run(b: TreeBuilder, c: SuiteCase): { threw?: string; dump?: string } {
     return { threw: (e as Error).name }
   }
   // "Parse HTML for insertion": the safe methods do nothing on a script element.
-  if (safe && (context === 'script' || context === 'svg script')) return { dump: '' }
+  if (safe && (context === 'script' || context === 'svg script')) return { dump: '', html: '' }
   const html = (f.data ?? '').replaceAll('{{host}}', HOST)
-  return { dump: dumpArena(b.parseFragment(html, context, { sanitizer: san })) }
+  const tree = b.parseFragment(html, context, { sanitizer: san })
+  return { dump: dumpArena(tree), html: serialize(tree, { context, sanitize: true }) }
 }
 
 describe('WPT sanitizer-api tree construction', () => {
@@ -118,6 +142,25 @@ describe('WPT sanitizer-api tree construction', () => {
         expect(result.threw, 'threw').toBeUndefined()
         expect(normalize(result.dump!, true)).toBe(expected)
       }
+    })
+  }
+})
+
+describe('WPT sanitizer-api: serialized output reparses to the expected tree', () => {
+  const b = new TreeBuilder()
+  for (const c of loadSuite('sanitizer-api')) {
+    const f = c.fields
+    if (f.error !== undefined) continue
+    test(`${c.id} ${JSON.stringify(f.data)} config=${f.config ?? '-'}`, () => {
+      const result = run(b, c)
+      const context = f['document-fragment'] ?? 'div'
+      const reparsed = normalize(dumpArena(b.parseFragment(result.html!, context)), true)
+      const expected = normalize((f.document ?? '').replaceAll('{{host}}', HOST), false)
+      if (c.id in KNOWN_REPARSE_FAILURES) {
+        expect(reparsed === expected, `${c.id} now passes: remove it from KNOWN_REPARSE_FAILURES`).toBe(false)
+        return
+      }
+      expect(reparsed, `output: ${JSON.stringify(result.html)}`).toBe(expected)
     })
   }
 })
@@ -229,7 +272,17 @@ describe('WPT sanitizer-api inline testcases', () => {
             const context = tc['document-fragment'] ?? 'div'
             const san = parserSanitizer(run.sanitizer, run.method === 'setHTML')
             const tree = b.parseFragment(tc.data ?? '', context, { sanitizer: san })
-            expect(normalize(dumpArena(tree), true)).toBe(normalize(tc.document ?? '', false))
+            const expected = normalize(tc.document ?? '', false)
+            expect(normalize(dumpArena(tree), true)).toBe(expected)
+            // And through sanitize-mode serialization and an unsanitized reparse.
+            const html = serialize(tree, { context, sanitize: true })
+            const reparsed = normalize(dumpArena(b.parseFragment(html, context)), true)
+            if (/^\| *<\?/m.test(expected)) {
+              // Processing instructions are always dropped from sanitized output (decided default 2).
+              expect(reparsed).not.toBe(expected)
+            } else {
+              expect(reparsed, `output: ${JSON.stringify(html)}`).toBe(expected)
+            }
           })
         }
       })

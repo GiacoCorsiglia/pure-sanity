@@ -11,7 +11,9 @@ import { Parser } from 'htmlparser2'
 import * as parse5 from 'parse5'
 import sanitizeHtml from 'sanitize-html'
 import { NotImplementedError, parseFragment } from '../src/index.ts'
+import { Serializer } from '../src/serialize/index.ts'
 import { Tokenizer } from '../src/tokenizer/index.ts'
+import { TreeBuilder } from '../src/tree/index.ts'
 import { CORPUS } from './corpus.ts'
 
 const { values: opts } = parseArgs({
@@ -33,6 +35,8 @@ const ourParserReady = (() => {
 })()
 
 const tokenizer = new Tokenizer()
+const builder = new TreeBuilder()
+const serializer = new Serializer()
 
 const IMPLS: Record<string, (s: string) => unknown> = {
   'floor: indexOf("<") scan': (s) => {
@@ -52,6 +56,10 @@ const IMPLS: Record<string, (s: string) => unknown> = {
   'sanitize-html': (s) => sanitizeHtml(s),
   'isomorphic-dompurify': (s) => DOMPurify.sanitize(s),
   ...(ourParserReady ? { 'ours: parseFragment': (s: string) => parseFragment(s) } : {}),
+  // Serialization, unsanitized: the output side's cost on top of parsing.
+  'ours: parseFragment + serialize': (s) => serializer.serialize(builder.parseFragment(s), { context: 'div' }),
+  'ours: parseFragment + serialize (sanitize mode)': (s) =>
+    serializer.serialize(builder.parseFragment(s), { context: 'div', sanitize: true }),
 }
 
 const budget = Number(opts['budget-ms'])
@@ -70,6 +78,6 @@ for (const { name, html } of CORPUS) {
     }
     const ms = (performance.now() - t0) / n
     const mbps = html.length / 1e6 / (ms / 1000)
-    console.log(`${impl.padEnd(42)} ${(ms * 1000).toFixed(1).padStart(10)} µs/op ${mbps.toFixed(1).padStart(8)} MB/s`)
+    console.log(`${impl.padEnd(48)} ${(ms * 1000).toFixed(1).padStart(10)} µs/op ${mbps.toFixed(1).padStart(8)} MB/s`)
   }
 }

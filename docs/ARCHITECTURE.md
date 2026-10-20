@@ -1053,7 +1053,7 @@ export interface StylePolicy {
   /** Allowed properties (parsed, escape-decoded, lowercase names), optionally with
    *  allowed values: patterns matched against the canonical re-serialized value. */
   properties: string[] | Record<string, Pattern[]>
-  /** URL policy for url()/image-set()/… in values. Default: the attribute's $url, else $urls. */
+  /** URL policy for url()/image-set()/… in values. Default: $urls. */
   urls?: UrlPolicy
   /** Keep `!important`. Default true. */
   important?: boolean
@@ -1104,9 +1104,14 @@ Rules:
    WPT ratchet when `vendor/wpt` is updated.
 5. **Per-element beats global.** An attribute object under an element's
    `attributes` overrides the global entry for the same name.
-6. **Presets:** only the spec's `'default'`. No string presets of our own,
+6. **One value rule per attribute.** `$values`, `$tokens`, `$url` and `$style`
+   each say how to read the value (whole string, token list, URL, CSS), so an
+   attribute object takes at most one of them; combinations throw (e.g. `$url`
+   with `$style`: CSS URLs are set by `$style.urls`). `$style` is only valid on
+   `style`.
+7. **Presets:** only the spec's `'default'`. No string presets of our own,
    which could collide with future spec presets.
-7. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
+8. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
    stylesheets (`<style>` content), and options considered and dropped:
    unwrapping or escaping unlisted elements (use `replaceWithChildrenElements`),
    a lower `maxDepth` (256 is always enforced), tag renames, RegExp patterns

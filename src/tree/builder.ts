@@ -1512,7 +1512,8 @@ export class TreeBuilder {
     const t = this.tree
     const parent = this.insParent
     if (t.parent[n] !== 0) return false
-    for (let p = parent; p !== 0; p = t.parent[p]!) if (p === n) return false
+    // Only a node with children can be an ancestor (the walk is O(depth)).
+    if (t.firstChild[n] !== 0) for (let p = parent; p !== 0; p = t.parent[p]!) if (p === n) return false
     const f = t.flags[n]!
     if ((f & F_SAN_REPLACE) !== 0) {
       this.setRedirect(n, parent, this.insRef)

@@ -46,6 +46,12 @@ const THRESHOLDS = {
   retainLimitBytes: 4 * MB,
   /** Heap retained after a large call may exceed the retain limit by this much. */
   retainSlackBytes: 256 * KB,
+  /**
+   * sanitize also keeps the serializer's output buffer between calls (up to
+   * 1 Mi UTF-16 units, ARCHITECTURE.md "Serializer"), on top of the tree
+   * builders' retain limit.
+   */
+  serializerRetainBytes: 2 * MB,
 }
 
 const LEAK = { maxCalls: 100_000, budgetMs: 20_000, generated: 2_000, seed: 42 }
@@ -324,7 +330,8 @@ if (sections.has('peak')) {
   )
   report.peak = peak
   for (const impl of readyImpls.filter((i) => i.ours)) {
-    const limit = THRESHOLDS.retainLimitBytes + THRESHOLDS.retainSlackBytes
+    const limit = THRESHOLDS.retainLimitBytes + THRESHOLDS.retainSlackBytes +
+      (impl.kind === 'sanitize' ? THRESHOLDS.serializerRetainBytes : 0)
     if (impl.kind === 'tokenize') {
       skippedChecks.push(
         `retain limit for ${impl.name}: not enforced (the tokenizer alone has no shrink-back; the tree builder owns it). ` +

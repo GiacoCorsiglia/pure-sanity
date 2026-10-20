@@ -11,6 +11,7 @@ import { Parser } from 'htmlparser2'
 import * as parse5 from 'parse5'
 import sanitizeHtml from 'sanitize-html'
 import { NotImplementedError, parseFragment } from '../src/index.ts'
+import { SanitizeEngine, parserSanitizer } from '../src/sanitize/index.ts'
 import { Serializer } from '../src/serialize/index.ts'
 import { Tokenizer } from '../src/tokenizer/index.ts'
 import { TreeBuilder } from '../src/tree/index.ts'
@@ -37,6 +38,8 @@ const ourParserReady = (() => {
 const tokenizer = new Tokenizer()
 const builder = new TreeBuilder()
 const serializer = new Serializer()
+const engine = new SanitizeEngine()
+const safeDefault = parserSanitizer(undefined, true)
 
 const IMPLS: Record<string, (s: string) => unknown> = {
   'floor: indexOf("<") scan': (s) => {
@@ -60,6 +63,13 @@ const IMPLS: Record<string, (s: string) => unknown> = {
   'ours: parseFragment + serialize': (s) => serializer.serialize(builder.parseFragment(s), { context: 'div' }),
   'ours: parseFragment + serialize (sanitize mode)': (s) =>
     serializer.serialize(builder.parseFragment(s), { context: 'div', sanitize: true }),
+  // The sanitizer end to end (default config, body context): one round, no
+  // reparse when the output is plain. "always verify" reparses every output,
+  // so the difference from the line above it is the verification's cost.
+  'ours: sanitized parse + serialize, no round trip': (s) =>
+    serializer.serialize(builder.parseFragment(s, 'body', { sanitizer: safeDefault }), { context: 'body', sanitize: true }),
+  'ours: sanitize': (s) => engine.sanitize(s),
+  'ours: sanitize, always verify': (s) => engine.sanitizeChecked(s),
 }
 
 const budget = Number(opts['budget-ms'])

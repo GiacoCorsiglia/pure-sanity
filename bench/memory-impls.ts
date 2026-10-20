@@ -18,6 +18,8 @@ export interface Impl {
 
 const SRC_INDEX = new URL('../src/index.ts', import.meta.url).href
 const SRC_TOKENIZER = new URL('../src/tokenizer/index.ts', import.meta.url).href
+// The internal sanitizer entry point until the public API exports one.
+const SRC_SANITIZE = new URL('../src/sanitize/sanitize.ts', import.meta.url).href
 
 // Ours is "ready" once a call no longer throws NotImplementedError, so
 // parseFragment and sanitize join every measurement as they land.
@@ -51,8 +53,9 @@ export const IMPLS: Impl[] = [
     },
   },
   { name: 'ours: parseFragment', ours: true, kind: 'parse', load: (from = SRC_INDEX) => ours(from, 'parseFragment') },
-  // TODO: if sanitize ships as createSanitizer(config).sanitize, load it here.
-  { name: 'ours: sanitize', ours: true, kind: 'sanitize', load: (from = SRC_INDEX) => ours(from, 'sanitize') },
+  // TODO: load from src/index.ts (and the bundle) once the public API exports
+  // sanitize; if it ships as createSanitizer(config).sanitize, load that.
+  { name: 'ours: sanitize', ours: true, kind: 'sanitize', load: (from = SRC_SANITIZE) => ours(from, 'sanitize') },
   {
     name: 'htmlparser2 tokenize',
     ours: false,

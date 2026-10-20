@@ -5,9 +5,10 @@ WHATWG-compliant parser. **Status: tokenizer and tree builder done (WPT tree
 construction: all but the 6 cases that execute scripts); the sanitizer's
 config handling and in-parser sanitizing work (every WPT Sanitizer API
 tree-construction case passes, checked as trees); the serializer works
-(spec-exact, plus a sanitize mode whose output reparses to the expected tree
-for 207 of 219 WPT Sanitizer API cases); the round-trip fixpoint and the
-public `sanitize()` are not built yet.**
+(spec-exact, plus a sanitize mode); the sanitizer runs end to end with a
+round-trip guarantee (output always reparses to the tree that was vetted,
+checked by reparsing unless provably unnecessary), internally only: the
+public `sanitize()` API is not built yet.**
 
 ## Development
 
@@ -35,7 +36,7 @@ browsers are the final judge.
 | Tier | What | Command | When |
 |---|---|---|---|
 | 1 | WPT tree-construction suite (1,870 cases × scripting on/off) with a ratchet baseline | `pnpm test` | Every PR |
-| 2 | Property tests: our tree == parse5's tree on generated inputs | `pnpm test` (`FC_RUNS=50000` for more) | Every PR |
+| 2 | Property tests: our tree == parse5's tree on generated inputs; sanitizer output is idempotent and reparses to the vetted tree (generated inputs × configs × contexts), plus mXSS regressions | `pnpm test` (`FC_RUNS=50000` for more) | Every PR |
 | 3 | Browser oracle: our tree == Chromium/Firefox/WebKit tree; divergences minimized to `fuzz/findings/` | `pnpm fuzz:browser --runs 20000` | Short on PRs, long nightly |
 
 ### The ratchet baseline
@@ -68,10 +69,10 @@ Refresh with `pnpm update-wpt [sha]`.
 
 ## Not yet built
 
-- The round-trip fixpoint and the public `sanitize()` API (the WPT
-  Sanitizer API cases in `vendor/wpt/sanitizer-api/` run against parsed
-  trees and against the reparsed serializer output for now:
-  `test/sanitizer-wpt.test.ts`), and the DOMPurify / sanitize-html
-  compatibility suites
+- The public `sanitize()` API (the WPT Sanitizer API cases in
+  `vendor/wpt/sanitizer-api/` run against parsed trees and, end to end,
+  against the reparsed output of the internal entry point
+  `src/sanitize/sanitize.ts`: `test/sanitizer-wpt.test.ts`), and the
+  DOMPurify / sanitize-html compatibility suites
 - Browser oracle tier 4: insert sanitized output into a live page and check
   that nothing executes

@@ -402,32 +402,169 @@ Findings and deviations (sanitizer):
   serialization plus sanitize mode; see "4. Serializer" for the design,
   rules, deviations and numbers. Tests: `test/serialize.test.ts` (unit
   tests per rule, WPT round trips, parse5 differential, exhaustive comment
-  check) and `test/sanitizer-wpt.test.ts`, which now also runs every
-  sanitizer-api case through parse → sanitize → serialize (sanitize mode)
-  → unsanitized reparse and compares with the expected tree: **207 of 219**
-  `.dat` cases (the 3 `TypeError` cases have no output) and **783 of 794**
-  inline runs reparse to the expected tree. The `.dat` failures are listed
-  in `KNOWN_REPARSE_FAILURES` (ratchet: a listed case must still fail):
-  10 where removing table structure leaves rows/cells/sections/cols the
-  parser never builds outside a table (step 1 below), 1 namespace-boundary
-  drop (`foreignObject` replaced with children leaves an HTML `div` in
-  `svg`), and 1 `setHTMLUnsafe` on a `script` context whose raw text
-  contains `</`. The 11 inline failures are all processing instructions,
-  dropped by design (decided default 2).
+  check).
+- Round-trip guarantee (step 4): `src/sanitize/sanitize.ts`
+  (`SanitizeEngine`, `sanitize()`; internal, not exported from
+  `src/index.ts`), `Serializer.plain` / `Serializer.log`,
+  `src/serialize/match.ts` (`TreeMatcher`). See "Round-trip guarantee"
+  below for the design, numbers and findings.
 
-**Not done yet (next steps, in order):**
-1. Round-trip guarantee: serializer computes a sound "plain" flag (HTML
-   phrasing/block elements in a body-like context with no p/a/nobr/li/heading
-   conflicts); otherwise re-parse the output and compare with the intended
-   tree; on mismatch re-sanitize the output (fixpoint, ≤ 4 rounds, else
-   return ''). Default context `body`; context `script`/`svg script` → ''.
-2. Public API in `src/index.ts` (`sanitize`, `createSanitizer`, config
-   types; note master's new section 6: no callbacks, `dangerously…`
-   options, `createSanitizer` exposing `isSafe` — plan the return shape for
-   that), `test/sanitizer-wpt.test.ts` extended from tree dumps to
-   sanitized output (compare by re-parsing the output; setHTMLUnsafe cases
-   N/A), ports of the remaining `.html` tests (Sanitizer API methods), mXSS regressions, fast-check idempotence/round-trip
-   properties, `fuzz/xss-oracle.ts`, bench + memory thresholds, README.
+#### Round-trip guarantee
+
+`SanitizeEngine.sanitize(html, { sanitizer, context, scripting, maxDepth })`
+(defaults: the safe default config, context `body`, scripting on, 256):
+
+1. Parse with the parser sanitizer configuration, serialize in sanitize
+   mode. The serializer computes a sound **plain** flag (below); if set,
+   return the output.
+2. Otherwise reparse the output (same context and scripting flag, no
+   sanitizer; a second `TreeBuilder`, since the vetted tree must stay
+   valid) and compare it with the **emitted tree**: the serializer's `log`
+   records, in document order, every element start (node index), text,
+   comment and doctype it emitted and a 0 per element end, so removed
+   nodes and attributes, unwrapped elements and every sanitize-mode drop
+   are already left out. `TreeMatcher` walks the log and the reparsed
+   arena together and compares kinds, namespaces, tag ids (names for
+   unknown tags), attribute records in order (adjusted-name ids, else name
+   ranges; value ranges), comment data and text, all as ranges into each
+   tree's input or side buffer, nothing materialized. Equality is
+   `isEqualNode` modulo text merging (a run of emitted text nodes must be
+   one reparsed text node with the concatenated data, or none if empty).
+   The two rules the log can't express are repeated: `for` on `<template>`
+   is never emitted, and a `<selectedcontent>`'s reparsed children (the
+   parser's clone of the selected option) are not compared. Equal: return
+   the output.
+3. On a mismatch, sanitize the *output* again (full parse with the
+   configuration, serialize) and go back to 1; at most 4 sanitize passes
+   (`MAX_ROUNDS`), else `''`. A round whose output equals its input gives up
+   at once (parsing and serializing are deterministic, so every later round
+   would repeat it). Context `script` / `svg script` → `''` without parsing.
+
+**The plain flag** (`Serializer.plain`, sanitize mode only) is true only for
+an HTML `body` or `div` context when every emitted element is an HTML
+element whose start tag, with the emitted ancestors as the stack of open
+elements, is a plain insertion at the current node in "in body": no implied
+end tags, no formatting reconstruction or adoption agency, no insertion
+mode change. Since every emitted element's end tag comes when it is the
+current node, the list of active formatting elements then only ever holds
+open elements, so reconstruction is a no-op and the adoption agency always
+finds the current node. Per "in body" start tag group (`tags.ts`):
+
+- never plain: `html head body frameset frame`, head-rules tags (`base
+  link meta style script template title noframes basefont bgsound`), `form`,
+  `button`, `applet marquee object`, the table family, `select option
+  optgroup`, `textarea xmp iframe noembed noscript plaintext`, `image`,
+  `math`/`svg` (so no foreign content), `selectedcontent`, `command`, any
+  doctype;
+- "any other" start tags, void elements, `input`, `param source track`:
+  plain;
+- p-closers (`address … ul`, `hr`, `p` itself, and also the headings, `pre
+  listing`, `li`, `dd dt`): only with no `p` open (conservative: only
+  button scope counts);
+- headings: also not as a child of a heading; `li` (`dd`/`dt`): only with
+  no `li` (`dd`/`dt`) open or under a special element other than `address
+  div p li dd dt` (where the start tag's search stops);
+- `a` and `nobr`: none open; other formatting elements: fewer than 2 of the
+  same tag open (Noah's Ark needs 3 in the list);
+- `rb rtc rp rt`: not under an element with implied end tags;
+- `pre`/`listing` without the extra LF: not plain if the first unit
+  emitted after the start tag is an LF (a dropped first child can expose
+  later text that starts with one);
+- U+0000 in emitted text or attribute values, U+0000 or CR in comments
+  (only DOM edits leave them): not plain.
+
+Soundness is argued above and tested (`sanitizeChecked` always reparses;
+properties below); coverage targets rich text. Everything else is still
+correct, just verified by the reparse.
+
+**Results.** `test/sanitizer-wpt.test.ts` now runs the sanitizer-api cases
+end to end through `sanitizeChecked`: every output reparses to the tree it
+was serialized from and is idempotent; **206 of 219** `.dat` cases (the 3
+`TypeError` cases have no output) reparse to the expected tree, and the
+other 13 are cases whose expected tree **no markup reparses to**, now listed
+with their pinned output in `UNREPRESENTABLE` (replacing
+`KNOWN_REPARSE_FAILURES`; ratchet: a listed case must still differ): the 10
+table-structure cases (7 converge in round 2 to the content without the
+table parts, e.g. `<table>x<tr><td>y` with `table` replaced → `xy`; 3 give
+`''` because every reparse re-creates the implied `tbody` / `tr` /
+`colgroup` the config replaces), the `foreignObject`-replaced HTML `div` in
+`svg` (dropped by the serializer, `<svg></svg>`), and the two
+`setHTMLUnsafe` cases on a `script` context (`''` by design; the earlier
+serializer-only test passed one of them by emitting script text). Inline
+runs: 783 of 794 reparse to the expected tree; the 11 others are the
+processing-instruction cases (decided default 2), unchanged.
+`test/sanitize.test.ts`: properties over `htmlArbitrary` and a rich-text
+generator × generated configs (safe, unsafe, none) × 17 contexts (incl. `script`, `template`, `select`, `svg path`, `math mi`) ×
+scripting × `maxDepth` (output verified even when plain, idempotent), plain
+flag unit tests (set for rich text; unset for redirection-built `li` in
+`li`, heading in heading, `p` in `p`, …, each checked to really mismatch),
+fixpoint tests, and 72 mXSS patterns (namespace confusion with `style` /
+`mglyph` / `malignmark` / `annotation-xml` / integration points, noscript,
+raw-text and RCDATA end tags inside attributes, comments and CDATA, table
+foster parenting, nested forms, `</p>` / `</br>`, select, templates,
+`javascript:` variants, deep nesting), each sanitized under the default
+config in `body` and `div` with scripting on and off and reparsed in both
+contexts and scripting modes: verified, idempotent, and no dangerous element,
+event handler, `srcdoc` or `javascript:` URL in any reparse. 3 × 100k-run
+property sessions (~290k sanitize calls each): no failure; ~47% plain,
+~30 calls per session needed a second round, none gave up.
+
+Plain-path hit rate (default config, body context): bench corpus plain
+text, rich text and large rich text are plain, messy is not (3 of 4); the
+adversarial inputs: 4 of 5 (not the huge table); WPT tree-construction
+`#data` inputs: 1,340 of 1,767 (75.8%; 42.4% with no config, where tables,
+forms and foreign content survive); `htmlArbitrary` (2,000, seed 42):
+94.7%. More than one round: 5 of the 1,767 WPT inputs (8 with no config),
+all `a`-in-`a` / `a` around a table, the parser-only nesting class noted in
+"4. Serializer"; second round always stable. Gave up (`''`): only the 3 WPT
+config cases above.
+
+Cost (Node 22.22, flat strings, median µs per call; "base" = sanitized
+parse + sanitize-mode serialize, no round trip):
+
+| Input | base | `sanitize` | always verify (`sanitizeChecked`) |
+|---|---|---|---|
+| plain text, 0.1 KB (plain) | 0.9 | 1.0 | 1.8 |
+| rich text, 5.1 KB (plain) | 146 | 140 | 257 |
+| messy, 6.3 KB (not plain, 1 round) | 174 | 267 | 254 |
+| large rich text, 509 KB (plain) | 14,421 | 14,870 | 27,926 |
+
+So verification costs about +54% on the messy case (reparse of the 4.0 KB
+output 74 µs, match 14 µs; the match is ~20% of the reparse on every case)
+and would cost +77% / +94% on rich / large rich text if every output were
+checked: the plain flag saves that on the common case, where `sanitize`
+is within noise of base (+3% on the large case). `pnpm bench` has `ours:
+sanitize` and `ours: sanitize, always verify` lines. (With the two builders
+splitting a 4 MiB retain limit, the 509 KB case's 3.3 MB arena was handed
+over every call: 16.7 ms; hence the retain rule below.) `pnpm bench:memory --check` covers
+`sanitize` now (from `src/sanitize/sanitize.ts`): allocation per call 242 B
+/ 5.2 KB / 8.1 KB / 504 KB on the corpus (≈ the output string); retained
+after the large and adversarial calls ≤ 4.34 MB (the builder's arena plus
+the serializer's output buffer, which the check now allows on top of the
+builders' 4 MB: `serializerRetainBytes`, 2 MB).
+
+Findings and deviations (round trip):
+- Step 4's design as approved, plus the "stuck" early exit (sound: a round
+  whose output equals its input is repeated exactly by every later round).
+- The 10 table cases can't "pass" as reparsing to the expected tree: the
+  expected trees (`tbody` at the fragment root, `td` directly in `tbody`,
+  …) aren't producible by any markup. They now pass the guarantee instead,
+  with their outputs pinned.
+- Serializer fix found by the idempotence property: the extra LF after
+  `<pre>` was added even when `maxDepth` then dropped the text it was for
+  (`<h3><strong><pre>\n\n` at `maxDepth` 3 gave `<pre>\n</pre>`, which
+  sanitizes to `<pre></pre>`).
+- Tree builder fix found by `bench:memory` once it ran `sanitize`: the
+  parser sanitizer's "is the element an inclusive ancestor of the parent"
+  guard walked the parent chain on every insertion, O(depth): 100k nested
+  `<div>`s took 9.75 s. It only walks for an element that has children now
+  (a new element has none; the adoption agency's can), 30 ms.
+- Retain limit: each builder may keep up to `retainBytes` (4 MiB); when the
+  two together exceed it after a call, the checker builder is replaced by a
+  fresh one, so the parser keeps its warm arena (the 509 KB case needs
+  3.3 MB) and plain calls never touch the checker.
+- `SanitizeEngine.sanitizeChecked` (tests only) always reparses and reports
+  `verified`; `rounds`, `plain` and `gaveUp` describe the last call.
 
 ### 4. Serializer (`src/serialize/`)
 
@@ -504,6 +641,10 @@ HTML fragments" at whatwg/html `de953a7`.
     parent's namespace. This catches what parser-sanitizer redirection can
     build (e.g. an HTML `div` or `style` left in `svg` when `foreignObject`
     is replaced with its children) and trees serialized for another context.
+- **Plain flag and emission log** (sanitize mode): `plain` and `log`, for
+  the round-trip guarantee; see "Round-trip guarantee" in section 3. The
+  extra LF after `pre`/`textarea`/`listing` is only added when the text it
+  is for is emitted (not when `maxDepth` drops it).
 - **Output buffer**: UTF-16 code units copied into a reused `Uint16Array`
   (input ranges via `charCodeAt`, side-buffer ranges directly, escapes
   inline), decoded once with `TextDecoder('utf-16le')`. That decoder
@@ -551,6 +692,10 @@ HTML fragments" at whatwg/html `de953a7`.
 
 ### 5. Fast paths
 
+- ✅ **Plain output** (step 4): output the serializer can prove reparses to
+  what it emitted skips the round-trip reparse; 3 of 4 corpus cases and
+  ~76% of WPT tree-construction inputs (default config). See "Round-trip
+  guarantee".
 - **No `<`, `&`, `\r`, `\0`**: return the input unchanged at `indexOf` speed.
 - **Already clean**: if every emitted slice is the input, contiguous and in
   order, return the original string. Re-sanitizing stored content becomes
@@ -638,6 +783,7 @@ table automatically once they stop throwing `NotImplementedError`.
 | | plain text, 66 B | rich text, 5.1 KB | messy, 6.3 KB | large rich text, 509 KB |
 |---|---|---|---|---|
 | ours: tokenize | 0 | 0 | 0 | 0 |
+| ours: sanitize (step 4, default config) | 242 B (3.7×) | 5.2 KB (1.0×) | 8.1 KB (1.3×) | 504 KB (1.0×) |
 | htmlparser2 tokenize | 931 B (14×) | 30 KB (5.9×) | 39 KB (6.2×) | 2.9 MB (5.7×) |
 | parse5 parseFragment | 5.3 KB (83×) | 302 KB (59×) | 345 KB (55×) | 29.7 MB (60×) |
 | sanitize-html | 5.3 KB (82×) | 355 KB (70×) | 325 KB (52×) | 34.1 MB (69×) |
@@ -777,8 +923,10 @@ pollutes another's numbers. "Heap" is V8's `used_heap_size` plus
   returns a DOM; TODO once the arena tree lands);
 - leak run: growth excluding JIT code ≤ 256 KB (ours: ~45 KB);
 - retained after each large/adversarial call ≤ the 4 MB retain limit +
-  256 KB, for `parseFragment` and `sanitize` (policy 2). Skipped, with a
-  message, for the bare tokenizer, which retains up to 7.3 MB today.
+  256 KB, for `parseFragment` and `sanitize` (policy 2); `sanitize` may
+  also keep the serializer's output buffer (+ 2 MB,
+  `serializerRetainBytes`). Skipped, with a message, for the bare
+  tokenizer, which retains up to 7.3 MB today.
 
 For those checks to pass once the tree builder lands, after any call that
 grew buffers past the retain limit it must reset the tokenizer's `buf` and
@@ -898,14 +1046,15 @@ target page) levels parses the same in Chromium as per spec; a default
    - `selectedcontent` microtask updates (an option moved by the adoption
      agency) and declarative shadow roots, if a caller needs them.
 3. **Serializer** + public `parseFragment` / round-trip property tests.
-   ✅ *serializer done* (spec and sanitize modes, section 4); the round-trip
-   fixpoint and public API are phase 4's next steps (see "Status of phases
-   3–4").
+   ✅ *serializer done* (spec and sanitize modes, section 4), round-trip
+   guarantee and its properties done in phase 4 step 4; the public API is
+   phase 4's next step (see "Status of phases 3–4").
 4. ⏸ *in progress*: parser sanitizer hooks, config conversion/validation and
    compiled tables done, WPT sanitizer-api tree cases all pass, sanitize-mode
-   serialization done (207/219 `.dat` cases reparse to the expected tree);
-   round-trip fixpoint, public API and presets not started (see "Status of
-   phases 3–4").
+   serialization and the round-trip guarantee done (end to end, 206/219
+   `.dat` cases reparse to the expected tree; the other 13 expected trees
+   are unrepresentable in markup); public API and presets not started (see
+   "Status of phases 3–4").
    **Sanitizer**: config compiler, WPT Sanitizer API suite, then DOMPurify /
    sanitize-html compatibility presets and their test suites.
 5. **Hardening and speed**: execution oracle, fast paths, profiling, CI bench

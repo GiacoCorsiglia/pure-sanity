@@ -11,7 +11,7 @@
 
 import { parseArgs } from 'node:util'
 import { chromium, firefox, webkit, type BrowserType } from 'playwright'
-import { parseDocument, parseFragment } from '../src/index.ts'
+import { parseDocument, parseFragment } from '../src/parser-entry.ts'
 import { NodeKind, type Tree } from '../src/tree/index.ts'
 
 const { values: opts } = parseArgs({

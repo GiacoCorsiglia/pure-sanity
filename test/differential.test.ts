@@ -4,7 +4,7 @@
 
 import fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
-import { NotImplementedError, parseFragment } from '../src/index.ts'
+import { NotImplementedError, parseFragment } from '../src/parser-entry.ts'
 import { parse5ComparableInput } from './support/parse5-input.ts'
 import { referenceParseFragment } from './support/reference.ts'
 import { ours, reference } from './support/run-tree.ts'

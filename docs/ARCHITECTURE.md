@@ -706,6 +706,12 @@ HTML fragments" at whatwg/html `de953a7`.
 Runs after the core sanitizer (phases 3–4). Target: sanitize-html's own test
 suite, minus the features listed as unsupported below.
 
+**Superseded in part by section 7.** Drop-in compatibility presets for
+sanitize-html and DOMPurify are no longer a goal; the goal is the same
+functionality, minus what makes them slow (callbacks), through the
+`PureSanitizerConfig` `$` extensions. Option names below (`dangerously…`,
+`allowedStyles`, …) are replaced by section 7's.
+
 #### CSS (`src/css/`)
 
 The plan, as approved:
@@ -959,6 +965,158 @@ The library's guarantee is "safe by default, and unsafe only when spelled out":
    is set, so applications and lint rules can assert it.
 4. The execution oracle covers safe configs only; each `dangerously…` option
    instead has tests proving it allows exactly what is listed and no more.
+
+### 7. Public API (step 5; `$`-extension approach accepted, details a draft under review)
+
+The config **is** the WHATWG `SanitizerConfig` (the dictionary `setHTML`
+takes), extended only with `$`-prefixed keys. WebIDL identifiers match
+`/[_-]?[A-Za-z][0-9A-Z_a-z-]*/` (WebIDL § "identifier"), so the spec can never
+add a `$` member: extensions cannot collide with upstream. The same object can
+be passed to a browser's `setHTML`, which ignores the `$` keys.
+
+```ts
+export function sanitize(html: string, options?: SanitizeOptions): string // built-in safe default config
+export function createSanitizer(config?: PureSanitizerConfig): Sanitizer   // compiles once; throws TypeError
+
+export interface Sanitizer {
+  sanitize(html: string, options?: SanitizeOptions): string
+  /** False iff the config sets any `$dangerously…` key. */
+  readonly isSafe: boolean
+}
+
+export interface SanitizeOptions {
+  /** Fragment parsing context element (HTML namespace). Default 'body'; 'script' → ''. */
+  context?: string
+}
+
+/** WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. */
+export interface PureSanitizerConfig {
+  // ---- WHATWG SanitizerConfig ----
+  elements?: PureElementWithAttributes[]
+  removeElements?: SanitizerElement[]
+  replaceWithChildrenElements?: SanitizerElement[]
+  attributes?: PureAttribute[]
+  removeAttributes?: SanitizerAttribute[]
+  comments?: boolean
+  dataAttributes?: boolean
+  processingInstructions?: SanitizerPI[]       // accepted; PIs are still never output (decided default 2)
+  removeProcessingInstructions?: SanitizerPI[]
+  javascriptURLs?: boolean                     // accepted; ignored unless $dangerouslyAllowUnsafe, as in the spec's safe methods
+
+  // ---- Extensions ----
+  /** Default URL policy for every URL-valued attribute (href, src, action, formaction,
+   *  cite, poster, xlink:href, srcset candidates, …) and for url() in style values.
+   *  Unset: the spec's rule only (javascript: removed). */
+  $urls?: UrlPolicy
+  /** Allow-list mode only: what happens to elements not in `elements`.
+   *  'remove' (spec, default): dropped with their contents.
+   *  'unwrap': replaced with their children, like replaceWithChildrenElements
+   *    (elements the spec forbids unwrapping, and script/style-like raw text, are still removed).
+   *  'escape': emitted as text (`&lt;x&gt;`); tags are reconstructed from the parsed tree,
+   *    so implied or reparented tags can differ from the source text. */
+  $unlistedElements?: 'remove' | 'unwrap' | 'escape'
+  /** Nodes nested deeper than this below the fragment root are dropped with their
+   *  descendants. Default and maximum: 256 (decided default 1). */
+  $maxDepth?: number
+
+  // ---- Unsafe: each sets isSafe = false; each opens exactly what it names ----
+  /** The spec's unsafe method (setHTMLUnsafe semantics): "remove unsafe" is not applied. */
+  $dangerouslyAllowUnsafe?: boolean
+  /** <script src> from these hosts only: no inline script text, no event handlers. */
+  $dangerouslyAllowScripts?: { hosts: string[] }
+  /** <iframe src> from these hosts only: no srcdoc, no javascript:/data: src. */
+  $dangerouslyAllowIframes?: { hosts: string[] }
+}
+
+export type PureElementWithAttributes =
+  | string
+  | {
+      name: string
+      namespace?: string | null                  // default: HTML
+      attributes?: PureAttribute[]
+      removeAttributes?: SanitizerAttribute[]
+      /** Emit under another HTML element name (e.g. ol → ul). Attribute rules are the
+       *  source element's. Throws if the target is unsafe, void, raw text/RCDATA,
+       *  table-related, template, or foreign: renames must not change parsing. */
+      $rename?: string
+      /** Set after filtering, overwriting parsed values. Throws on event handlers or
+       *  javascript: URL values unless $dangerouslyAllowUnsafe. */
+      $setAttributes?: Record<string, string>
+    }
+
+export type PureAttribute =
+  | string
+  | {
+      name: string
+      namespace?: string | null                  // default: none
+      /** Keep the attribute only if its whole value matches one of these. */
+      $values?: ValuePattern[]
+      /** Space-separated token list (class, rel, …): drop non-matching tokens;
+       *  drop the attribute if none are left. */
+      $tokens?: ValuePattern[]
+      /** Treat the value as a URL under this policy (overrides $urls for this attribute). */
+      $url?: UrlPolicy
+      /** Filter the value as a CSS declaration list (`style` only); see src/css/. */
+      $style?: StylePolicy
+    }
+
+/** A string matches exactly; a RegExp must match the entire value. */
+export type ValuePattern = string | RegExp
+
+export interface UrlPolicy {
+  /** Allowed schemes, lowercase, no colon (e.g. ['https', 'mailto']). Unset: any but javascript:. */
+  schemes?: string[]
+  /** Scheme-less relative URLs ('/a', 'a', '#x', '?q'). Default true. */
+  relative?: boolean
+  /** '//host/…'. Default true. */
+  protocolRelative?: boolean
+  /** Allowed hosts for absolute and protocol-relative URLs: exact, or '*.example.com'
+   *  (subdomains only). Unset: any host. Hosts are compared after WHATWG URL parsing. */
+  hosts?: string[]
+}
+
+export interface StylePolicy {
+  /** Allowed property names (parsed, escape-decoded, lowercase), optionally with
+   *  allowed values matched against the canonical serialized value. */
+  properties: string[] | Record<string, ValuePattern[]>
+  /** URL policy for url()/image-set()/… in values. Default: the attribute's $url, else $urls. */
+  urls?: UrlPolicy
+  /** Keep `!important`. Default true. */
+  important?: boolean
+}
+
+// SanitizerElement, SanitizerAttribute, SanitizerPI: as in the spec (string or {name, namespace} / {target}).
+```
+
+Rules:
+
+1. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
+   what `setHTML` would produce with the same config (the WPT runner checks
+   this), modulo the serializer's decided defaults.
+2. **Extensions restrict or transform; they never weaken safety.** No key but
+   `$dangerously…` can produce output containing anything "remove unsafe"
+   removes. `$unlistedElements: 'unwrap' | 'escape'`, `$rename` and
+   `$setAttributes` keep or change content but are checked to stay inside that
+   bound (at compile time where possible).
+3. **Unknown keys throw**, `$` or not, at every level. Stricter than WebIDL
+   (which ignores unknown members) on purpose: a spec key we don't support yet
+   might be one that removes more, and a misspelled `$` key must not fail
+   silently. Supporting a new spec key is a deliberate change, prompted by the
+   WPT ratchet when `vendor/wpt` is updated.
+4. **Per-element beats global.** An attribute object under an element's
+   `attributes` overrides the global entry for the same name.
+5. **Presets are exported objects, not strings** (`presets.default`,
+   `presets.text`: no elements, `$unlistedElements: 'unwrap'`), so they cannot
+   collide with future spec preset strings. `createSanitizer('default')` is
+   still accepted, as in the spec.
+6. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
+   stylesheets (`<style>` content). The static `$` keys cover the common hook
+   uses (adding `rel`, renaming, class filtering, URL/host allowlists).
+
+Open questions: `Sanitizer.isClean(html)` (input would be returned unchanged;
+nearly free with the "already clean" fast path); moving the parser exports
+(`parseFragment`, `parseDocument`, `dumpTree`, DOM types) from the main entry
+to an experimental `pure-sanity/parser` subpath.
 
 ### Explicitly rejected
 

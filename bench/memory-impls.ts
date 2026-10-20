@@ -20,9 +20,8 @@ export interface Impl {
 }
 
 const SRC_INDEX = new URL('../src/index.ts', import.meta.url).href
+const SRC_PARSER = new URL('../src/parser-entry.ts', import.meta.url).href
 const SRC_TOKENIZER = new URL('../src/tokenizer/index.ts', import.meta.url).href
-// The internal sanitizer entry point until the public API exports one.
-const SRC_SANITIZE = new URL('../src/sanitize/sanitize.ts', import.meta.url).href
 // The CSS module is internal (not exported from src/index.ts yet).
 const SRC_CSS = new URL('../src/css/index.ts', import.meta.url).href
 
@@ -57,10 +56,18 @@ export const IMPLS: Impl[] = [
       }
     },
   },
-  { name: 'ours: parseFragment', ours: true, kind: 'parse', load: (from = SRC_INDEX) => ours(from, 'parseFragment') },
-  // TODO: load from src/index.ts (and the bundle) once the public API exports
-  // sanitize; if it ships as createSanitizer(config).sanitize, load that.
-  { name: 'ours: sanitize', ours: true, kind: 'sanitize', load: (from = SRC_SANITIZE) => ours(from, 'sanitize') },
+  { name: 'ours: parseFragment', ours: true, kind: 'parse', load: (from = SRC_PARSER) => ours(from, 'parseFragment') },
+  {
+    // The public API: createSanitizer() (the safe default), compiled once.
+    name: 'ours: sanitize',
+    ours: true,
+    kind: 'sanitize',
+    async load(from = SRC_INDEX) {
+      const { createSanitizer } = (await import(from)) as typeof import('../src/index.ts')
+      const s = createSanitizer()
+      return (html) => s.sanitize(html)
+    },
+  },
   {
     name: 'ours: css tokenize',
     ours: true,

@@ -377,12 +377,12 @@ if (sections.has('footprint')) {
     ['bundle', 'raw', 'minified', 'minified + gzip'],
     bundles.map((b) => [b.name, bytes(b.raw), bytes(b.min), bytes(b.minGzip)]),
   )
-  note('dist/index.js is the published build (tsdown). The tokenizer is not exported yet, so it is bundled separately here.\n')
+  note('dist/ is the published build (tsdown); sizes are each entry bundled alone with rolldown. The tokenizer is not exported, so it is bundled separately here.\n')
   const footprint: Record<string, FootprintResult | { error: string }> = {}
   // HTML implementations only (the probe's first call is on rich text).
   const footprintImpls = readyImpls.filter((i) => !isCss(i.kind))
   for (const impl of footprintImpls) {
-    const from = impl.ours ? (impl.kind === 'tokenize' ? bundles[1]!.file : bundles[0]!.file) : undefined
+    const from = impl.ours ? bundles[impl.kind === 'tokenize' ? 2 : impl.kind === 'parse' ? 1 : 0]!.file : undefined
     const r = await runProbe<FootprintResult>({ kind: 'footprint', impl: impl.name, ...(from ? { from } : {}) }, [], CHILD_TIMEOUT_MS.footprint)
     footprint[impl.name] = r.results[0] ?? { error: r.errors.map((e) => e.message).join('; ') || 'no result' }
   }
@@ -446,7 +446,7 @@ interface Bundle {
   minGzip: number
 }
 
-// Published build plus a separate tokenizer bundle (not exported yet). The
+// Published entries plus a separate tokenizer bundle (not exported). The
 // unminified bundle is what the footprint processes import.
 async function buildBundles(): Promise<Bundle[]> {
   const b = spawnSync('pnpm', ['run', '--silent', 'build'], { cwd: ROOT, encoding: 'utf8' })
@@ -454,7 +454,8 @@ async function buildBundles(): Promise<Bundle[]> {
   const dir = `${RESULTS}footprint/`
   mkdirSync(dir, { recursive: true })
   const entries = [
-    { name: 'dist/index.js', input: `${ROOT}src/index.ts`, file: `${ROOT}dist/index.js` },
+    { name: 'dist/index.js (sanitizer API)', input: `${ROOT}src/index.ts`, file: `${ROOT}dist/index.js` },
+    { name: 'dist/parser.js (pure-sanity/parser)', input: `${ROOT}src/parser-entry.ts`, file: `${ROOT}dist/parser.js` },
     { name: 'tokenizer (src/tokenizer/index.ts)', input: `${ROOT}src/tokenizer/index.ts`, file: `${dir}tokenizer.js` },
   ]
   const out: Bundle[] = []

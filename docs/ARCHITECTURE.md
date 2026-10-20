@@ -237,8 +237,9 @@ on the stack make "has X in scope" O(1) when X is absent.
 - **Fragment parsing** builds into the FRAGMENT root directly (the spec's
   insertion target redirection for the context's `html` root).
 - Not modeled: script execution, `document.write`, custom elements,
-  declarative shadow roots (off, as for `innerHTML`/`DOMParser`), the
-  parser sanitizer configuration (null). `selectedcontent` updates the
+  declarative shadow roots (off, as for `innerHTML`/`DOMParser`), a
+  parser sanitizer configuration for document parsing (fragment parsing
+  takes one: `ParseOptions.sanitizer`). `selectedcontent` updates the
   spec queues as microtasks (when an `option` is moved) are not applied;
   the synchronous ones are (option popped; selectedcontent or option
   inserted while connected).
@@ -333,35 +334,72 @@ element creation, but Noah's Ark still compares the *parsed* attributes.
   remove/replace) in `insertElement` and `startTemplate`, comment/PI
   filtering, and `adoptionAgencySanitized()` (pendingRedirects, lastNode
   nulling, newElement actions, below-node redirect updates). With no
-  sanitizer none of it runs: WPT ratchet unchanged (6), all tests green.
-  **Untested so far** (no sanitizer implementation exists yet to drive it).
+  sanitizer none of it runs: WPT ratchet unchanged (6).
+- `mergeAttrs` (html/body start tags in body) filters the attributes it adds
+  and ignores removed records in its duplicate check (bug: it did neither;
+  `sanitizer-duplicate-html-body.html`'s fragment case caught it).
+- `src/sanitize/`: `config.ts` (WebIDL conversion of a `SanitizerConfig`:
+  strings vs `{name, namespace}` dictionaries with each list's default
+  namespace, `ToString` of non-objects, sequences from any iterable, members
+  in lexicographic order; canonicalization; validity → `TypeError`; "remove
+  an element / attribute", "remove unsafe", "get a sanitizer config from
+  options" for the safe and unsafe methods), `constants.ts` (the built-in
+  safe default and baseline configs, non-replaceable elements, event handler
+  names), `compile.ts` (`CompiledSanitizer implements ParserSanitizer`:
+  element actions by (namespace, TagId) in a `Uint16Array` plus a range-hashed
+  `NameTable` for unknown names; attribute ids from the adjusted-name id or
+  the hashed raw name; global list flags in a `Uint8Array`, per-element
+  lists as an element × attribute flag matrix; values materialized only for
+  URL attributes that pass a cheap `javascript:` scan, then checked with the
+  built-in `URL` parser), `parserSanitizer(sanitizer, safe)`.
+- Tests: `test/sanitizer-wpt.test.ts` runs every WPT sanitizer-api `.dat`
+  case (222, incl. the `TypeError` ones) and the fragment-parsing inline
+  cases of six `.html` runners (basic-filtering, javascript-url, Noah's Ark,
+  processing instructions, duplicate html/body, html5lib-basics; 794 runs)
+  through the builder hooks, comparing tree dumps (attribute order ignored,
+  WPT's comment format). **All pass**; no known failures.
+  `test/sanitize-config.test.ts`: conversion/canonicalization/validity unit
+  tests (ported from `sanitizer-config.html`, `sanitizer-removeUnsafe.html`),
+  the compiled tables vs a string-based transcription of the spec's
+  algorithms on generated configs × trees, well-formedness of sanitized
+  parses, and differential properties: replacing a non-special element
+  (`span`, `b`, `a`, `nobr`, unknown) with its children gives exactly the
+  tree of unwrapping it after an unsanitized parse (modulo text-node
+  merging), and removing void elements / `span` / `b` matches deleting them.
+
+Findings and deviations (sanitizer):
+- No builder hook bugs found besides `mergeAttrs`; the differential runs
+  (100k+ generated inputs) agree.
+- Navigating URL attributes: the spec at `de953a7` only marks `a href`
+  among HTML elements, but WPT (`sanitizer-javascript-url.html`) also
+  expects `area href`, `form action`, `button`/`input formaction`; we follow
+  WPT (strictly safer).
+- List items are identified by name and namespace (duplicates,
+  intersections, contains, remove). The spec's map equality would also
+  compare an `elements` entry's attribute lists; WPT and browsers don't.
+- Event handler content attributes = the spec's index of event handler
+  content attributes + `onabort`/`onwebkit*` + other specs' handlers
+  Chromium knows. In the safe methods, an attribute that remove-list mode
+  allows only because no list names it is also dropped if it starts with
+  `on` (`CompileOptions.dropUnlistedEventHandlers`).
+- The default config's HTML elements are the 75 the spec marks Default,
+  including `sup` (the hand-extracted list this section had missed it; the
+  spec defines `sub` and `sup` together).
+- `javascript:` URL check is exact: a value whose scheme is `javascript`
+  but fails the URL parser (e.g. `javascript://exa mple/`) is kept, as the
+  spec says (it can't navigate).
+- Two spec checks are approximated, unreachable as far as we can tell:
+  "map[belowNode] exists" is `SANITIZE_REPLACE` (a replaced template has
+  the flag but no entry; templates push a formatting marker, so none can be
+  below newElement), and the adoption agency's host-including ancestor
+  check doesn't cross from template contents to their template (contents
+  fragments don't link to their host).
+- Not implemented: the `Sanitizer` class's modifier methods and `get()`
+  (only what "remove unsafe" needs), document parsing with a sanitizer
+  (`Document.parseHTML`), declarative shadow roots, the `is` attribute.
 
 **Not done yet (next steps, in order):**
-1. `mergeAttrs` (html/body start tags) should call `filterAttributes` on the
-   records it adds and ignore removed records in its duplicate check (only
-   affects the fragment root's `html`, which is never output).
-2. `src/sanitize/config.ts`: WebIDL-like conversion of `SanitizerConfig`
-   (strings vs `{name, namespace}` dicts, `ToString` of non-objects),
-   canonicalize, validity (TypeError), built-in safe default config (HTML
-   elements marked Default in the spec, extracted list: html head title body
-   article section nav aside h1–h6 hgroup header footer address p hr pre
-   blockquote(cite) ol(reversed,start,type) ul menu li(value) dl dt dd figure
-   figcaption main search div a(href,hreflang,type) em strong small s cite q
-   dfn abbr ruby rt rp data(value) time(datetime) code var samp kbd sub i b u
-   mark bdi bdo span br wbr ins/del(cite,datetime) table caption
-   colgroup/col(span) tbody thead tfoot tr td(colspan,headers,rowspan)
-   th(abbr,colspan,headers,rowspan,scope), plus the spec's MathML/SVG table
-   and global attribute list), "remove unsafe" (baseline: html base, embed,
-   frame, iframe, object, script; svg script, use; event handlers;
-   javascriptURLs false), navigating URL attributes (a/area href, form
-   action, input/button formaction, svg a href + xlink:href, MathML href on
-   any element), animating attributes (svg animate/animateTransform/set
-   attributeName = href|xlink:href). Compile into typed-array tables by
-   (namespace, TagId) plus a range-hashed attribute-name table (no string
-   materialization except URL values and unknown names). Planned deviation:
-   event handlers = spec list + Chromium extras; when an attribute is allowed
-   only implicitly (remove-list mode), also drop every `on*` name.
-3. `src/serialize/`: spec fragment serialization (escape `& NBSP < >`, plus
+1. `src/serialize/`: spec fragment serialization (escape `& NBSP < >`, plus
    `"` in attributes; spec-exact by default), iterative, input slices where
    verbatim; measure `+=` vs join vs typed buffer + `fromCharCode`.
    Sanitizer mode extras: re-escape `&` always, escape CR as `&#13;`, extra
@@ -369,17 +407,17 @@ element creation, but Noah's Ark still compares the *parsed* attributes.
    `selectedcontent` empty, `command` childless, `noscript` text only if it
    has no `<`/`&`, nothing after `plaintext` (and no end tags after it),
    maxDepth drops, namespace-boundary drops.
-4. Round-trip guarantee: serializer computes a sound "plain" flag (HTML
+2. Round-trip guarantee: serializer computes a sound "plain" flag (HTML
    phrasing/block elements in a body-like context with no p/a/nobr/li/heading
    conflicts); otherwise re-parse the output and compare with the intended
    tree; on mismatch re-sanitize the output (fixpoint, ≤ 4 rounds, else
    return ''). Default context `body`; context `script`/`svg script` → ''.
-5. Public API in `src/index.ts` (`sanitize`, `createSanitizer`, config
+3. Public API in `src/index.ts` (`sanitize`, `createSanitizer`, config
    types; note master's new section 6: no callbacks, `dangerously…`
    options, `createSanitizer` exposing `isSafe` — plan the return shape for
-   that), WPT `.dat` runner with ratchet (`{{host}}` → a fixed host;
-   setHTMLUnsafe cases N/A; compare by re-parsing the output), ports of the
-   `.html` tests, mXSS regressions, fast-check idempotence/round-trip
+   that), `test/sanitizer-wpt.test.ts` extended from tree dumps to
+   sanitized output (compare by re-parsing the output; setHTMLUnsafe cases
+   N/A), ports of the remaining `.html` tests (Sanitizer API methods), mXSS regressions, fast-check idempotence/round-trip
    properties, `fuzz/xss-oracle.ts`, bench + memory thresholds, README.
 
 ### 4. Serializer (`src/serialize/`)
@@ -741,8 +779,9 @@ target page) levels parses the same in Chromium as per spec; a default
      agency) and declarative shadow roots, if a caller needs them.
 3. **Serializer** + public `parseFragment` / round-trip property tests.
    ⏸ *not started* (see "Status of phases 3–4").
-4. ⏸ *in progress*: parser sanitizer hooks in the tree builder done but
-   untested; everything else not started (see "Status of phases 3–4").
+4. ⏸ *in progress*: parser sanitizer hooks, config conversion/validation and
+   compiled tables done, WPT sanitizer-api tree cases all pass; output,
+   public API and presets not started (see "Status of phases 3–4").
    **Sanitizer**: config compiler, WPT Sanitizer API suite, then DOMPurify /
    sanitize-html compatibility presets and their test suites.
 5. **Hardening and speed**: execution oracle, fast paths, profiling, CI bench

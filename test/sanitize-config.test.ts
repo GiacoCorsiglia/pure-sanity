@@ -20,6 +20,7 @@ import {
 import { ATTR_REMOVED, ATTR_STRIDE, NAMESPACE_URI, NodeKind, TreeBuilder, dumpArena, type Tree } from '../src/tree/index.ts'
 import type { ParserSanitizer } from '../src/tree/builder.ts'
 import { htmlArbitrary } from './support/html-arbitrary.ts'
+import { configArbitrary } from './support/config-arbitrary.ts'
 
 const HTML_NS = 'http://www.w3.org/1999/xhtml'
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -319,39 +320,6 @@ function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: 
   if (elNs === SVG_NS && ['animate', 'animateTransform', 'set'].includes(el) && name === 'attributeName' && ns === null && (value === 'href' || value === 'xlink:href')) return false
   return true
 }
-
-const ELEMENT_NAMES = ['div', 'DIV', 'a', 'b', 'p', 'span', 'svg', 'math', 'path', 'foreignObject', 'foreignobject', 'animate', 'set',
-  'mi', 'annotation-xml', 'table', 'td', 'template', 'select', 'option', 'x-custom', 'image', 'img', 'form', 'input']
-const NAMESPACES = [HTML_NS, HTML_NS, SVG_NS, MATHML_NS, null, '', 'urn:x']
-const ATTR_NAMES = ['href', 'id', 'onclick', 'onerror', 'onfoo', 'data-x', 'data-', 'style', 'xlink:href', 'definitionURL', 'definitionurl',
-  'attributeName', 'action', 'formaction', 'encoding', 'xmlns', 'src', 'type', 'title', 'Id']
-const ATTR_NS = [null, null, null, XLINK_NS, 'http://www.w3.org/2000/xmlns/', '']
-
-const elementName = fc.oneof(
-  fc.constantFrom(...ELEMENT_NAMES),
-  fc.record({ name: fc.constantFrom(...ELEMENT_NAMES), namespace: fc.constantFrom(...NAMESPACES) }),
-)
-const attrName = fc.oneof(
-  fc.constantFrom(...ATTR_NAMES),
-  fc.record({ name: fc.constantFrom(...ATTR_NAMES), namespace: fc.constantFrom(...ATTR_NS) }),
-)
-const elementWithAttributes = fc.oneof(
-  elementName,
-  fc.record(
-    { name: fc.constantFrom(...ELEMENT_NAMES), namespace: fc.constantFrom(...NAMESPACES), attributes: fc.array(attrName, { maxLength: 4 }), removeAttributes: fc.array(attrName, { maxLength: 4 }) },
-    { requiredKeys: ['name'] },
-  ),
-)
-const list = <T>(item: fc.Arbitrary<T>, maxLength: number) => fc.array(item, { maxLength })
-/** Generated configs: one list of each exclusive pair (or neither), so most are valid. */
-const configArbitrary = fc
-  .tuple(
-    fc.oneof(fc.record({ elements: list(elementWithAttributes, 8) }), fc.record({ removeElements: list(elementName, 6) }), fc.constant({})),
-    fc.oneof(fc.record({ attributes: list(attrName, 6), dataAttributes: fc.boolean() }), fc.record({ removeAttributes: list(attrName, 6) }), fc.constant({})),
-    fc.record({ replaceWithChildrenElements: list(elementName, 4) }, { requiredKeys: [] }),
-    fc.record({ comments: fc.boolean(), javascriptURLs: fc.boolean() }, { requiredKeys: [] }),
-  )
-  .map((parts) => Object.assign({}, ...parts) as Record<string, unknown>)
 
 /** A valid config (or null), as the safe or unsafe methods would get it. */
 function tryConfig(raw: unknown, safe: boolean): CanonicalConfig | null {

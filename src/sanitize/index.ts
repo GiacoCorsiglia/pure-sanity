@@ -30,3 +30,5 @@ export { CompiledSanitizer, NameTable, containsJavascriptURL } from './compile.t
 export type { CompileOptions } from './compile.ts'
 export { builtinSafeDefaultConfig } from './constants.ts'
 export { parserSanitizer } from './parser-sanitizer.ts'
+export { MAX_ROUNDS, SanitizeEngine, sanitize } from './sanitize.ts'
+export type { SanitizeOptions } from './sanitize.ts'

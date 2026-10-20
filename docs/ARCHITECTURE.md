@@ -1141,9 +1141,9 @@ createUnsafeSanitizer({
 })
 ```
 
-Open question: moving the parser exports (`parseFragment`, `parseDocument`,
-`dumpTree`, DOM types) from the main entry to an experimental
-`pure-sanity/parser` subpath.
+Entry points: `pure-sanity` exports only the sanitizer API above (and its
+types). The parser exports (`parseFragment`, `parseDocument`, `dumpTree`, DOM
+types) move to an experimental `pure-sanity/parser` subpath.
 
 ### Explicitly rejected
 

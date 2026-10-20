@@ -20,6 +20,10 @@
 //   <CDO-token>, a pair the table misses).
 // - The identifier "--" is written `-\-` (`--` + a ">" delim is `-->`, a
 //   <CDC-token>; another pair the table misses).
+// - Spaces and backslashes in identifiers are hex-escaped (`\20 `, `\5c `),
+//   not `\ ` and `\\`: Chromium trims whitespace off a custom property's
+//   source text, which would leave a bare "\" at the end, and reads a
+//   value ending in `\\` as ending in an escaped EOF (it appends U+FFFD).
 // - Consecutive whitespace tokens (separated by a comment in the source)
 //   are written as one space, as §9 allows.
 // - Unclosed blocks and functions are closed.
@@ -187,7 +191,7 @@ export class CssWriter {
           this.unit(0x5c)
           this.unit(c)
         }
-      } else if (c <= 0x1f || c === 0x7f) this.hexEscape(c)
+      } else if (c <= 0x20 || c === 0x7f || c === 0x5c) this.hexEscape(c)
       else if (isDigit(c)) {
         if (o === 0 || (o === 1 && first === 0x2d)) this.hexEscape(c)
         else this.unit(c)
@@ -220,7 +224,7 @@ export class CssWriter {
           this.unit(0x5c)
           this.unit(c)
         }
-      } else if (c <= 0x1f || c === 0x7f) this.hexEscape(c)
+      } else if (c <= 0x20 || c === 0x7f || c === 0x5c) this.hexEscape(c)
       else if (((c | 0x20) - 0x61) >>> 0 < 26 || isDigit(c) || c === 0x2d || c === 0x5f) this.unit(c)
       else {
         this.unit(0x5c)

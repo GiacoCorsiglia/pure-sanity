@@ -208,6 +208,8 @@ export class CssFilter {
       const vs = p.items[o + 2]!
       const ve = p.items[o + 3]!
       const custom = p.isCustomName(name)
+      // "--" itself is reserved (css-variables), not a custom property.
+      if (custom && p.vEnd[name]! - p.vStart[name]! === 2) continue
       const id = policy.properties.find(p, name, !custom)
       if (id === 0 || policy.properties.data[id] !== P_ALLOWED) continue
       if (!this.valueAllowed(policy, vs, ve, custom)) continue
@@ -239,7 +241,8 @@ export class CssFilter {
   /**
    * Whether the value in tape range [vs, ve) may be written: a valid
    * <declaration-value> (no bad strings or URLs, unmatched closers or
-   * top-level "!"; non-empty unless custom), no {}-blocks or
+   * top-level "!"; non-empty unless custom), no non-ASCII or "\" delims
+   * (see there), no {}-blocks or
    * unicode-ranges outside custom properties, no `expression()`, every URL
    * allowed, and no substitution function inside a URL-taking function.
    */
@@ -248,6 +251,7 @@ export class CssFilter {
     if (vs === ve && !custom) return false
     // Stack of open blocks: whether each is inside a URL-taking function.
     let depth = 0
+    let unclosed = 0
     let inUrl = 0
     for (let i = vs; i < ve; i++) {
       const k = p.kind[i]!
@@ -262,9 +266,18 @@ export class CssFilter {
           if (!(p.flags[i]! & TF_CLOSES)) return false
           inUrl = this.stack[--depth]!
           break
-        case K.DELIM:
-          if (depth === 0 && p.aux[i] === 0x21) return false
+        case K.DELIM: {
+          const c = p.aux[i]!
+          if (c === 0x21 && depth === 0 && unclosed === 0) return false
+          // A non-ASCII code point that isn't an ident code point: Chromium
+          // still reads it as one (the pre-2024 definition), so it would
+          // tokenize the value differently. Not worth a differential.
+          if (c >= 0x80) return false
+          // "\" is only a delim before a newline, which Chromium trims off
+          // the end of a custom property's text (it then reads U+FFFD).
+          if (c === 0x5c) return false
           break
+        }
         case K.URL:
           if (!urlAllowed(p, i, policy)) return false
           break
@@ -290,7 +303,7 @@ export class CssFilter {
               this.stack = g
             }
             this.stack[depth++] = inUrl
-          }
+          } else unclosed++
           if (cls === FN_URL) inUrl = 1
           break
         }

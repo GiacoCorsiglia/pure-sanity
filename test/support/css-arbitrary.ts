@@ -34,14 +34,20 @@ const ws = fc.constantFrom('', '', ' ', '  ', '\n')
 
 const value = fc.array(fc.tuple(ws, atom).map(([w, a]) => w + a), { maxLength: 6 }).map((xs) => xs.join(''))
 
-const declaration = fc
-  .tuple(fc.constantFrom(...PROPS), ws, fc.constantFrom(':', ':', ':', '', '::'), value, fc.constantFrom('', '', ' !important', '!important', ' ! important'))
-  .map(([p, w, c, v, imp]) => `${p}${w}${c}${v}${imp}`)
+/** Random declaration lists over the given property names. */
+export function cssListArbitrary(props: readonly string[]): fc.Arbitrary<string> {
+  const declaration = fc
+    .tuple(fc.constantFrom(...props), ws, fc.constantFrom(':', ':', ':', '', '::'), value, fc.constantFrom('', '', ' !important', '!important', ' ! important'))
+    .map(([p, w, c, v, imp]) => `${p}${w}${c}${v}${imp}`)
+  return fc
+    .array(fc.oneof({ weight: 5, arbitrary: declaration }, { weight: 1, arbitrary: atom }), { maxLength: 6 })
+    .chain((ds) =>
+      fc.array(fc.constantFrom(';', '; ', ';;', ' ; ', '}', ''), { minLength: ds.length, maxLength: ds.length }).map((seps) => ds.map((d, i) => d + seps[i]).join('')),
+    )
+}
 
 /** Random declaration lists. */
-export const cssArbitrary: fc.Arbitrary<string> = fc
-  .array(fc.oneof({ weight: 5, arbitrary: declaration }, { weight: 1, arbitrary: atom }), { maxLength: 6 })
-  .chain((ds) => fc.array(fc.constantFrom(';', '; ', ';;', ' ; ', '}', ''), { minLength: ds.length, maxLength: ds.length }).map((seps) => ds.map((d, i) => d + seps[i]).join('')))
+export const cssArbitrary: fc.Arbitrary<string> = cssListArbitrary(PROPS)
 
 /** Property names the generator uses that a test policy may allow. */
 export const CSS_TEST_PROPERTIES = ['color', 'width', 'background', 'background-image', 'content', 'font-family', '--x', '--a-b', 'behavior', '-moz-binding']

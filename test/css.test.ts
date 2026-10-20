@@ -155,6 +155,21 @@ describe('filter', () => {
     expect(filter('color: red !important; color: green; --mixed: 1; --Mixed: 2', p)).toBe('color: red; --Mixed: 2;')
   })
 
+  test('"--" is reserved, not a custom property', () => {
+    expect(filter('--: a; --x: b', compileCssPolicy({ properties: ['--', '--x'] }))).toBe('--x: b;')
+  })
+
+  test('"!" inside an unclosed block is not top-level', () => {
+    expect(filter('--x: (a ! b')).toBe('--x: (a ! b);')
+    expect(filter('--x: a ! b')).toBe('')
+  })
+
+  test('non-ASCII delims (not ident code points; Chromium reads them as such) drop the declaration', () => {
+    expect(filter('--x: \u0080url(a)')).toBe('')
+    expect(filter('--x: a\u00a0b')).toBe('')
+    expect(filter('--x: \\a0 "\u00a0"')).toBe('--x: \\\u00a0"\u00a0";')
+  })
+
   test('declarations no property accepts are dropped', () => {
     for (const s of ['color:', 'color: ;', 'color: "a', 'color: url(a b)', 'color: a)', 'color: a]', 'color: (a]', 'color: a ! b', 'color: {a}', 'color: a {b}', 'unicode-range: u+0-7f']) {
       const out = filter(s, compileCssPolicy({ properties: ['color', 'unicode-range'] }))

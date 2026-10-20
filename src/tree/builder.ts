@@ -179,6 +179,11 @@ export interface ParserSanitizer {
    * configuration doesn't allow with ATTR_REMOVED.
    */
   filterAttributes(t: Tree, n: number, first: number, end: number): void
+  /**
+   * Add or overwrite attributes of a new element `n` the configuration keeps
+   * (after filterAttributes); may replace its attribute range. Optional.
+   */
+  addAttributes?(t: Tree, n: number): void
   /** Insert comments? */
   readonly comments: boolean
   /** Insert processing instruction `n` (target and data set)? */
@@ -1500,6 +1505,7 @@ export class TreeBuilder {
     if (action === 1) t.flags[n]! |= F_SAN_REMOVE
     else if (action === 2) t.flags[n]! |= F_SAN_REPLACE
     if (t.b[n]! > t.a[n]!) san.filterAttributes(t, n, t.a[n]!, t.b[n]!)
+    if (action === 0 && san.addAttributes !== undefined) san.addAttributes(t, n)
   }
 
   /**

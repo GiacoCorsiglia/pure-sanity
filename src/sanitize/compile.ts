@@ -16,12 +16,27 @@
 //   mode, an attribute allowed only because no list names it is also dropped
 //   when its name starts with "on", so event handlers the built-in list
 //   doesn't know can't get through.
+//
+// The `$` extensions (./extensions.ts) compile into the same tables: a flag
+// per attribute id says whether an allowed attribute needs a value rule or a
+// URL policy; only those values are materialized. Rules that change a value
+// (`tokens`, `style`, `$urls` on style) write it to the tree's side buffer
+// and point the record there; `$setAttributes` replaces the element's
+// attribute range with a copy plus the set records (addAttributes).
 
-import { ATTR_ADJ_SHIFT, ATTR_NAME_IN_BUF, ATTR_REMOVED, ATTR_STRIDE, ATTR_VALUE_IN_BUF, ADJ_LOCAL_NAME, ADJ_NAMESPACE, NAMESPACE_URI, NamespaceId, NodeFlag, type Tree } from '../tree/arena.ts'
+import {
+  ADJ_FOREIGN_FIRST, ADJ_LOCAL_NAME, ADJ_MATHML, ADJ_NAMESPACE, ADJ_SVG_FIRST, ADJ_TOKEN_NAME, ATTR_ADJ_SHIFT, ATTR_NAME_IN_BUF,
+  ATTR_REMOVED, ATTR_STRIDE, ATTR_VALUE_IN_BUF, NAMESPACE_URI, NamespaceId, NodeFlag, type Tree,
+} from '../tree/arena.ts'
 import { SanitizerAction, type ParserSanitizer } from '../tree/builder.ts'
 import { SVG_TAG_ADJUST, TAG_NAMES, TagId, tagIdOf } from '../tokenizer/tag-ids.ts'
+import { CompiledCssPolicy, CssFilter } from '../css/filter.ts'
 import type { CanonicalConfig, CanonicalName } from './config.ts'
 import { XLINK_NS } from './constants.ts'
+import {
+  PatternSet, URL_ATTRIBUTES, UrlChecker, UrlKind, nameKey, srcsetAllowed, urlListAllowed,
+  type ElementExtensions, type PreparedExtensions, type StylePolicy, type UrlPolicy, type ValueRule,
+} from './extensions.ts'
 
 const TAG_COUNT = TAG_NAMES.length
 const HTML = NamespaceId.HTML
@@ -177,6 +192,129 @@ export interface CompileOptions {
    * names them). Set for the safe methods, after "remove unsafe".
    */
   dropUnlistedEventHandlers?: boolean
+  /** The config's `$` extensions (prepareConfig); null or absent: none. */
+  extensions?: PreparedExtensions | null
+}
+
+// Compiled value rules.
+const R_EXACT = 1
+const R_TOKENS = 2
+const R_URL = 3
+const R_STYLE = 4
+
+type CompiledRule =
+  | { kind: typeof R_EXACT | typeof R_TOKENS; patterns: PatternSet }
+  /** `css`: the same policy for url() in a presentation attribute's value. */
+  | { kind: typeof R_URL; url: UrlChecker; css: CompiledCssPolicy }
+  | { kind: typeof R_STYLE; css: CompiledCssPolicy }
+
+/** A `$setAttributes` entry: name (as parsed: lowercase), adjusted name id for the element's namespace, value. */
+interface SetAttribute {
+  name: string
+  adj: number
+  value: string
+}
+
+/** The compiled extensions of a CompiledSanitizer. */
+interface Extensions {
+  /** Rule index -> rule (0 unused). */
+  rules: CompiledRule[]
+  /** Attribute id -> global rule index (0: none). */
+  globalRule: Int32Array
+  /** (element index * stride + attribute id) -> rule index; 0: the global one, -1: none. Null if no element has rules. */
+  localRule: Int32Array | null
+  /** Attribute id -> nonzero if an allowed value needs a look (a rule, or a URL kind under $urls). */
+  check: Uint8Array
+  /** Attribute id -> UrlKind. */
+  urlKind: Uint8Array
+  /** $urls, compiled; null if unset. */
+  urls: UrlChecker | null
+  /** $urls for style attributes without a style rule (any property), and for presentation attributes. */
+  urlsStyle: CompiledCssPolicy | null
+  urlsValue: CompiledCssPolicy | null
+  /** Any URL policy at all ($urls or a url rule): SVG href animations are then always removed. */
+  anyUrlPolicy: boolean
+  /** Element index -> $setAttributes. */
+  set: (SetAttribute[] | undefined)[]
+}
+
+/** The CSS filter the value rules share (its buffers obey the retain limit). */
+let cssFilter: CssFilter | undefined
+
+/** A CSS policy for a URL policy: every property, url() checked. */
+function urlCssPolicy(url: UrlChecker, important: boolean): CompiledCssPolicy {
+  return new CompiledCssPolicy({ properties: [], anyProperty: true, allowImportant: important, urlCheck: (u) => url.allows(u) })
+}
+
+function compileStyle(rule: StylePolicy, fallback: UrlPolicy | undefined): CompiledCssPolicy {
+  const url = new UrlChecker(rule.urls ?? fallback ?? {})
+  const props = rule.properties
+  const values: Record<string, (value: string) => boolean> = {}
+  if (!Array.isArray(props)) {
+    for (const [name, patterns] of Object.entries(props)) {
+      const set = new PatternSet(patterns)
+      values[name] = (v) => set.matches(v)
+    }
+  }
+  return new CompiledCssPolicy({
+    properties: Array.isArray(props) ? props : Object.keys(props),
+    values,
+    allowImportant: rule.important ?? true,
+    urlCheck: (u) => url.allows(u),
+  })
+}
+
+function compileRule(rule: ValueRule, urls: UrlPolicy | undefined): CompiledRule {
+  switch (rule.type) {
+    case 'exact':
+      return { kind: R_EXACT, patterns: new PatternSet(rule.allow) }
+    case 'tokens':
+      return { kind: R_TOKENS, patterns: new PatternSet(rule.allow) }
+    case 'url': {
+      const url = new UrlChecker(rule)
+      return { kind: R_URL, url, css: urlCssPolicy(url, false) }
+    }
+    default:
+      return { kind: R_STYLE, css: compileStyle(rule, urls) }
+  }
+}
+
+/** The adjusted attribute name id the parser gives `name` (lowercase) on an element in namespace `ns`, or 0. */
+function adjustedId(name: string, ns: number): number {
+  for (let id = 1; id < ADJ_TOKEN_NAME.length; id++) {
+    if (ADJ_TOKEN_NAME[id] !== name) continue
+    if (id === ADJ_MATHML ? ns === MATHML : id < ADJ_FOREIGN_FIRST ? ns === SVG && id >= ADJ_SVG_FIRST : ns !== HTML) return id
+  }
+  return 0
+}
+
+/** Keep the ASCII-whitespace-separated tokens `patterns` match, joined by single spaces. */
+function filterTokens(value: string, patterns: PatternSet): string {
+  let out = ''
+  for (const token of value.split(/[\t\n\f\r ]+/)) {
+    if (token !== '' && patterns.matches(token)) out = out === '' ? token : `${out} ${token}`
+  }
+  return out
+}
+
+/**
+ * A presentation attribute's value (a CSS value) under a URL policy:
+ * unchanged without "(" (no url() possible), else re-serialized through the
+ * CSS filter as the declaration `name: value`; null if it doesn't pass.
+ */
+function cssValue(name: string, value: string, policy: CompiledCssPolicy): string | null {
+  if (!value.includes('(')) return value
+  if (/[;{}]/.test(value)) return null
+  const f = (cssFilter ??= new CssFilter())
+  const out = f.filter(`${name}:${value}`, policy)
+  if (f.kept !== 1) return null
+  // "name: value;"
+  return out.slice(name.length + 2, -1)
+}
+
+/** Every URL in an attribute value of this kind passes `url`. */
+function urlValueAllowed(url: UrlChecker, kind: number, value: string): boolean {
+  return kind === UrlKind.LIST ? urlListAllowed(url, value) : kind === UrlKind.SRCSET ? srcsetAllowed(url, value) : url.allows(value)
 }
 
 /** Namespace id of a namespace URL for element names (HTML, SVG, MathML), or -1. */
@@ -221,6 +359,8 @@ export class CompiledSanitizer implements ParserSanitizer {
 
   private readonly piAllow: readonly string[] | null
   private readonly piRemove: readonly string[]
+
+  private readonly ext: Extensions | null = null
 
   constructor(config: CanonicalConfig, options: CompileOptions = {}) {
     this.comments = config.comments
@@ -267,6 +407,15 @@ export class CompiledSanitizer implements ParserSanitizer {
     }
     const globalIds = (config.attributes ?? config.removeAttributes ?? []).map(attrId)
     const localIds = elements.map((e) => [(e.attributes ?? []).map(attrId), (e.removeAttributes ?? []).map(attrId)] as const)
+    // Extensions: every attribute they name gets an id too.
+    const x = options.extensions ?? null
+    const elementExt = x === null ? [] : elements.map((e) => x.elements.get(nameKey(e.namespace, e.name)))
+    const urlIds: [id: number, kind: number][] = []
+    if (x !== null) {
+      for (const [ns, name, kind] of URL_ATTRIBUTES) urlIds.push([attrId({ name, namespace: ns }), kind])
+      for (const r of x.attributes.values()) attrId(r)
+      for (const el of elementExt) for (const r of el?.attributes.values() ?? []) attrId(r)
+    }
     const stride = attrs.size + 1
     this.attrStride = stride
     this.global = new Uint8Array(stride)
@@ -283,6 +432,66 @@ export class CompiledSanitizer implements ParserSanitizer {
 
     this.piAllow = config.processingInstructions?.map((p) => p.target) ?? null
     this.piRemove = config.removeProcessingInstructions?.map((p) => p.target) ?? []
+
+    if (x !== null) this.ext = this.compileExtensions(x, elements, elementExt, urlIds, attrId)
+  }
+
+  private compileExtensions(
+    x: PreparedExtensions,
+    elements: readonly CanonicalName[],
+    elementExt: readonly (ElementExtensions | undefined)[],
+    urlIds: readonly [number, number][],
+    attrId: (a: CanonicalName) => number,
+  ): Extensions {
+    const stride = this.attrStride
+    const rules: CompiledRule[] = [undefined as unknown as CompiledRule]
+    const add = (rule: ValueRule) => rules.push(compileRule(rule, x.urls)) - 1
+    const check = new Uint8Array(stride)
+    const urlKind = new Uint8Array(stride)
+    const urls = x.urls === undefined ? null : new UrlChecker(x.urls)
+    for (const [id, kind] of urlIds) {
+      if (id === 0) continue
+      urlKind[id] = kind
+      if (urls !== null) check[id] = 1
+    }
+    let anyUrlRule = false
+    const globalRule = new Int32Array(stride)
+    for (const r of x.attributes.values()) {
+      const id = attrId(r)
+      if (id === 0 || r.rule === null) continue
+      globalRule[id] = add(r.rule)
+      check[id] = 1
+      if (r.rule.type === 'url') anyUrlRule = true
+    }
+    let localRule: Int32Array | null = null
+    const set: (SetAttribute[] | undefined)[] = [undefined]
+    elementExt.forEach((el, i) => {
+      if (el === undefined) return
+      for (const r of el.attributes.values()) {
+        const id = attrId(r)
+        if (id === 0) continue
+        localRule ??= new Int32Array((elements.length + 1) * stride)
+        localRule[(i + 1) * stride + id] = r.rule === null ? -1 : add(r.rule)
+        check[id] = 1
+        if (r.rule?.type === 'url') anyUrlRule = true
+      }
+      if (el.set.length > 0) {
+        const ns = elementNs(elements[i]!.namespace)
+        set[i + 1] = el.set.map(([name, value]) => ({ name, value, adj: adjustedId(name, ns) }))
+      }
+    })
+    return {
+      rules,
+      globalRule,
+      localRule,
+      check,
+      urlKind,
+      urls,
+      urlsStyle: urls === null ? null : urlCssPolicy(urls, true),
+      urlsValue: urls === null ? null : urlCssPolicy(urls, false),
+      anyUrlPolicy: urls !== null || anyUrlRule,
+      set,
+    }
   }
 
   /** Entry id of element `n`'s name (0: no list names it). */
@@ -329,26 +538,36 @@ export class CompiledSanitizer implements ParserSanitizer {
       if ((this.global[id]! & G_REMOVE) !== 0) return false
       if (this.dropOn && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on')) return false
     }
-    if (this.javascriptURLs || id === 0 || id > A_FORMACTION) return true
+    if (id !== 0 && id <= A_FORMACTION && !this.specValueAllowed(t, n, i, id)) return false
+    const x = this.ext
+    return x === null || x.check[id] === 0 || this.extensionsAllow(t, element, i, id, x)
+  }
 
-    // Value checks: navigating URL attributes, MathML href, animating URL attributes.
+  /** The spec's value checks: navigating URL attributes, MathML href, animating URL attributes. */
+  private specValueAllowed(t: Tree, n: number, i: number, id: number): boolean {
+    const at = t.attrs
+    const r = i * ATTR_STRIDE
+    const f = at[r + 4]!
     const ns = t.ns[n]!
     const tag = t.tag[n]!
+    if (ns === SVG && id === A_ATTRIBUTE_NAME) {
+      // Also under a URL policy: an animated href would bypass it.
+      if (this.javascriptURLs && !(this.ext?.anyUrlPolicy ?? false)) return true
+      if (tag === TagId.ANIMATE || tag === TagId.ANIMATETRANSFORM || tag === TagId.SET) {
+        const vs = at[r + 2]!
+        const len = at[r + 3]! - vs
+        const inBuf = (f & ATTR_VALUE_IN_BUF) !== 0
+        if ((len === 4 && rangeIs(t, vs, inBuf, 'href')) || (len === 10 && rangeIs(t, vs, inBuf, 'xlink:href'))) return false
+      }
+      return true
+    }
+    if (this.javascriptURLs) return true
     let url = false
     if (ns === HTML) {
       url = id === A_HREF ? tag === TagId.A || tag === TagId.AREA
         : id === A_ACTION ? tag === TagId.FORM
         : id === A_FORMACTION && (tag === TagId.BUTTON || tag === TagId.INPUT)
     } else if (ns === SVG) {
-      if (id === A_ATTRIBUTE_NAME) {
-        if (tag === TagId.ANIMATE || tag === TagId.ANIMATETRANSFORM || tag === TagId.SET) {
-          const vs = at[r + 2]!
-          const len = at[r + 3]! - vs
-          const inBuf = (f & ATTR_VALUE_IN_BUF) !== 0
-          if ((len === 4 && rangeIs(t, vs, inBuf, 'href')) || (len === 10 && rangeIs(t, vs, inBuf, 'xlink:href'))) return false
-        }
-        return true
-      }
       url = tag === TagId.A && (id === A_HREF || id === A_XLINK_HREF)
     } else if (ns === MATHML) {
       url = id === A_HREF || id === A_XLINK_HREF
@@ -357,6 +576,95 @@ export class CompiledSanitizer implements ParserSanitizer {
     const vs = at[r + 2]!
     const inBuf = (f & ATTR_VALUE_IN_BUF) !== 0
     return !(mayBeJavascriptURL(t, vs, at[r + 3]!, inBuf) && containsJavascriptURL(t.attrValue(i)))
+  }
+
+  /**
+   * The extensions' value checks for an allowed attribute (record `i`,
+   * attribute id `id`, config["elements"] index `element`): its value rule
+   * (the element's beats the global one), then $urls unless the rule is a
+   * url rule. A value a rule rewrites is written to the side buffer.
+   */
+  private extensionsAllow(t: Tree, element: number, i: number, id: number, x: Extensions): boolean {
+    let ri = element !== 0 && x.localRule !== null ? x.localRule[element * this.attrStride + id]! : 0
+    if (ri === 0) ri = x.globalRule[id]!
+    const rule = ri > 0 ? x.rules[ri]! : undefined
+    const kind = x.urlKind[id]!
+    const urls = rule?.kind === R_URL ? null : x.urls
+    if (rule === undefined && (urls === null || kind === UrlKind.NONE)) return true
+    const original = t.attrValue(i)
+    let value: string | null = original
+    if (rule !== undefined) {
+      switch (rule.kind) {
+        case R_EXACT:
+          if (!rule.patterns.matches(value)) return false
+          break
+        case R_TOKENS:
+          value = filterTokens(value, rule.patterns)
+          if (value === '') return false
+          break
+        case R_URL:
+          if (kind === UrlKind.CSS_VALUE) value = cssValue(t.attrLocalName(i), value, rule.css)
+          else if (kind === UrlKind.STYLE) value = (cssFilter ??= new CssFilter()).filter(value, rule.css)
+          else if (!urlValueAllowed(rule.url, kind, value)) return false
+          break
+        case R_STYLE:
+          value = (cssFilter ??= new CssFilter()).filter(value, rule.css)
+          break
+      }
+      if (value === null || (value === '' && rule.kind === R_STYLE)) return false
+    }
+    if (urls !== null && kind !== UrlKind.NONE) {
+      if (kind === UrlKind.STYLE) {
+        if (rule?.kind !== R_STYLE) value = (cssFilter ??= new CssFilter()).filter(value, x.urlsStyle!)
+        if (value === '') return false
+      } else if (kind === UrlKind.CSS_VALUE) {
+        value = cssValue(t.attrLocalName(i), value, x.urlsValue!)
+        if (value === null) return false
+      } else if (!urlValueAllowed(urls, kind, value)) return false
+    }
+    if (value !== original) {
+      const at = t.attrs
+      const r = i * ATTR_STRIDE
+      const s = t.pushString(value)
+      at[r + 2] = s
+      at[r + 3] = s + value.length
+      at[r + 4]! |= ATTR_VALUE_IN_BUF
+    }
+    return true
+  }
+
+  /** `$setAttributes` for a kept element `n`: overwrite (remove and re-add) or add each. */
+  addAttributes(t: Tree, n: number): void {
+    const x = this.ext
+    if (x === null) return
+    const list = x.set[this.entryElement[this.entryOf(t, n)]!]
+    if (list === undefined) return
+    const oldStart = t.a[n]!
+    const count = t.b[n]! - oldStart
+    const start = t.allocAttrs(count + list.length)
+    const at = t.attrs
+    at.copyWithin(start * ATTR_STRIDE, oldStart * ATTR_STRIDE, (oldStart + count) * ATTR_STRIDE)
+    for (let k = 0; k < list.length; k++) {
+      const { name, adj, value } = list[k]!
+      for (let j = start; j < start + count; j++) {
+        const r = j * ATTR_STRIDE
+        const f = at[r + 4]!
+        if ((f & ATTR_REMOVED) !== 0 || f >>> ATTR_ADJ_SHIFT !== adj) continue
+        if (adj !== 0 || (at[r + 1]! - at[r]! === name.length && rangeIs(t, at[r]!, (f & ATTR_NAME_IN_BUF) !== 0, name))) {
+          at[r + 4] = f | ATTR_REMOVED
+        }
+      }
+      const r = (start + count + k) * ATTR_STRIDE
+      const ns0 = t.pushString(name)
+      const vs = t.pushString(value)
+      at[r] = ns0
+      at[r + 1] = ns0 + name.length
+      at[r + 2] = vs
+      at[r + 3] = vs + value.length
+      at[r + 4] = ATTR_NAME_IN_BUF | ATTR_VALUE_IN_BUF | (adj << ATTR_ADJ_SHIFT)
+    }
+    t.a[n] = start
+    t.b[n] = start + count + list.length
   }
 
   allowsProcessingInstruction(t: Tree, n: number): boolean {

@@ -295,7 +295,7 @@ const isCustomDataAttribute = (a: CanonicalName) => a.namespace === null && isDa
  * ASCII upper alphas, XML-compatible. The parser's attribute names are
  * already lowercase, so the check that matters is the prefix and length.
  */
-function isDataAttributeName(name: string): boolean {
+export function isDataAttributeName(name: string): boolean {
   if (name.length <= 5 || !name.startsWith('data-')) return false
   for (let i = 5; i < name.length; i++) {
     const c = name.charCodeAt(i)

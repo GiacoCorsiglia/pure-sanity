@@ -5,10 +5,9 @@
 // us and the browser can't smuggle anything through: what we vetted is
 // what the browser reads back.
 //
-// Internal: the policy shape here is deliberately minimal and its names
-// are not the public option names, which get designed with the public
-// API (sanitize-html's allowedStyles / allowedSchemes map onto it). Not yet
-// wired into the HTML sanitizer either.
+// Internal: the public option names are StylePolicy and UrlPolicy
+// (src/sanitize/extensions.ts), which compile into this policy (globs as
+// value predicates, the URL policy as `urlCheck`).
 
 import { CssParser, ItemKind, ITEM_STRIDE, TF_CLOSES, TF_VALUE_IN_BUF } from './parser.ts'
 import { CssWriter } from './serialize.ts'
@@ -22,11 +21,18 @@ export interface CssPolicy {
    */
   properties: Iterable<string>
   /**
-   * Per-property value checks (keys as in `properties`): the declaration
-   * is kept only if one of the regexes matches its canonical serialized
-   * value (without `!important`). Properties not listed take any value.
+   * Also allow every property not listed (standard names written
+   * lowercase, and only of the form `-?[a-z][a-z0-9-]*`), still minus the
+   * dangerous ones. Default false.
    */
-  values?: Record<string, readonly RegExp[]>
+  anyProperty?: boolean
+  /**
+   * Per-property value checks (keys as in `properties`): the declaration
+   * is kept only if one of the regexes matches (or the predicate accepts)
+   * its canonical serialized value (without `!important`). Properties not
+   * listed take any value.
+   */
+  values?: Record<string, readonly RegExp[] | ((value: string) => boolean)>
   /** Keep `!important` (default true); when false it is dropped, not the declaration. */
   allowImportant?: boolean
   /**
@@ -39,6 +45,11 @@ export interface CssPolicy {
   allowRelativeUrls?: boolean
   /** Allow `//host/...` (default true, as relative URLs; sanitize-html's allowProtocolRelative). */
   allowProtocolRelativeUrls?: boolean
+  /**
+   * Replaces the three options above: each URL (decoded, as the browser's
+   * URL parser gets it) is materialized and kept only if this accepts it.
+   */
+  urlCheck?: (url: string) => boolean
 }
 
 /**
@@ -139,6 +150,9 @@ class NameSet {
   }
 }
 
+/** Names an unlisted standard property may have (CompiledCssPolicy.anyProperty). */
+const PROPERTY_NAME = /^-?[a-z][a-z0-9-]*$/
+
 const FUNCTIONS = new NameSet()
 for (const [name, cls] of FUNCTION_CLASSES) FUNCTIONS.add(name, cls)
 
@@ -148,13 +162,15 @@ const P_DANGEROUS = 2
 
 export class CompiledCssPolicy {
   readonly properties = new NameSet()
-  /** By property id: value regexes, or undefined. */
-  readonly values: (readonly RegExp[] | undefined)[] = [undefined]
+  readonly anyProperty: boolean
+  /** By property id: the value check, or undefined. */
+  readonly values: (((value: string) => boolean) | undefined)[] = [undefined]
   readonly allowImportant: boolean
   /** Lowercase schemes. */
   readonly schemes: NameSet = new NameSet()
   readonly allowRelative: boolean
   readonly allowProtocolRelative: boolean
+  readonly urlCheck: ((url: string) => boolean) | undefined
 
   constructor(policy: CssPolicy) {
     for (const name of DANGEROUS_PROPERTIES) this.properties.add(name, P_DANGEROUS)
@@ -166,12 +182,15 @@ export class CompiledCssPolicy {
     for (let id = 1; id < this.properties.names.length; id++) {
       const name = this.properties.names[id]!
       const v = policy.values && Object.entries(policy.values).find(([k]) => (k.startsWith('--') ? k : k.toLowerCase()) === name)
-      this.values[id] = v?.[1]
+      const check = v?.[1]
+      this.values[id] = check === undefined || typeof check === 'function' ? check : (value) => check.some((r) => matches(r, value))
     }
+    this.anyProperty = policy.anyProperty ?? false
     this.allowImportant = policy.allowImportant ?? true
     for (const s of policy.urlSchemes ?? ['http', 'https']) this.schemes.add(s.toLowerCase(), 1)
     this.allowRelative = policy.allowRelativeUrls ?? true
     this.allowProtocolRelative = policy.allowProtocolRelativeUrls ?? true
+    this.urlCheck = policy.urlCheck
   }
 }
 
@@ -211,19 +230,26 @@ export class CssFilter {
       // "--" itself is reserved (css-variables), not a custom property.
       if (custom && p.vEnd[name]! - p.vStart[name]! === 2) continue
       const id = policy.properties.find(p, name, !custom)
-      if (id === 0 || policy.properties.data[id] !== P_ALLOWED) continue
+      // Unlisted standard names (anyProperty): materialized, as they are written.
+      let other: string | undefined
+      if (id === 0 && policy.anyProperty) {
+        if (!custom) {
+          other = p.value(name).replace(/[A-Z]+/g, (u) => u.toLowerCase())
+          if (!PROPERTY_NAME.test(other)) continue
+        }
+      } else if (id === 0 || policy.properties.data[id] !== P_ALLOWED) continue
       if (!this.valueAllowed(policy, vs, ve, custom)) continue
       const mark = w.len
       if (mark > 0) w.unit(0x20)
       if (custom) w.identifier(p, name)
-      else w.ascii(policy.properties.names[id]!)
+      else w.ascii(other ?? policy.properties.names[id]!)
       w.ascii(': ')
       const valueStart = w.len
       w.values(p, vs, ve)
-      const re = policy.values[id]
-      if (re !== undefined) {
+      const check = policy.values[id]
+      if (check !== undefined) {
         const value = w.string().slice(valueStart)
-        if (!re.some((r) => matches(r, value))) {
+        if (!check(value)) {
           w.len = mark
           continue
         }
@@ -340,6 +366,7 @@ function functionClass(p: CssParser, i: number): number {
  * else is relative ("//" or "\\" at the start: protocol-relative).
  */
 function urlAllowed(p: CssParser, i: number, policy: CompiledCssPolicy): boolean {
+  if (policy.urlCheck !== undefined) return policy.urlCheck(p.value(i))
   const inBuf = (p.flags[i]! & TF_VALUE_IN_BUF) !== 0
   const buf = p.tok.buf
   const s = p.input

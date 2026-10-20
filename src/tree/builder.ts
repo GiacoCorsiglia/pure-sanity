@@ -169,7 +169,7 @@ export type SanitizerAction = (typeof SanitizerAction)[keyof typeof SanitizerAct
 
 /**
  * A parser sanitizer configuration, as the hooks the tree builder needs.
- * src/sanitize compiles a SanitizerConfig into one.
+ * src/sanitize compiles a SanitizerConfig into one (CompiledSanitizer).
  */
 export interface ParserSanitizer {
   /** The action for a new element `n` (namespace, tag and name set; attributes not yet). */
@@ -2689,7 +2689,11 @@ export class TreeBuilder {
     return false
   }
 
-  /** Add the token's attributes that `n` doesn't have yet (html/body start tags in body). */
+  /**
+   * Add the token's attributes that `n` doesn't have yet (html/body start
+   * tags in body). With a sanitizer, attributes it doesn't allow are skipped,
+   * and removed ones don't count as present.
+   */
   private mergeAttrs(n: number): void {
     const tok = this.tok
     const count = tok.attrCount
@@ -2702,15 +2706,18 @@ export class TreeBuilder {
     const tmp = t.alloc(ELEMENT)
     this.copyAttrs(tmp, HTML)
     const newStart = t.a[tmp]!
+    if (this.san !== null) this.san.filterAttributes(t, n, newStart, newStart + count)
     let keep = 0
     const start = t.allocAttrs(oldCount + count)
     const a = t.attrs
     a.copyWithin(start * ATTR_STRIDE, oldStart * ATTR_STRIDE, oldEnd * ATTR_STRIDE)
     for (let i = 0; i < count; i++) {
       const r = (newStart + i) * ATTR_STRIDE
+      if ((a[r + 4]! & ATTR_REMOVED) !== 0) continue
       let dup = false
       for (let j = oldStart; j < oldEnd; j++) {
         const q = j * ATTR_STRIDE
+        if ((a[q + 4]! & ATTR_REMOVED) !== 0) continue
         if (this.rangeEq(a[r]!, a[r + 1]!, (a[r + 4]! & ATTR_NAME_IN_BUF) !== 0, a[q]!, a[q + 1]!, (a[q + 4]! & ATTR_NAME_IN_BUF) !== 0)) {
           dup = true
           break

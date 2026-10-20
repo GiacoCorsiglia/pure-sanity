@@ -1033,17 +1033,22 @@ export type PureAttribute =
   | {
       name: string
       namespace?: string | null                  // default: none
-      /** Keep the attribute only if its whole value matches one of these. */
-      $values?: Pattern[]
-      /** Space-separated token list (class, rel, …): drop non-matching tokens;
-       *  drop the attribute if none are left. */
-      $tokens?: Pattern[]
-      /** Treat the value as a URL under this policy (overrides $urls for this attribute). */
-      $url?: UrlPolicy
-      /** `style` only: filter the value as CSS declarations (src/css/).
-       *  Output is re-serialized, never raw. */
-      $style?: StylePolicy
+      /** How to read and filter the value. One rule per attribute, by construction. */
+      $value?: ValueRule
     }
+
+export type ValueRule =
+  /** Keep the attribute only if its whole value matches one of `allow`. */
+  | { type: 'exact'; allow: Pattern[] }
+  /** Space-separated token list (class, rel, …): drop tokens not matching `allow`;
+   *  drop the attribute if none are left. */
+  | { type: 'tokens'; allow: Pattern[] }
+  /** The value is a URL under this policy (overrides $urls for this attribute).
+   *  Valid on any attribute, e.g. a custom `data-src`. */
+  | ({ type: 'url' } & UrlPolicy)
+  /** `style` only (else TypeError): filter the value as CSS declarations
+   *  (src/css/). Output is re-serialized, never raw. */
+  | ({ type: 'style' } & StylePolicy)
 
 /** Exact string, or a glob where `*` matches any run of characters ('lang-*').
  *  No RegExp: configs stay plain JSON, like the spec's, and matching stays linear. */
@@ -1085,15 +1090,15 @@ Rules:
    removes nothing; no extra requirements beyond the spec's). Unsafe output is
    fully executable when rendered into a page server-side (scripts included,
    unlike `innerHTML`). There are no "allow scripts/iframes from these hosts"
-   keys: an unsafe sanitizer with an allowlist and `$url` host policies
+   keys: an unsafe sanitizer with an allowlist and `type: 'url'` host policies
    expresses them (recipe below). There is no top-level `sanitize()`
    shortcut: `createSanitizer()` gives the safe default, and compiling stays
    an explicit, once-only step.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
    (the WPT runner checks this), modulo the serializer's decided defaults.
-3. **Extensions only restrict, except `$setAttributes`.** `$urls`, `$url`,
-   `$values`, `$tokens` and `$style` only remove attributes, tokens or
+3. **Extensions only restrict, except `$setAttributes`.** `$urls` and
+   `$value` only remove attributes, tokens or
    declarations the spec config would keep. `$setAttributes` adds content but
    is checked at compile time to stay inside "remove unsafe" in
    `createSanitizer`.
@@ -1104,11 +1109,10 @@ Rules:
    WPT ratchet when `vendor/wpt` is updated.
 5. **Per-element beats global.** An attribute object under an element's
    `attributes` overrides the global entry for the same name.
-6. **One value rule per attribute.** `$values`, `$tokens`, `$url` and `$style`
-   each say how to read the value (whole string, token list, URL, CSS), so an
-   attribute object takes at most one of them; combinations throw (e.g. `$url`
-   with `$style`: CSS URLs are set by `$style.urls`). `$style` is only valid on
-   `style`.
+6. **`$value` rules are a tagged union** on `type`, so an attribute has at
+   most one value rule by construction and new kinds (`'srcset'`, `'number'`,
+   `'id'`, …) are new `type`s rather than new `$` keys. CSS URLs are set by
+   the style rule's `urls`, falling back to `$urls`.
 7. **Presets:** only the spec's `'default'`. No string presets of our own,
    which could collide with future spec presets.
 8. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
@@ -1126,9 +1130,9 @@ Recipe, embeds from one host (the allowlist is the only protection here: no
 createUnsafeSanitizer({
   elements: [
     'p', 'em', 'strong',
-    { name: 'a', attributes: [{ name: 'href', $url: { schemes: ['https'] } }] },
+    { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] },
     { name: 'iframe', attributes: [
-      { name: 'src', $url: { schemes: ['https'], hosts: ['www.youtube.com'] } },
+      { name: 'src', $value: { type: 'url', schemes: ['https'], hosts: ['www.youtube.com'] } },
       'allowfullscreen',
     ] },
   ],

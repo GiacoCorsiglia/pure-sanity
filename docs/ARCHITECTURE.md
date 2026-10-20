@@ -952,6 +952,9 @@ mode for the HTML serializer (step 5).
 
 #### Unsafe capabilities: `dangerously…` options
 
+**Superseded:** replaced by `createUnsafeSanitizer` (section 7, rule 1); no
+`dangerously…` keys exist. Kept for history.
+
 The library's guarantee is "safe by default, and unsafe only when spelled out":
 
 1. Every unsafe capability has its own `dangerously…` option (e.g.
@@ -976,11 +979,13 @@ be passed to a browser's `setHTML`, which ignores the `$` keys.
 
 ```ts
 export function sanitize(html: string, options?: SanitizeOptions): string // built-in safe default config
-export function createSanitizer(config?: PureSanitizerConfig): Sanitizer   // compiles once; throws TypeError
+export function createSanitizer(config?: PureSanitizerConfig): Sanitizer         // setHTML semantics
+export function createUnsafeSanitizer(config?: PureSanitizerConfig): Sanitizer   // setHTMLUnsafe semantics
+// Both compile once and throw TypeError on an invalid config.
 
 export interface Sanitizer {
   sanitize(html: string, options?: SanitizeOptions): string
-  /** False iff the config sets any `$dangerously…` key. */
+  /** True for createSanitizer, false for createUnsafeSanitizer. */
   readonly isSafe: boolean
 }
 
@@ -1001,7 +1006,7 @@ export interface PureSanitizerConfig {
   dataAttributes?: boolean
   processingInstructions?: SanitizerPI[]       // accepted; PIs are still never output (decided default 2)
   removeProcessingInstructions?: SanitizerPI[]
-  javascriptURLs?: boolean                     // accepted; ignored unless $dangerouslyAllowUnsafe, as in the spec's safe methods
+  javascriptURLs?: boolean                     // honored by createUnsafeSanitizer only, as in the spec
 
   // ---- Extensions ----
   /** Default URL policy for every URL-valued attribute (href, src, action, formaction,
@@ -1018,14 +1023,6 @@ export interface PureSanitizerConfig {
   /** Nodes nested deeper than this below the fragment root are dropped with their
    *  descendants. Default and maximum: 256 (decided default 1). */
   $maxDepth?: number
-
-  // ---- Unsafe: each sets isSafe = false; each opens exactly what it names ----
-  /** The spec's unsafe method (setHTMLUnsafe semantics): "remove unsafe" is not applied. */
-  $dangerouslyAllowUnsafe?: boolean
-  /** <script src> from these hosts only: no inline script text, no event handlers. */
-  $dangerouslyAllowScripts?: { hosts: string[] }
-  /** <iframe src> from these hosts only: no srcdoc, no javascript:/data: src. */
-  $dangerouslyAllowIframes?: { hosts: string[] }
 }
 
 export type PureElementWithAttributes =
@@ -1039,8 +1036,8 @@ export type PureElementWithAttributes =
        *  source element's. Throws if the target is unsafe, void, raw text/RCDATA,
        *  table-related, template, or foreign: renames must not change parsing. */
       $rename?: string
-      /** Set after filtering, overwriting parsed values. Throws on event handlers or
-       *  javascript: URL values unless $dangerouslyAllowUnsafe. */
+      /** Set after filtering, overwriting parsed values. In createSanitizer, throws on
+       *  event handlers and javascript: URL values. */
       $setAttributes?: Record<string, string>
     }
 
@@ -1090,30 +1087,61 @@ export interface StylePolicy {
 
 Rules:
 
-1. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
-   what `setHTML` would produce with the same config (the WPT runner checks
-   this), modulo the serializer's decided defaults.
-2. **Extensions restrict or transform; they never weaken safety.** No key but
-   `$dangerously…` can produce output containing anything "remove unsafe"
-   removes. `$unlistedElements: 'unwrap' | 'escape'`, `$rename` and
+1. **Two factories, mirroring the spec's two method families.** Safety is
+   chosen by which function is called, never by a config key, so a config
+   means the same thing here as in the browser: `createSanitizer(c)` ≙
+   `setHTML(html, {sanitizer: c})` (config, then "remove unsafe"; restrictive
+   defaults) and `createUnsafeSanitizer(c)` ≙ `setHTMLUnsafe(html, {sanitizer:
+   c})` (config only; permissive defaults, so `createUnsafeSanitizer({})`
+   removes nothing). Unsafe output is fully executable when rendered into a
+   page server-side (scripts included, unlike `innerHTML`). There are no
+   narrow "allow scripts/iframes from these hosts" keys: an unsafe sanitizer
+   with an allowlist and `$url` host policies expresses them (recipe below).
+   The top-level `sanitize()` is safe-only.
+2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
+   what the corresponding browser method would produce with the same config
+   (the WPT runner checks this), modulo the serializer's decided defaults.
+3. **Extensions restrict or transform; they never weaken safety.** In
+   `createSanitizer`, no key can produce output containing anything "remove
+   unsafe" removes. `$unlistedElements: 'unwrap' | 'escape'`, `$rename` and
    `$setAttributes` keep or change content but are checked to stay inside that
    bound (at compile time where possible).
-3. **Unknown keys throw**, `$` or not, at every level. Stricter than WebIDL
+4. **Unknown keys throw**, `$` or not, at every level. Stricter than WebIDL
    (which ignores unknown members) on purpose: a spec key we don't support yet
    might be one that removes more, and a misspelled `$` key must not fail
    silently. Supporting a new spec key is a deliberate change, prompted by the
    WPT ratchet when `vendor/wpt` is updated.
-4. **Per-element beats global.** An attribute object under an element's
+5. **Per-element beats global.** An attribute object under an element's
    `attributes` overrides the global entry for the same name.
-5. **Presets are exported objects, not strings** (`presets.default`,
+6. **Presets are exported objects, not strings** (`presets.default`,
    `presets.text`: no elements, `$unlistedElements: 'unwrap'`), so they cannot
    collide with future spec preset strings. `createSanitizer('default')` is
    still accepted, as in the spec.
-6. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
+7. **Not supported:** callbacks/hooks of any kind, DOM output, parser options,
    stylesheets (`<style>` content). The static `$` keys cover the common hook
    uses (adding `rel`, renaming, class filtering, URL/host allowlists).
 
-Open questions: `Sanitizer.isClean(html)` (input would be returned unchanged;
+Recipe, embeds from one host (the allowlist is the only protection here: no
+`on*` or `srcdoc` listed, unlisted elements removed):
+
+```ts
+createUnsafeSanitizer({
+  elements: [
+    'p', 'em', 'strong',
+    { name: 'a', attributes: [{ name: 'href', $url: { schemes: ['https'] } }] },
+    { name: 'iframe', attributes: [
+      { name: 'src', $url: { schemes: ['https'], hosts: ['www.youtube.com'] } },
+      'allowfullscreen',
+    ] },
+  ],
+  attributes: ['title'],
+  javascriptURLs: false,
+})
+```
+
+Open questions: whether `createUnsafeSanitizer` requires allow-list mode
+(`elements`) and throws on a remove-list config (stricter than the spec;
+proposed); `Sanitizer.isClean(html)` (input would be returned unchanged;
 nearly free with the "already clean" fast path); moving the parser exports
 (`parseFragment`, `parseDocument`, `dumpTree`, DOM types) from the main entry
 to an experimental `pure-sanity/parser` subpath.

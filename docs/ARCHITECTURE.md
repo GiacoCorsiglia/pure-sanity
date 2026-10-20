@@ -708,11 +708,12 @@ suite, minus the features listed as unsupported below.
 
 #### CSS (`src/css/`)
 
+The plan, as approved:
+
 - A spec-exact CSS Syntax Level 3 tokenizer and "parse a list of
   declarations", zero-dependency and allocation-free like the HTML side.
-  Conformance: a CSS parsing test suite (candidates: SimonSapin/css-parsing-tests,
-  WPT `css/css-syntax`) plus a browser-oracle mode comparing Chromium's parsed
-  `element.style` with ours.
+  Conformance: SimonSapin/css-parsing-tests and WPT `css/css-syntax`, plus a
+  browser-oracle mode comparing Chromium's parsed `element.style` with ours.
 - **One pass over the document.** The sanitizer, on reaching an allowed `style`
   attribute, runs the CSS parser over the attribute's *already-decoded* value
   range (input or side buffer) and writes filtered declarations straight to the
@@ -729,6 +730,202 @@ suite, minus the features listed as unsupported below.
 - Options: sanitize-html-compatible `allowedStyles` (per-tag regex lists, `*`
   inherited; regexes run on the parsed value) and `allowedClasses` (incl. globs
   and regexes).
+
+##### Status
+
+✅ **Done, as a standalone internal module** (owner-approved scope:
+declaration lists only). `src/css/` is not exported from `src/index.ts` and
+not wired into the HTML sanitizer: that, the public `sanitizeStyle` (if
+any) and the public option names (`allowedStyles` & co.) come after the
+public API is designed (step 5). Stylesheets (`<style>`, rules, selectors,
+at-rule sanitizing) remain out of scope; nothing here precludes them (at-rules
+are already parsed to their extent, and the tape is what "consume a block's
+contents" would walk).
+
+Spec text followed: css-syntax-3 at w3c/csswg-drafts `7b4c69e`
+(2026-10-16, the Editor's Draft after the October 2026 CRD: "parse a
+block's contents" is gone again and the style attribute uses "parse a list
+of declarations"), cssom-1 at `5823c7a` (2026-10-13) for serialization.
+
+- `tokenizer.ts`: `CssTokenizer`, pull-based like the HTML one
+  (`reset(input, start, end, unicodeRanges)`, `next()` → `CssTokenKind`,
+  token data in fields). Input is a range of a UTF-16 string, so the HTML
+  side can pass an attribute value in place; preprocessing (CR, FF, CRLF →
+  LF; U+0000 and surrogates → U+FFFD) is folded into scanning: CR/FF are
+  newlines, CRLF is consumed as one wherever one code point is (escape
+  terminators, escaped newlines), U+0000 and lone surrogates are ident code
+  points written to the side buffer as U+FFFD. Values are input ranges, or
+  side-buffer ranges when an escape or replacement makes them differ; the
+  side buffer lives until `reset()`. `<unicode-range-token>`s only when
+  asked (the unicode-range descriptor). Allocation-free: 0 B per call.
+- `parser.ts`: `CssParser` tokenizes the whole input onto a reusable
+  struct-of-arrays **tape** (kind, flags, source range, value range, aux;
+  ~26 bytes per token). Simple blocks and functions are bracket-matched the
+  same way by every parser algorithm (a closer that doesn't match the
+  innermost open block is a preserved token; EOF closes all), so each
+  opener records its closer and a component value is a tape range: no tree.
+  Entry points: `parseDeclarationList` (nested = false: a stray `}` is
+  dropped with the bad declaration it starts; at-rules are consumed and
+  reported, never kept), `parseDeclaration`, `parseComponentValue`,
+  `tokenize` (a list of component values). Declarations: `!important` (the
+  last two non-whitespace values, ASCII case-insensitive), trimming, the
+  "{}-block is the whole value of a non-custom property" rule, and the
+  unicode-range descriptor, retokenized from source with unicode ranges
+  allowed (interpretation: the source of the *final* value, after
+  `!important` removal and trimming; the spec says "the tokens returned by
+  consume a list of component values", which would bring `!important` back
+  into the value). Iterative throughout (60,000 nested `(` are tested).
+- `serialize.ts`: `CssWriter.values(parser, from, to)` writes component values
+  canonically from the parsed form, into a reused `Uint16Array`. CSSOM's
+  "serialize an identifier/string" plus the token-pair `/**/` table of
+  css-syntax-3 §9, with these additions, each found by the round-trip
+  property or the oracle: non-ident code points ≥ U+0080 are escaped (CSSOM
+  predates the current ident definition); `<url-token>`s stay unquoted
+  (`url("x")` would re-tokenize as a function); a unit that reads as an
+  exponent gets its `e` escaped (`1\65 3`); numbers are their validated
+  source text (keeps value and integer/number type exactly); `/**/` also
+  between a `<` and a `!` delim (`<!--x`) and the identifier `--` is
+  written `-\-` (`-->`), two pairs the table misses; spaces and backslashes
+  in identifiers are hex-escaped (see the Chromium findings); consecutive
+  whitespace tokens collapse; unclosed blocks are closed.
+- `filter.ts`: internal `filterDeclarations(input, start, end, policy)` /
+  `CssFilter.filter`, with a deliberately minimal internal `CssPolicy`
+  (`properties`, per-property `values` regexes on the canonical value,
+  `allowImportant`, `urlSchemes` (default http, https),
+  `allowRelativeUrls`, `allowProtocolRelativeUrls`) compiled by
+  `compileCssPolicy`. These are **not** the public option names, which get
+  designed with the public API (sanitize-html's `allowedStyles` /
+  `allowedSchemes` map onto them). Per declaration: the decoded name (ASCII
+  lowercase unless custom; `--` alone is reserved) must be allowed and not
+  `behavior`, `-ms-behavior`, `-moz-binding`, `-webkit-binding`, `-o-link`,
+  `-o-link-source`; the value must be a valid `<declaration-value>` (no
+  bad strings/URLs, unmatched closers or top-level `!`; non-empty unless
+  custom), with no `{}`-blocks or unicode-ranges outside custom properties,
+  no `expression()` (decoded, any case, vendor prefix ignored), no
+  non-ASCII or `\` delims (see the findings), every `<url-token>` and
+  every string inside `url()`, `src()`, `image()`, `image-set()` (any
+  vendor prefix, any depth) passing the URL policy, and no `var()`,
+  `env()`, `attr()`, `inherit()` or custom function (`--f()`) inside those
+  (they would bring in a URL we never saw). URL schemes are found the way
+  the WHATWG URL parser does (C0 and spaces trimmed, tabs/newlines ignored,
+  `alpha (alnum | + - .)* :`), without materializing the URL. Output:
+  `name: value[ !important];` joined by spaces, nothing from the source
+  text. Known gap, by design: a custom property may hold a plain string
+  like `"javascript:x"`; only its use inside a URL-taking function would
+  make it a URL, and that use is dropped as above.
+
+##### Conformance
+
+| Suite | Revision, license | Run | Pass | Ratchet baseline |
+|---|---|---|---|---|
+| SimonSapin/css-parsing-tests (`vendor/css-parsing-tests`) | `203ce36` (2025-09-24), CC0 | 91 cases: `component_value_list`, `one_component_value`, `declaration_list`, `one_declaration` | 71 | 20 (`test/baseline/css-parsing-tests.json`, each with its reason) |
+| WPT `css/css-syntax` (`vendor/wpt/css-syntax`) | `831ff48` (the pinned WPT), 3-Clause BSD | 326 tests ported from 22 files + 3 crash tests | 320 | 6 (`test/baseline/css-wpt.json`) |
+
+The css-parsing-tests suite follows the 2021 CR; all 20 baseline cases are
+where the current draft changed: `<unicode-range-token>` only in the
+unicode-range descriptor (9), the match tokens `~= |= ^= $= *= ||` removed
+(2), U+0080/U+0081 no longer ident code points (1), declaration values
+trimmed at both ends (6), and "parse a declaration" leaving the `;` (2). Not
+run (listed in the test, out of scope): `blocks_contents` (gone from the
+draft; rules), `one_rule`, `rule_list`, `stylesheet`, `stylesheet_bytes`,
+`An+B`. Parse-error markers (`eof-in-string`, …) are dropped from
+expectations; at-rules in declaration lists are compared by extent.
+
+WPT css-syntax is testharness tests against browser APIs; `test/css-wpt.test.ts`
+transcribes each syntax-level assertion under its WPT file and test name
+(selector validity → tokens, `cssText` → our filter output, `rule.style` →
+our declaration list of the rule body; where a property grammar decides, a
+stand-in regex plays it). The 6 baseline tests are the urange cases with
+comments between the parts (`u/**/+/**/a/**/?`): WPT still expects the old
+token-level `<urange>` grammar; the draft retokenizes the source with
+unicode ranges allowed, where a comment splits it. Not ported: An+B (2
+files), stylesheets/nesting/@charset (4 files), `charset/` (byte decoding),
+the reftest's reference, and 7 tests of `serialize-consecutive-tokens.html`
+about comments preserved through `var()` substitution. Note that
+`non-ascii-codepoints.html` has a missing comma that makes its range list
+throw after U+200D, so it only tests 15 valid code points; `test/css.test.ts`
+checks every range boundary.
+
+Properties (`test/css.test.ts`, `FC_RUNS` scales them; 3 × 50,000-run
+sessions clean): tokenizing a range of a larger string = tokenizing the
+slice; serialized component values re-tokenize to the same component
+values (generated declaration lists and arbitrary strings of any UTF-16
+units); filter output is idempotent and reparses to exactly the
+declarations written; no URL in the output has a scheme other than
+http/https by the WHATWG `URL` parser (an oracle independent of the
+filter's check); no `expression()` or dangerous property survives; no raw
+NUL, CR or lone surrogate in the output. Plus 60 hand-written injection
+regressions (escape tricks like `\6a avascript:` and `u\72l(`, escaped
+newlines, tabs and C0 in URLs, unterminated strings/URLs/comments, `}` and
+`;` breakouts, `</style>`, `@import`, `image-set`/`src()`/`var()`,
+`expression()` variants, NUL, CR/FF, lone surrogates), each also a fixpoint.
+
+##### Browser oracle (`pnpm fuzz:css`, Chromium 141)
+
+`fuzz/css-oracle.ts` sets generated style attribute values
+(`test/support/css-arbitrary.ts`) on an element and compares `element.style`
+with our parse: custom properties (presence iff our value is a valid
+`<declaration-value>?`, the component values of the browser's value text,
+importance; not compared when a `var()`-like function is in the value,
+since the browser checks `var()` syntax at parse time) and `color` when every
+color declaration is a named color, with the in-block cascade
+(`!important` beats a later normal declaration). It also sets **our filter's
+output** for each input and checks that the browser reads exactly what we
+vetted; those comparisons are never skipped. 5 seeds × 20,000 inputs with
+`--skip-known`: 0 divergences (~27k comparisons per run, ~20k of them on
+filter output). Without `--skip-known`, every minimized divergence is one
+of these Chromium deviations from the draft, each confirmed with `--probe`:
+
+| Deviation | Example (Chromium; spec) | Filter |
+|---|---|---|
+| Non-ASCII code points outside the ident ranges are still ident code points (pre-2024 definition) | `--y:\u00a0url((` → `--y` = ` url((` (ident `\u00a0url` + blocks); spec: delim, bad URL, invalid | drops declarations with a non-ASCII delim |
+| A custom property's value is its source text with whitespace trimmed, then re-tokenized | `--x:\ ` → `\uFFFD`, `--x:" ` → `""`; spec: ident `" "`, string `" "` | hex-escapes spaces; drops `\` delims; strings always closed |
+| A value ending in an escaped backslash reads as ending in an escaped EOF | `--x:\\` → `\\\uFFFD`; spec: ident `\` | hex-escapes backslashes in identifiers |
+| Lone surrogates are kept, not replaced with U+FFFD | name `--\uD800` | output never has one |
+| With `var()`, a `{}`-block not separated from the rest by whitespace is accepted | `color:var(--x){}` kept; spec: invalid (with a space, Chromium agrees) | drops `{}` outside custom properties |
+
+A `}` in a style attribute is dropped with the declaration it starts, as
+the draft's non-nested parse says (`color: red; } --x: 1` → `color: red`),
+and Chromium agrees.
+
+##### Numbers
+
+`pnpm bench` (Node 22.22, µs per call; `--max-iters 1000000` so short
+inputs are measured after optimization; the default cap of 2,000 iterations
+gives 2–7× higher numbers on the two short cases):
+
+| Input | ours: tokenize | ours: parse | ours: filter (parse + check + serialize) | postcss parse | postcss parse + stringify | sanitize-html `<p style>` (incl. HTML, default cap) |
+|---|---|---|---|---|---|---|
+| short, 29 B | 0.3 | 0.4 | 1.1 | 2.1 | 2.7 | 36 |
+| typical, 212 B | 2.7 (79 MB/s) | 3.7 | 7.8 | 7.7 | 10.6 | 51 |
+| messy, 1.3 KB | 18 (73 MB/s) | 22 | 24 | throws | throws | 140 |
+| large, 209 KB | 2,680 (80 MB/s) | 3,660 | 8,590 | 10,200 | 14,150 | 16,370 |
+
+postcss throws on the messy case (a stray `}`), which browsers recover from;
+sanitize-html then drops the whole attribute. Profile of the filter on the
+typical case: tokenizer 14%, tape copy 17%, property lookup 8%,
+serialization ~25%, value checks 6%, decoding the output 7%.
+
+`pnpm bench:memory` (CSS inputs; `--check` enforces 0 B (≤ 256 B) per call
+for the tokenizer and output + 4 KB for the filter):
+
+| | short | typical | messy | large |
+|---|---|---|---|---|
+| ours: css tokenize, allocated per call | 0 B | 0 B | 0 B | 0 B |
+| ours: css filter | 401 B | 425 B | 673 B | 303 KB (1.45×) |
+| postcss parse + stringify | 6.2 KB | 19 KB | 18 KB | 16.8 MB (82×) |
+
+Leak run (100k calls over the CSS corpus and 2,000 generated values): 214 B /
+257 B per 1k calls for the tokenizer / filter (noise; postcss 907 B). Peak
+during a call: 100k declarations (1.1 MB): filter 36 MB (31×; tape growth
+by doubling plus the output), postcss 83 MB; 100k nested `(`: 8.7 MB;
+1 MB of escapes: 2.3 MB. Retained after a call: ≤ 3.7 MB (the parser keeps
+up to 4 MiB of buffers, as the tree builder does; the writer drops an
+output buffer over 2 MiB and a large block stack).
+
+Future work: size the tape from the input length (the 31× peak); have the
+tokenizer write the tape directly (the copy is 17%); a direct-to-output
+mode for the HTML serializer (step 5).
 
 #### Feature mapping
 
@@ -944,6 +1141,9 @@ what they return.
 | 3 | Browser oracle: tree equality in Chromium/Firefox/WebKit | `fuzz/browser-oracle.ts` |
 | 3 | Browser deep-nesting behavior vs ours | `fuzz/depth-probe.ts` |
 | 4 | Browser oracle: sanitized output never executes (todo) | `fuzz/` |
+| 0 | CSS: css-parsing-tests and WPT css-syntax (ported), ratchet baselines | `test/css-parsing-tests.test.ts`, `test/css-wpt.test.ts` |
+| 2 | CSS properties: re-tokenization round trip, filter idempotence, URL schemes by the WHATWG parser, injection regressions | `test/css.test.ts` |
+| 3 | CSS browser oracle: `element.style` vs ours, and our filter output read back | `fuzz/css-oracle.ts` |
 | — | Benchmarks, regression-gated in CI (todo) | `bench/` |
 | — | Memory: allocation per call, leaks, retention, footprint | `bench/memory.ts` |
 

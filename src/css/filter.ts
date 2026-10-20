@@ -179,8 +179,8 @@ export function compileCssPolicy(policy: CssPolicy): CompiledCssPolicy {
   return new CompiledCssPolicy(policy)
 }
 
-/** Buffers above this are released after a call (ARCHITECTURE.md, "Memory", policy 2). */
-const RETAIN_BYTES = 1 << 20
+/** Parser buffers above this are released after a call (ARCHITECTURE.md, "Memory", policy 2). */
+const RETAIN_BYTES = 4 << 20
 
 export class CssFilter {
   readonly parser = new CssParser()

@@ -110,12 +110,17 @@ export class CssWriter {
 
   /** The output so far as a string. Every piece is well-formed UTF-16 (values never hold lone surrogates). */
   string(): string {
-    return this.len === 0 ? '' : decoder.decode(this.out.subarray(0, this.len))
+    const len = this.len
+    if (len === 0) return ''
+    // TextDecoder has a fixed cost (~0.5 µs) that dominates short outputs.
+    if (len <= 128) return String.fromCharCode.apply(null, this.out.subarray(0, len) as unknown as number[])
+    return decoder.decode(this.out.subarray(0, len))
   }
 
-  /** Drops an output buffer that grew large. */
+  /** Drops an output buffer (or block stack) that grew large. */
   release(): void {
     if (this.out.length > RETAIN_UNITS) this.out = new Uint16Array(256)
+    if (this.stack.length > 1024) this.stack = new Int32Array(16)
     this.len = 0
   }
 

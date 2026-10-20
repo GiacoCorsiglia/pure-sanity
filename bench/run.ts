@@ -5,6 +5,7 @@
 // Each case runs for a fixed time budget after warm-up, with an iteration cap
 // (isomorphic-dompurify exhausted an 8 GB heap in an uncapped loop on 509 KB).
 
+import { createRequire } from 'node:module'
 import { parseArgs } from 'node:util'
 import DOMPurify from 'isomorphic-dompurify'
 import { Parser } from 'htmlparser2'
@@ -15,7 +16,8 @@ import { SanitizeEngine, parserSanitizer } from '../src/sanitize/index.ts'
 import { Serializer } from '../src/serialize/index.ts'
 import { Tokenizer } from '../src/tokenizer/index.ts'
 import { TreeBuilder } from '../src/tree/index.ts'
-import { CORPUS } from './corpus.ts'
+import { CompiledCssPolicy, CssFilter, CssParser, CssTokenizer } from '../src/css/index.ts'
+import { CORPUS, CSS_BENCH_PROPERTIES, CSS_CORPUS } from './corpus.ts'
 
 const { values: opts } = parseArgs({
   options: {
@@ -72,22 +74,66 @@ const IMPLS: Record<string, (s: string) => unknown> = {
   'ours: sanitize, always verify': (s) => engine.sanitizeChecked(s),
 }
 
+// CSS (style attribute values). postcss is sanitize-html's CSS parser,
+// reached through sanitize-html's own dependency (not a direct one here).
+const postcss = createRequire(createRequire(import.meta.url).resolve('sanitize-html'))('postcss') as {
+  parse(css: string): { toString(): string }
+}
+const cssTokenizer = new CssTokenizer()
+const cssParser = new CssParser()
+const cssFilter = new CssFilter()
+const cssPolicy = new CompiledCssPolicy({ properties: CSS_BENCH_PROPERTIES })
+const allowedStyles = { '*': Object.fromEntries(CSS_BENCH_PROPERTIES.map((p) => [p, [/[\s\S]*/]])) }
+
+const CSS_IMPLS: Record<string, (s: string) => unknown> = {
+  'ours: css tokenize': (s) => {
+    cssTokenizer.reset(s)
+    let n = 0
+    while (cssTokenizer.next() !== 0) n++
+    return n
+  },
+  'ours: css parse (declaration list)': (s) => cssParser.parseDeclarationList(s),
+  'ours: css filter (parse + check + serialize)': (s) => cssFilter.filter(s, cssPolicy),
+  'postcss parse': (s) => postcss.parse(s),
+  'postcss parse + stringify': (s) => postcss.parse(s).toString(),
+  // HTML parsing included: sanitize-html filters styles on a parsed attribute.
+  'sanitize-html <p style> (incl. HTML)': (s) =>
+    sanitizeHtml(`<p style="${s.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">x</p>`, {
+      allowedTags: ['p'],
+      allowedAttributes: { p: ['style'] },
+      allowedStyles,
+    }),
+}
+
 const budget = Number(opts['budget-ms'])
 const maxIters = Number(opts['max-iters'])
 
-for (const { name, html } of CORPUS) {
-  console.log(`\n## ${name} (${(html.length / 1024).toFixed(1)} KB)`)
-  for (const [impl, fn] of Object.entries(IMPLS)) {
-    if (opts.only && !impl.includes(opts.only)) continue
-    for (let i = 0; i < Math.min(50, maxIters); i++) fn(html)
-    let n = 0
-    const t0 = performance.now()
-    while (performance.now() - t0 < budget && n < maxIters) {
-      fn(html)
-      n++
+function run(cases: { name: string; input: string }[], impls: Record<string, (s: string) => unknown>): void {
+  for (const { name, input } of cases) {
+    console.log(`\n## ${name} (${(input.length / 1024).toFixed(1)} KB)`)
+    for (const [impl, fn] of Object.entries(impls)) {
+      if (opts.only && !impl.includes(opts.only)) continue
+      try {
+        fn(input)
+      } catch (e) {
+        // postcss rejects some invalid CSS a browser recovers from.
+        console.log(`${impl.padEnd(48)} throws ${(e as Error).name}`)
+        continue
+      }
+      for (let i = 0; i < Math.min(50, maxIters); i++) fn(input)
+      let n = 0
+      const t0 = performance.now()
+      while (performance.now() - t0 < budget && n < maxIters) {
+        fn(input)
+        n++
+      }
+      const ms = (performance.now() - t0) / n
+      const mbps = input.length / 1e6 / (ms / 1000)
+      console.log(`${impl.padEnd(48)} ${(ms * 1000).toFixed(1).padStart(10)} µs/op ${mbps.toFixed(1).padStart(8)} MB/s`)
     }
-    const ms = (performance.now() - t0) / n
-    const mbps = html.length / 1e6 / (ms / 1000)
-    console.log(`${impl.padEnd(48)} ${(ms * 1000).toFixed(1).padStart(10)} µs/op ${mbps.toFixed(1).padStart(8)} MB/s`)
   }
 }
+
+run(CORPUS.map((c) => ({ name: c.name, input: c.html })), IMPLS)
+console.log('\n# CSS (style attribute values)')
+run(CSS_CORPUS.map((c) => ({ name: c.name, input: c.css })), CSS_IMPLS)

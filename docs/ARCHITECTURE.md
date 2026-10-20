@@ -398,21 +398,30 @@ Findings and deviations (sanitizer):
   (only what "remove unsafe" needs), document parsing with a sanitizer
   (`Document.parseHTML`), declarative shadow roots, the `is` attribute.
 
+- `src/serialize/` (step 3 of the original list): spec fragment
+  serialization plus sanitize mode; see "4. Serializer" for the design,
+  rules, deviations and numbers. Tests: `test/serialize.test.ts` (unit
+  tests per rule, WPT round trips, parse5 differential, exhaustive comment
+  check) and `test/sanitizer-wpt.test.ts`, which now also runs every
+  sanitizer-api case through parse → sanitize → serialize (sanitize mode)
+  → unsanitized reparse and compares with the expected tree: **207 of 219**
+  `.dat` cases (the 3 `TypeError` cases have no output) and **783 of 794**
+  inline runs reparse to the expected tree. The `.dat` failures are listed
+  in `KNOWN_REPARSE_FAILURES` (ratchet: a listed case must still fail):
+  10 where removing table structure leaves rows/cells/sections/cols the
+  parser never builds outside a table (step 1 below), 1 namespace-boundary
+  drop (`foreignObject` replaced with children leaves an HTML `div` in
+  `svg`), and 1 `setHTMLUnsafe` on a `script` context whose raw text
+  contains `</`. The 11 inline failures are all processing instructions,
+  dropped by design (decided default 2).
+
 **Not done yet (next steps, in order):**
-1. `src/serialize/`: spec fragment serialization (escape `& NBSP < >`, plus
-   `"` in attributes; spec-exact by default), iterative, input slices where
-   verbatim; measure `+=` vs join vs typed buffer + `fromCharCode`.
-   Sanitizer mode extras: re-escape `&` always, escape CR as `&#13;`, extra
-   LF for pre/textarea/listing, PIs dropped, template `for` dropped,
-   `selectedcontent` empty, `command` childless, `noscript` text only if it
-   has no `<`/`&`, nothing after `plaintext` (and no end tags after it),
-   maxDepth drops, namespace-boundary drops.
-2. Round-trip guarantee: serializer computes a sound "plain" flag (HTML
+1. Round-trip guarantee: serializer computes a sound "plain" flag (HTML
    phrasing/block elements in a body-like context with no p/a/nobr/li/heading
    conflicts); otherwise re-parse the output and compare with the intended
    tree; on mismatch re-sanitize the output (fixpoint, ≤ 4 rounds, else
    return ''). Default context `body`; context `script`/`svg script` → ''.
-3. Public API in `src/index.ts` (`sanitize`, `createSanitizer`, config
+2. Public API in `src/index.ts` (`sanitize`, `createSanitizer`, config
    types; note master's new section 6: no callbacks, `dangerously…`
    options, `createSanitizer` exposing `isSafe` — plan the return shape for
    that), `test/sanitizer-wpt.test.ts` extended from tree dumps to
@@ -422,12 +431,123 @@ Findings and deviations (sanitizer):
 
 ### 4. Serializer (`src/serialize/`)
 
-- Walks the arena and emits the HTML fragment serialization, skipping or
-  unwrapping flagged nodes.
-- Verbatim runs are emitted as **slices of the input**, not re-encoded char by
-  char. Measure `+=` (V8 ropes) vs. array-join; pick the faster.
-- Output must round-trip: parsing the output yields the same tree (checked by
-  property tests and the browser oracle).
+`src/serialize/serializer.ts`: `new Serializer().serialize(tree, opts)`
+(reusable, not reentrant) or `serialize(tree, opts)` on a shared instance.
+Internal for now (not exported from `src/index.ts`). Follows "Serializing
+HTML fragments" at whatwg/html `de953a7`.
+
+- **Walk**: iterative, over the arena directly, with an `Int32Array` stack
+  of open elements (node + parent to restore; 100k-deep trees are tested).
+  Template contents are walked instead of children. `ATTR_REMOVED` records
+  are skipped and sanitizer-flagged elements honored (`SANITIZE_REMOVE`:
+  skipped with descendants; `SANITIZE_REPLACE`: children only, not counted
+  as a level), in both modes, although a sanitized parse never inserts
+  flagged elements.
+- **Options**: `sanitize` (mode, below), `context` (html5lib format, e.g.
+  `'div'`, `'svg path'`, `'style'`: the element whose children are being
+  serialized, i.e. `innerHTML` semantics; it decides literal text at the
+  root and, in sanitize mode, namespaces; a void HTML context gives `''`;
+  default none, as for a Document/DocumentFragment), `node` (serialize this
+  node's children; an element is its own context), `scripting` (default
+  true; `noscript` text is literal when on), `maxDepth`.
+- **Spec mode** (default) is exactly the spec: text escapes `& U+00A0 < >`;
+  attribute values `& U+00A0 " < >`; text under HTML `style script xmp
+  iframe noembed noframes plaintext` (and `noscript` with scripting) is
+  literal; void elements (+ `basefont bgsound frame keygen param`) have no
+  end tag; foreign attributes serialize as `xlink:`/`xml:`/`xmlns:`
+  prefixed names, `xmlns`, or their adjusted local name (`viewBox`,
+  `definitionURL`); SVG element names get their case adjustments;
+  comments `<!--d-->`, PIs `<?target data?>`, doctype `<!DOCTYPE name>`.
+  Not modeled: the `is` value without an `is` attribute, shadow roots.
+- **Sanitize mode** adds (decided defaults and the doc's step list, plus
+  the safe choice where the list was ambiguous):
+  - `&` is escaped in attribute values always: the output never reuses an
+    input slice unescaped (text included), so Chromium's legacy-reference
+    decoding in attributes can't bite.
+  - CR → `&#13;` in text and attributes (a raw CR reparses as LF). Raw text
+    and comments can't contain CR from a parse (no references there).
+  - An extra LF after `<pre>`, `<textarea>`, `<listing>` when the first
+    child is text starting with LF.
+  - Processing instructions dropped; `for` dropped from HTML `<template>`
+    (not from other elements, nor SVG `template`).
+  - `<selectedcontent>` emitted empty; `<command>` (an unknown element to
+    the spec, void in Chromium) emitted as `<command></command>`, children
+    dropped.
+  - Text-only HTML elements (`style script xmp iframe noembed noframes
+    plaintext noscript textarea title`, and a context that is one) keep only
+    their text children. Raw text containing `</` or `<!--` is dropped (an
+    early end tag, or a script escape state that swallows `</script>`;
+    neither occurs in a parse of the original, but this keeps the rule
+    local). `noscript` text is kept only without `<`, `&` or CR, emitted
+    literally (it then means the same with scripting on and off); the rule
+    is per text node.
+  - `<plaintext>`: its text, then the output ends (no end tags, no later
+    siblings; everything after it would be its text anyway).
+  - Comments that wouldn't tokenize back as one comment (`-->`, `--!>`, a
+    leading `>` or `->`) are dropped; `commentRoundTrips` is checked against
+    the tokenizer for every string of up to 6 units over `-<!>a`. (Only DOM
+    edits make such comments.)
+  - `maxDepth` (default 256): any node deeper than `maxDepth` below the
+    root is dropped with its descendants. Text counts as a level: text
+    inside the 256th nested element is dropped.
+  - Namespace boundaries: an element is dropped (with descendants) unless
+    the tree construction dispatcher, seeing its start tag as a child of its
+    serialized parent, would create it in its namespace and keep it a child
+    there. HTML parent, none, or HTML integration point (SVG
+    `foreignObject desc title`, MathML `annotation-xml` with the flag):
+    `svg` → SVG, `math` → MathML, else HTML. MathML text integration point
+    (`mi mo mn ms mtext`): `mglyph`/`malignmark` → MathML, else as HTML.
+    `annotation-xml` without the flag: `svg` → SVG. Other foreign parents:
+    breakout tags (and `font` with `color`/`face`/`size`) can't be children
+    — except directly under a foreign context, where they are HTML children
+    of the root (as our parser builds them) — everything else takes the
+    parent's namespace. This catches what parser-sanitizer redirection can
+    build (e.g. an HTML `div` or `style` left in `svg` when `foreignObject`
+    is replaced with its children) and trees serialized for another context.
+- **Output buffer**: UTF-16 code units copied into a reused `Uint16Array`
+  (input ranges via `charCodeAt`, side-buffer ranges directly, escapes
+  inline), decoded once with `TextDecoder('utf-16le')`. That decoder
+  replaces lone surrogates, so it is used only when `input.isWellFormed()`
+  (every output piece is then well-formed: ranges never split a pair and
+  decoded references are well-formed); otherwise `String.fromCharCode` in
+  8 Ki chunks. A buffer grown past 1 Mi units is dropped after the call
+  (policy 2).
+- **Sink benchmark** (`bench/serialize-emit.ts`: the same walk and
+  escaping with four sinks; Node 22.22, µs per call):
+
+  | Input | `+=` | array `join` | `Uint16Array` + `fromCharCode` | `Uint16Array` + `TextDecoder` |
+  |---|---|---|---|---|
+  | plain text, 0.1 KB | **0.28** | 0.36 | 0.92 | 0.73 |
+  | rich text, 5.1 KB | 73 | 113 | 62 | **46** |
+  | messy, 6.3 KB | **50** | 71 | 69 | 52 |
+  | large rich text, 509 KB | 11,148 | 27,069 | 7,023 | **5,028** |
+
+  Ropes are cheap to build but slow to flatten when made of thousands of
+  tiny pieces (tags, escapes); the buffer pays ~1 ns per unit copied and a
+  fixed ~0.5 µs per `TextDecoder` call. The real serializer measured the
+  same way went from 75 / 61 / 12,570 µs (rich / messy / large, with
+  `+=`) to 44 / 45 / 4,500 µs (≈ 115–140 MB/s); plain text got slower,
+  0.26 → 0.65 µs, which the plain-text fast path (section 5) makes moot.
+  `pnpm bench` now has `ours: parseFragment + serialize` (and sanitize
+  mode): rich text 88 → 129 µs, large 9.0 → 14.6 ms on top of parsing.
+  Profile: the per-unit copy/escape loop and `reserve` checks dominate; the
+  bench corpus strings are cons strings, whose `charCodeAt` is ~2× slower
+  than on a flat string (≈ 10% of serialize time here).
+- **Tests** (`test/serialize.test.ts`): unit tests per rule and mode;
+  `serialize(parse(x))` reparses to the same tree for 3,729 of the 3,904
+  WPT tree-construction runs, and every other one falls in a class the
+  spec itself says doesn't round-trip: doctype public/system ids not
+  serialized (42), `</plaintext>` read as text (55), script data escape
+  states where the appended `</script>` doesn't close (48), the leading LF
+  of `pre`/`textarea`/`listing` (10), CR reparsed as LF (2), and nesting
+  only the parser builds (`a` in `a` and `nobr` in `nobr` around a table,
+  `form` in `form`, `p` in `p` from a `</p>` in a table; 18). Differential vs parse5's
+  serializer on parse5's tree over the generated inputs of
+  `test/differential.test.ts` (2,000 runs per scripting mode by default;
+  100k each clean): identical, except that parse5 8.0.1 doesn't escape
+  `<`/`>` in attribute values (compared modulo that). No WPT serialization
+  tests are vendored (the `.dat` suites are tree dumps), so none were
+  ported.
 
 ### 5. Fast paths
 
@@ -778,10 +898,14 @@ target page) levels parses the same in Chromium as per spec; a default
    - `selectedcontent` microtask updates (an option moved by the adoption
      agency) and declarative shadow roots, if a caller needs them.
 3. **Serializer** + public `parseFragment` / round-trip property tests.
-   ⏸ *not started* (see "Status of phases 3–4").
+   ✅ *serializer done* (spec and sanitize modes, section 4); the round-trip
+   fixpoint and public API are phase 4's next steps (see "Status of phases
+   3–4").
 4. ⏸ *in progress*: parser sanitizer hooks, config conversion/validation and
-   compiled tables done, WPT sanitizer-api tree cases all pass; output,
-   public API and presets not started (see "Status of phases 3–4").
+   compiled tables done, WPT sanitizer-api tree cases all pass, sanitize-mode
+   serialization done (207/219 `.dat` cases reparse to the expected tree);
+   round-trip fixpoint, public API and presets not started (see "Status of
+   phases 3–4").
    **Sanitizer**: config compiler, WPT Sanitizer API suite, then DOMPurify /
    sanitize-html compatibility presets and their test suites.
 5. **Hardening and speed**: execution oracle, fast paths, profiling, CI bench

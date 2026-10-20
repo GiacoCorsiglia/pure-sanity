@@ -4,8 +4,10 @@ A zero-dependency HTML sanitizer in TypeScript, built on its own
 WHATWG-compliant parser. **Status: tokenizer and tree builder done (WPT tree
 construction: all but the 6 cases that execute scripts); the sanitizer's
 config handling and in-parser sanitizing work (every WPT Sanitizer API
-tree-construction case passes, checked as trees); the serializer, and so the
-public `sanitize()`, are not built yet.**
+tree-construction case passes, checked as trees); the serializer works
+(spec-exact, plus a sanitize mode whose output reparses to the expected tree
+for 207 of 219 WPT Sanitizer API cases); the round-trip fixpoint and the
+public `sanitize()` are not built yet.**
 
 ## Development
 
@@ -66,8 +68,9 @@ Refresh with `pnpm update-wpt [sha]`.
 
 ## Not yet built
 
-- The serializer and the public `sanitize()` API (the WPT Sanitizer API
-  cases in `vendor/wpt/sanitizer-api/` run against parsed trees for now:
+- The round-trip fixpoint and the public `sanitize()` API (the WPT
+  Sanitizer API cases in `vendor/wpt/sanitizer-api/` run against parsed
+  trees and against the reparsed serializer output for now:
   `test/sanitizer-wpt.test.ts`), and the DOMPurify / sanitize-html
   compatibility suites
 - Browser oracle tier 4: insert sanitized output into a live page and check

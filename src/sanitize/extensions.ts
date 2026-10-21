@@ -22,8 +22,22 @@
 //   that hold `url()` (`fill`, `mask`, …) are checked like style values.
 // - With `hosts`, an absolute URL must parse and have a listed host:
 //   host-less URLs (`data:`, `mailto:`) and unparsable ones are dropped.
+//   A host entry without a port matches only URLs whose port is empty after
+//   URL parsing (none, or the scheme's default); one with a port matches
+//   URLs whose port, or else their scheme's default port, is that port, so
+//   'example.com:443' matches 'https://example.com/' and
+//   'http://example.com:443/' (the entry keeps its port: the URL parser
+//   would drop 443 as https's default).
 // - Schemes are ASCII-lowercased and host patterns canonicalized by the URL
-//   parser; only entries that aren't a scheme or a host at all throw.
+//   parser; only entries that aren't a scheme or a host[:port] at all throw.
+// - Extension values convert as WebIDL would convert their types: lists
+//   (`allow`, `schemes`, `hosts`, property and pattern lists) from any
+//   iterable object, records (`$setAttributes`, `properties` as a map) from
+//   any object's own enumerable string keys, dictionaries from any object
+//   (null: empty), with unknown own enumerable keys throwing. `properties`
+//   is a list if iterable, else a record. Scalars stay strict: list items
+//   and record values must be strings, flags booleans (no ToString or
+//   ToBoolean, so 'false' is not silently true).
 // - `'javascript'` in `schemes` is ignored by `sanitize()`, like
 //   `javascriptURLs`; `sanitizeUnsafe()` honors it. Likewise `sanitize()`
 //   drops the `$setAttributes` entries "remove unsafe" would remove (event
@@ -37,13 +51,14 @@
 //   `attributes` throws (storeConfig in ./stored.ts). No modifier switches
 //   between the allow-list and remove-list modes, so it stays consistent.
 
+import { dictionary, toRecord, toSequence } from './config.ts'
 import { HTML_NS } from './constants.ts'
 
 // ---- Public extension types ----
 
 /**
  * Exact string, or a glob where `*` matches any run of characters
- * ('lang-*'). No RegExp: configs stay plain JSON, and matching stays linear.
+ * ('lang-*'). No RegExp: configs stay data, and matching stays linear.
  */
 export type Pattern = string
 
@@ -56,8 +71,11 @@ export interface UrlPolicy {
   protocolRelative?: boolean
   /**
    * Allowed hosts for absolute and protocol-relative URLs: exact, or
-   * '*.example.com' (subdomains only). Unset: any host. Hosts are compared
-   * after WHATWG URL parsing.
+   * '*.example.com' (subdomains only), each optionally with a port
+   * ('example.com:8080', '[::1]:8080'). Unset: any host. Hosts are compared
+   * after WHATWG URL parsing. An entry without a port matches only URLs
+   * with no port or the scheme's default one; an entry with a port matches
+   * only that port (explicit, or the scheme's default).
    */
   hosts?: string[]
 }
@@ -170,21 +188,33 @@ export function urlScheme(value: string): string | null {
 /** Base for resolving protocol-relative URLs (its host is never compared). */
 const BASE = 'https://base.invalid/'
 
+/** The WHATWG URL standard's special schemes' default ports, by `URL.protocol`. */
+const DEFAULT_PORTS: Record<string, string> = { 'http:': '80', 'https:': '443', 'ws:': '80', 'wss:': '443', 'ftp:': '21' }
+
+/** A canonical host entry: '*.' for subdomains, a hostname, ':' and a port. */
+const HOST_ENTRY = /^(\*\.)?(\[[^\]]*\]|[^:]*)(?::(\d+))?$/
+
 /** A compiled UrlPolicy. */
 export class UrlChecker {
   private readonly schemes: Set<string> | null
   private readonly relative: boolean
   private readonly protocolRelative: boolean
-  /** Exact hosts, and '.suffix' entries for '*.suffix'; null: any host. */
+  /** Exact hosts as `hostKey`s; null: any host. */
   private readonly hosts: Set<string> | null
-  private readonly suffixes: string[]
+  /** '*.suffix' entries: ['.suffix', port or '']. */
+  private readonly suffixes: [string, string][]
 
   constructor(policy: UrlPolicy) {
     this.schemes = policy.schemes === undefined ? null : new Set(policy.schemes)
     this.relative = policy.relative ?? true
     this.protocolRelative = policy.protocolRelative ?? true
-    this.hosts = policy.hosts === undefined ? null : new Set(policy.hosts.filter((h) => !h.startsWith('*.')))
-    this.suffixes = (policy.hosts ?? []).filter((h) => h.startsWith('*.')).map((h) => h.slice(1))
+    this.hosts = policy.hosts === undefined ? null : new Set()
+    this.suffixes = []
+    for (const h of policy.hosts ?? []) {
+      const [, wildcard, host, port = ''] = HOST_ENTRY.exec(h)!
+      if (wildcard !== undefined) this.suffixes.push(['.' + host!, port])
+      else this.hosts!.add(hostKey(host!, port))
+    }
   }
 
   /** Does one URL (an attribute value, or a URL from a list, srcset or CSS) pass? */
@@ -211,18 +241,28 @@ export class UrlChecker {
   }
 
   private hostAllowed(value: string, base: string | undefined): boolean {
-    let host: string
+    let url: URL
     try {
-      host = new URL(value, base).hostname
+      url = new URL(value, base)
     } catch {
       return false
     }
+    const host = url.hostname
     if (host === '') return false
-    if (this.hosts!.has(host)) return true
-    for (const s of this.suffixes) if (host.length > s.length && host.endsWith(s)) return true
+    // Portless entries match an empty port; entries with a port, the
+    // explicit port or else the scheme's default.
+    const port = url.port
+    const effective = port !== '' ? port : DEFAULT_PORTS[url.protocol] ?? ''
+    const hosts = this.hosts!
+    if ((port === '' && hosts.has(host)) || (effective !== '' && hosts.has(hostKey(host, effective)))) return true
+    for (const [s, p] of this.suffixes) {
+      if ((p === '' ? port === '' : p === effective) && host.length > s.length && host.endsWith(s)) return true
+    }
     return false
   }
 }
+
+const hostKey = (host: string, port: string): string => (port === '' ? host : `${host} ${port}`)
 
 /** How an attribute's value holds URLs. */
 export const UrlKind = {
@@ -335,6 +375,7 @@ const RULE_KEYS: Record<string, Set<string>> = {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => (typeof v === 'object' && v !== null) || typeof v === 'function'
+const isIterable = (v: unknown): boolean => isObject(v) && typeof (v as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function'
 
 function fail(where: string, message: string): never {
   throw new TypeError(`${where}: ${message}`)
@@ -346,14 +387,25 @@ function checkKeys(o: Record<string, unknown>, allowed: Set<string>, where: stri
 
 /** A WebIDL sequence (any iterable object), as an array. */
 function sequence(v: unknown, where: string): unknown[] {
-  if (!isObject(v) || typeof (v as { [Symbol.iterator]?: unknown })[Symbol.iterator] !== 'function') fail(where, 'not an iterable object')
-  return Array.from(v as unknown as Iterable<unknown>)
+  if (!isIterable(v)) fail(where, 'not an iterable object')
+  return toSequence(v, where, (x) => x)
 }
 
-/** A plain array of strings (extension values are JSON), copied. */
+/** A list of strings: any iterable object (as a WebIDL sequence) of strings, as a new array. */
 function strings(v: unknown, where: string): string[] {
-  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) fail(where, 'expected an array of strings')
-  return [...(v as string[])]
+  if (!isIterable(v)) fail(where, 'expected an iterable object of strings')
+  return toSequence(v, where, (x) => {
+    if (typeof x !== 'string') fail(where, 'expected an iterable object of strings')
+    return x
+  })
+}
+
+/** A dictionary: any object (null: empty, as WebIDL converts it), unknown own enumerable keys throwing. */
+function dict(v: unknown, keys: Set<string>, where: string): Record<string, unknown> {
+  if (v !== null && !isObject(v)) fail(where, 'expected an object')
+  const d = dictionary(v, where) as Record<string, unknown>
+  checkKeys(d, keys, where)
+  return d
 }
 
 function boolean(v: unknown, where: string): boolean | undefined {
@@ -390,9 +442,8 @@ function plainName(e: unknown, keys: Set<string>, where: string): unknown {
   return out
 }
 
-function urlPolicy(v: unknown, where: string, keys = URL_POLICY_KEYS): UrlPolicy {
-  if (!isObject(v) || Array.isArray(v)) fail(where, 'expected an object')
-  checkKeys(v, keys, where)
+function urlPolicy(raw: unknown, where: string, keys = URL_POLICY_KEYS): UrlPolicy {
+  const v = dict(raw, keys, where)
   const out: UrlPolicy = {}
   if (v.schemes !== undefined) {
     out.schemes = strings(v.schemes, `${where}.schemes`).map((raw) => {
@@ -410,26 +461,35 @@ function urlPolicy(v: unknown, where: string, keys = URL_POLICY_KEYS): UrlPolicy
 }
 
 /**
- * A host pattern ('*.' + host for subdomains), canonicalized the way the URL
- * parser canonicalizes the URLs it is compared with ('Example.COM' →
- * 'example.com', 'bücher.de' → 'xn--bcher-kva.de', '0x7f.1' → '127.0.0.1').
- * Throws only if it isn't a host: a scheme, port, path, credentials, or any
- * other '*'.
+ * A host pattern ('*.' + host for subdomains, optionally ':' + port),
+ * canonicalized the way the URL parser canonicalizes the URLs it is
+ * compared with ('Example.COM' → 'example.com', 'bücher.de' →
+ * 'xn--bcher-kva.de', '0x7f.1' → '127.0.0.1', ':08080' → ':8080'). The port
+ * is kept even when it is a scheme's default ('example.com:443'): the entry
+ * then means that port, explicit or default (UrlChecker). Throws if it
+ * isn't a host[:port]: a scheme, path, credentials, any other '*', or an
+ * empty or out-of-range port.
  */
 function checkHost(h: string, where: string): string {
   const wildcard = h.startsWith('*.')
-  const host = wildcard ? h.slice(2) : h
+  const rest = wildcard ? h.slice(2) : h
+  // ':' is only a host character inside an IPv6 literal; after the host it
+  // starts the port: one or more ASCII digits, at most 65535.
+  const m = /^(\[[^\]]*\]|[^:]*)(?::([0-9]+))?$/.exec(rest)
   let parsed = ''
-  // ':' is only a host character inside an IPv6 literal.
-  if (!/[/\\?#@*]/.test(host) && !/:/.test(host.replace(/^\[[^\]]*\]$/, ''))) {
-    try {
-      parsed = new URL(`https://${host}/`).hostname
-    } catch {
-      // Not a host.
+  let port = ''
+  if (m !== null && !/[/\\?#@*]/.test(m[1]!)) {
+    if (m[2] !== undefined) port = String(Number(m[2]))
+    if (port === '' || Number(port) <= 65535) {
+      try {
+        parsed = new URL(`https://${m[1]}/`).hostname
+      } catch {
+        // Not a host.
+      }
     }
   }
-  if (parsed === '') fail(where, `${JSON.stringify(h)} is not a host (no scheme, port or path)`)
-  return (wildcard ? '*.' : '') + parsed
+  if (parsed === '') fail(where, `${JSON.stringify(h)} is not a host[:port] (no scheme or path, port 0-65535)`)
+  return (wildcard ? '*.' : '') + parsed + (port === '' ? '' : ':' + port)
 }
 
 const STANDARD_PROPERTY = /^-?[a-z][a-z0-9-]*$/
@@ -437,12 +497,12 @@ const STANDARD_PROPERTY = /^-?[a-z][a-z0-9-]*$/
 function stylePolicy(v: Record<string, unknown>, where: string): StylePolicy {
   const props = v.properties
   let properties: string[] | Record<string, Pattern[]>
-  if (Array.isArray(props)) properties = strings(props, `${where}.properties`)
+  // (sequence<DOMString> or record<DOMString, sequence<Pattern>>): an iterable object is the list.
+  if (isIterable(props)) properties = strings(props, `${where}.properties`)
   else if (isObject(props)) {
-    const record: Record<string, Pattern[]> = {}
-    for (const [k, list] of Object.entries(props)) record[k] = strings(list, `${where}.properties[${JSON.stringify(k)}]`)
-    properties = record
-  } else fail(where, 'properties: expected an array of names or an object of name -> patterns')
+    // fromEntries defines properties, so a '__proto__' key stays a key (and is rejected below).
+    properties = Object.fromEntries(toRecord(props, `${where}.properties`, (x, k) => strings(x, `${where}.properties[${JSON.stringify(k)}]`)))
+  } else fail(where, 'properties: expected an iterable object of names or an object of name -> patterns')
   for (const name of Array.isArray(properties) ? properties : Object.keys(properties)) {
     if (name.startsWith('--') ? name.length === 2 : !STANDARD_PROPERTY.test(name)) {
       fail(`${where}.properties`, `${JSON.stringify(name)} is not a lowercase property name or a custom property`)
@@ -455,8 +515,9 @@ function stylePolicy(v: Record<string, unknown>, where: string): StylePolicy {
   return out
 }
 
-function valueRule(v: unknown, attribute: { name: string; namespace: string | null }, where: string): ValueRule {
-  if (!isObject(v) || Array.isArray(v)) fail(where, 'expected an object')
+function valueRule(raw: unknown, attribute: { name: string; namespace: string | null }, where: string): ValueRule {
+  if (raw !== null && !isObject(raw)) fail(where, 'expected an object')
+  const v = dictionary(raw, where) as Record<string, unknown>
   const type = v.type
   const keys = typeof type === 'string' && Object.hasOwn(RULE_KEYS, type) ? RULE_KEYS[type]! : undefined
   if (keys === undefined) fail(`${where}.type`, `expected 'exact', 'tokens', 'url' or 'style', got ${JSON.stringify(type)}`)
@@ -478,9 +539,10 @@ function valueRule(v: unknown, attribute: { name: string; namespace: string | nu
 const SET_ATTRIBUTE_NAME = /^[a-z_:][a-z0-9_:.-]*$/
 
 function setAttributes(v: unknown, where: string): [string, string][] {
-  if (!isObject(v) || Array.isArray(v)) fail(where, 'expected an object of name -> value')
+  // record<DOMString, DOMString>: any object's own enumerable string keys.
+  if (!isObject(v)) fail(where, 'expected an object of name -> value')
   const out: [string, string][] = []
-  for (const [raw, value] of Object.entries(v)) {
+  for (const [raw, value] of toRecord(v, where, (x) => x)) {
     const name = raw.replace(/[A-Z]+/g, (u) => u.toLowerCase())
     if (!SET_ATTRIBUTE_NAME.test(name)) fail(where, `${JSON.stringify(raw)} is not a supported attribute name`)
     if (out.some(([n]) => n === name)) fail(where, `${JSON.stringify(raw)} is set twice`)

@@ -694,12 +694,24 @@ describe('extension validation (TypeError)', () => {
     expect(() => use(style({ properties: ['color', '--Custom', '-webkit-box'], important: false }) as SanitizerConfig)).not.toThrow()
   })
 
-  test('hosts must be hosts', () => {
-    for (const h of ['example.com/', 'example.com:8080', 'example.com:443', 'a@example.com', '', '*', '*.', 'exa mple.com', '*.*.example.com',
-      '//example.com', 'https://example.com', 'example.com?x', 'example.com#x', 'a\\b']) {
+  test('hosts must be hosts, optionally with a port', () => {
+    for (const h of ['example.com/', 'a@example.com', '', '*', '*.', 'exa mple.com', '*.*.example.com',
+      '//example.com', 'https://example.com', 'example.com?x', 'example.com#x', 'a\\b', 'https://example.com:8080', 'example.com:8080/x']) {
       bad({ $urls: { hosts: [h] } })
     }
-    expect(() => use({ $urls: { hosts: ['example.com', 'example.com.', '*.example.com', 'xn--bcher-kva.example', '127.0.0.1', '[::1]'] } })).not.toThrow()
+    // Invalid ports: empty, out of range, not ASCII digits, twice, or without a host.
+    for (const h of ['example.com:', 'example.com:65536', 'example.com:99999999999999999999', 'example.com:-1', 'example.com:+80',
+      'example.com: 80', 'example.com:8a', 'example.com:0x50', 'example.com:８０', 'example.com:80:80', ':8080', '*.:8080', '*:8080',
+      '*.example.com:', '[::1]:', '::1', '::1:8080', '[::1]8080', 'a@example.com:80']) {
+      bad({ $urls: { hosts: [h] } })
+    }
+    expect(() => use({ $urls: { hosts: ['example.com', 'example.com.', '*.example.com', 'xn--bcher-kva.example', '127.0.0.1', '[::1]',
+      'example.com:8080', '*.example.com:8080', '[::1]:8080', '127.0.0.1:1', 'example.com:0', 'example.com:65535', 'example.com:443'] } })).not.toThrow()
+  })
+
+  test('host ports are canonicalized; a default port is kept', () => {
+    const s = new Sanitizer({ $urls: { hosts: ['Example.COM:08080', 'example.com:443', 'Example.com:80', '[0:0::1]:0080', '*.A.example:00'] } })
+    expect((config(s).$urls as { hosts: string[] }).hosts).toEqual(['example.com:8080', 'example.com:443', 'example.com:80', '[::1]:80', '*.a.example:0'])
   })
 
   test('schemes and hosts are canonicalized, not rejected', () => {
@@ -731,7 +743,7 @@ describe('extension validation (TypeError)', () => {
   test('$setAttributes', () => {
     const set = (v: unknown) => ({ elements: [{ name: 'a', $setAttributes: v }] })
     bad(set(null))
-    bad(set([]))
+    bad(set(['rel']))
     bad(set('rel=x'))
     bad(set({ rel: 1 }))
     bad(set({ 'a b': 'x' }))
@@ -852,6 +864,42 @@ describe('$value: url and $urls', () => {
       .toBe('<img src="/x"><img>')
     // Host-less absolute URLs never match a host list.
     expect(use({ $urls: { hosts: ['a.example'] } }).sanitizeUnsafe('<a href="mailto:x@a.example">x</a>')).toBe('<a>x</a>')
+  })
+  test('hosts and ports', () => {
+    const check = (hosts: string[], ok: string[], no: string[]) => {
+      const s = use({ $urls: { hosts } })
+      for (const v of ok) expect(s.sanitizeUnsafe(`<a href="${v}">x</a>`), `${hosts} ${v}`).toBe(`<a href="${v}">x</a>`)
+      for (const v of no) expect(s.sanitizeUnsafe(`<a href="${v}">x</a>`), `${hosts} ${v}`).toBe('<a>x</a>')
+    }
+    // No port: only an empty port after URL parsing (none, or the scheme's default).
+    check(['example.com'],
+      ['https://example.com/', 'https://example.com:443/', 'http://example.com:80/', 'https://example.com:0443/', 'wss://example.com:443/', '//example.com/x', '//example.com:443/x', 'foo://example.com/'],
+      ['https://example.com:8080/', 'http://example.com:443/', 'https://example.com:80/', '//example.com:8080/', 'foo://example.com:443/', 'https://example.com:0/'])
+    // A port: that port only, explicit or the scheme's default.
+    check(['example.com:8080'],
+      ['https://example.com:8080/', 'http://example.com:8080/', 'https://example.com:08080/', '//example.com:8080/x', 'foo://example.com:8080/'],
+      ['https://example.com/', 'https://example.com:443/', 'https://example.com:8081/', 'https://a.example.com:8080/', 'https://example.com.:8080/'])
+    // A default port kept in the entry: that port, explicit or default; not other schemes' defaults.
+    check(['example.com:443'],
+      ['https://example.com/', 'https://example.com:443/', 'http://example.com:443/', 'wss://example.com/', '//example.com/x', 'foo://example.com:443/'],
+      ['http://example.com/', 'http://example.com:80/', 'https://example.com:8443/', 'foo://example.com/'])
+    check(['example.com', 'example.com:8080'], ['https://example.com/', 'https://example.com:8080/'], ['https://example.com:8443/'])
+    // Wildcards: the same rule for subdomains.
+    check(['*.example.com:8443'],
+      ['https://a.example.com:8443/', 'https://a.b.example.com:8443/'],
+      ['https://example.com:8443/', 'https://a.example.com/', 'https://a.example.com:443/', 'https://a.example.com:8080/'])
+    check(['*.example.com'], ['https://a.example.com/', 'http://a.example.com:80/'], ['https://a.example.com:8443/'])
+    // IPv6 literals.
+    check(['[::1]:8080'], ['https://[::1]:8080/', 'http://[0:0::1]:8080/'], ['https://[::1]/', 'https://[::1]:8081/', 'https://[::2]:8080/'])
+    check(['[::1]'], ['https://[::1]/', 'https://[::1]:443/'], ['https://[::1]:8080/'])
+    // srcset and CSS url() share the check.
+    const s = use({ $urls: { hosts: ['img.example:8443'] } })
+    expect(s.sanitizeUnsafe('<img srcset="https://img.example:8443/a.png 1x, https://img.example/b.png 2x">')).toBe('<img>')
+    expect(s.sanitizeUnsafe('<img srcset="https://img.example:8443/a.png 1x">')).toBe('<img srcset="https://img.example:8443/a.png 1x">')
+    const css = use({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { hosts: ['img.example:8443'] } } }] })
+    expect(css.sanitizeUnsafe('<p style="background: url(https://img.example:8443/a.png)">x</p>')).toBe('<p style="background: url(https://img.example:8443/a.png);">x</p>')
+    expect(css.sanitizeUnsafe('<p style="background: url(https://img.example/a.png)">x</p>')).toBe('<p>x</p>')
+    expect(css.sanitizeUnsafe('<p style="background: url(https://img.example:8080/a.png)">x</p>')).toBe('<p>x</p>')
   })
   test('the spec rule still applies without a policy, and under one', () => {
     expect(use({ attributes: ['href'] }).sanitize('<a href="javascript:x">a</a><a href="http://x/">b</a>')).toBe('<a>a</a><a href="http://x/">b</a>')
@@ -1077,6 +1125,101 @@ describe('value rules follow the spec\'s list rules', () => {
     expect(s.sanitize('<p class="lead language-js">a</p>')).toBe('<p class="lead">a</p>')
     expect(s.sanitize('<code class="lead language-js">a</code>')).toBe('<code class="language-js">a</code>')
     expect(s.sanitize('<a href="mailto:x@y">a</a><a href="http://x/">b</a>')).toBe('<a href="mailto:x@y">a</a><a>b</a>')
+  })
+})
+
+describe('extension values convert as WebIDL types do', () => {
+  const html = '<p dir=ltr class="a b c" title=t style="color:red;margin:0"><a href="https://a.example/">x</a><a href="https://b.example/">y</a></p>'
+  const plain: SanitizerConfig = {
+    elements: [{ name: 'p', attributes: [{ name: 'dir', $value: { type: 'exact', allow: ['ltr'] } }, { name: 'class', $value: { type: 'tokens', allow: ['a', 'c'] } },
+      { name: 'style', $value: { type: 'style', properties: { color: ['red'] } } }] }, { name: 'a', attributes: ['href'], $setAttributes: { rel: 'nofollow' } }],
+    $urls: { schemes: ['https'], hosts: ['a.example'] },
+  }
+  const expected = use(plain).sanitize(html)
+  function* gen<T>(...xs: T[]) {
+    yield* xs
+  }
+  test('lists: any iterable object (Set, generator, custom iterable), as plain arrays in get()', () => {
+    const iterable = { *[Symbol.iterator]() {
+      yield 'https'
+    } }
+    const s = use({
+      elements: [{ name: 'p', attributes: [{ name: 'dir', $value: { type: 'exact', allow: new Set(['ltr']) } }, { name: 'class', $value: { type: 'tokens', allow: gen('a', 'c') } },
+        { name: 'style', $value: { type: 'style', properties: { color: new Set(['red']) } } }] }, { name: 'a', attributes: ['href'], $setAttributes: { rel: 'nofollow' } }],
+      $urls: { schemes: iterable, hosts: new Set(['a.example']) },
+    } as unknown as SanitizerConfig)
+    expect(s.sanitize(html)).toBe(expected)
+    expect(s.sanitizer.get()).toEqual(new Sanitizer(plain).get())
+    const urls = config(s.sanitizer).$urls as { schemes: unknown; hosts: unknown }
+    expect(Array.isArray(urls.schemes) && Array.isArray(urls.hosts)).toBe(true)
+    // StylePolicy.properties: an iterable is the list form.
+    const list = use({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Set(['color']) } }] } as unknown as SanitizerConfig)
+    expect(list.sanitize('<p style="color:blue;margin:0">x</p>')).toBe('<p style="color: blue;">x</p>')
+    expect((list.sanitizer.get().attributes![0] as { $value: { properties: unknown } }).$value.properties).toEqual(['color'])
+  })
+  test('lists: strings and other non-objects throw (WebIDL sequences take objects only), as do non-string items', () => {
+    // (A reusable iterable: bad() converts the config three times, and a generator runs once.)
+    for (const allow of ['ltr', 1, null, true, { 0: 'ltr', length: 1 }, new Set([1]), { [Symbol.iterator]: () => gen<unknown>('a', 2) }]) {
+      bad({ attributes: [{ name: 'dir', $value: { type: 'exact', allow } }] })
+    }
+    bad({ $urls: { hosts: 'a.example' } })
+    // A String object is an iterable object: a list of its characters, as WebIDL converts it.
+    expect(config(use({ $urls: { schemes: new String('ab') } } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({ schemes: ['a', 'b'] })
+    bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: { color: 'red' } } }] })
+    bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: 'color' } }] })
+    // A Map is iterable, so it is a list (of [key, value] pairs, which are not strings).
+    bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Map([['color', ['red']]]) } }] })
+  })
+  test('records: any object\'s own enumerable string keys', () => {
+    class Attrs {
+      rel = 'nofollow'
+      get title() {
+        return 'inherited getters are not own keys'
+      }
+    }
+    const hidden = Object.defineProperty({ rel: 'nofollow' }, 'title', { value: 'x', enumerable: false })
+    for (const set of [new Attrs(), hidden, Object.assign(Object.create({ title: 'proto' }) as object, { rel: 'nofollow' })]) {
+      const s = use({ elements: [{ name: 'a', $setAttributes: set }] } as unknown as SanitizerConfig)
+      expect(s.sanitizeUnsafe('<a>x</a>')).toBe('<a rel="nofollow">x</a>')
+      expect((config(s.sanitizer).elements as { $setAttributes: unknown }[])[0]!.$setAttributes).toEqual({ rel: 'nofollow' })
+    }
+    // A Map has no own enumerable keys: an empty record, as in WebIDL.
+    expect(use({ elements: [{ name: 'a', $setAttributes: new Map([['rel', 'x']]) }] } as unknown as SanitizerConfig).sanitizeUnsafe('<a>x</a>')).toBe('<a>x</a>')
+    // An enumerable Symbol key throws (its DOMString conversion does).
+    bad({ elements: [{ name: 'a', $setAttributes: { [Symbol('x')]: 'y' } }] })
+    // properties as a record: a class instance (not iterable) works too.
+    class Props {
+      color = ['red']
+    }
+    const r = use({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Props() } }] } as unknown as SanitizerConfig)
+    expect(r.sanitize('<p style="color:red;color:blue">x</p>')).toBe('<p style="color: red;">x</p>')
+  })
+  test('dictionaries: any object, reading known members; unknown own enumerable keys still throw', () => {
+    class Policy {
+      schemes = ['https']
+      get hosts() {
+        return ['a.example']
+      }
+    }
+    class Rule {
+      type = 'tokens'
+      allow = new Set(['a', 'c'])
+    }
+    const s = use({ ...plain, $urls: new Policy(), elements: [{ name: 'p', attributes: [{ name: 'dir', $value: { type: 'exact', allow: ['ltr'] } }, { name: 'class', $value: new Rule() },
+      { name: 'style', $value: { type: 'style', properties: { color: ['red'] } } }] }, { name: 'a', attributes: ['href'], $setAttributes: { rel: 'nofollow' } }] } as unknown as SanitizerConfig)
+    expect(s.sanitize(html)).toBe(expected)
+    expect(config(s.sanitizer).$urls).toEqual({ schemes: ['https'], hosts: ['a.example'] })
+    // null is an empty dictionary.
+    expect(config(use({ $urls: null } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({})
+    // Unknown own enumerable keys throw; non-enumerable and inherited ones are not looked at.
+    bad({ $urls: Object.assign(new Policy(), { host: ['x'] }) })
+    expect(() => use({ $urls: Object.defineProperty({}, 'host', { value: 1, enumerable: false }) } as unknown as SanitizerConfig)).not.toThrow()
+    for (const v of ['https', 1, true]) bad({ $urls: v })
+  })
+  test('scalars stay strict: no ToString or ToBoolean', () => {
+    bad({ $urls: { relative: 'false' } })
+    bad({ $urls: { hosts: [new String('a.example')] } })
+    bad({ elements: [{ name: 'a', $setAttributes: { rel: 1 } }] })
   })
 })
 

@@ -140,11 +140,15 @@ They only remove more, except `$setAttributes`:
   `sanitizeUnsafe` sets them.
 
 Patterns are exact strings or globs where `*` matches any run of
-characters (`'lang-*'`); no RegExp, so configs stay plain JSON. A URL
+characters (`'lang-*'`); no RegExp, so configs stay data (JSON works;
+lists may be any iterable, as for the spec's members). A URL
 policy is `{ schemes?, relative?, protocolRelative?, hosts? }`: schemes
 lowercase without the colon (default: anything but `javascript:`),
 relative and `//host` URLs allowed unless set to `false`, and hosts exact
-or `'*.example.com'` for subdomains, compared after WHATWG URL parsing.
+or `'*.example.com'` for subdomains, optionally with a port
+(`'example.com:8080'`), compared after WHATWG URL parsing: an entry
+without a port matches only URLs with no port or the scheme's default,
+one with a port only that port.
 An attribute's rule under an element entry beats the global one.
 Extension data belongs to its entry: `allowAttribute('href')` replaces an
 `href` entry that had a `$value` (dropping it), `allowElement(entry)`

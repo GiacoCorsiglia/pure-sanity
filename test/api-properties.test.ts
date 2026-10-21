@@ -33,7 +33,8 @@ const URL_VALUES = ['https://a.example/x', 'HTTPS://x.b.example/', 'http://a.exa
   '/rel', 'rel', '#f', '?q', '', 'javascript:alert(1)', 'java&#9;script:alert(1)', '&#106;avascript:alert(1)', ' &#1;javascript:x',
   'JAVASCRIPT:x', 'jav&#x0A;ascript:x', 'data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;', 'mailto:x@a.example',
   'https://a.example@evil.example/', 'https://evil.example\\@a.example/', 'https://x.b.example/', 'https://b.example/', 'https:a.example',
-  'https:///c.example', 'vbscript:x', 'https://a.example.evil.example/', 'ftp://a.example/', 'https://a.example:8443/', 'https://A.EXAMPLE/']
+  'https:///c.example', 'vbscript:x', 'https://a.example.evil.example/', 'ftp://a.example/', 'https://a.example:8443/', 'https://A.EXAMPLE/',
+  'https://a.example:443/', 'http://a.example:443/', 'https://x.b.example:443/', 'http://x.b.example/', 'https://x.b.example:8443/', '//a.example:8443/x']
 const SRCSET_VALUES = ['/a.png 1x, https://a.example/b.png 2x', '/a.png, javascript:alert(1) 2x', 'https://evil.example/x.png', '/a,https://evil.example/ 2x',
   'data:image/png;base64,AA 1x', '/a.png (1x, //evil.example/) 2x', ', , /x.png']
 const STYLE_VALUES = ['color:red', 'background:url(https://a.example/x)', 'background:url(javascript:x)', 'background:u\\72l(javascript:x)',
@@ -79,7 +80,7 @@ const urlPolicy: fc.Arbitrary<UrlPolicy> = fc.record({
   schemes: fc.subarray(['https', 'http', 'mailto', 'data', 'ftp']),
   relative: fc.boolean(),
   protocolRelative: fc.boolean(),
-  hosts: fc.subarray(['a.example', '*.b.example', 'c.example']),
+  hosts: fc.subarray(['a.example', '*.b.example', 'c.example', 'a.example:8443', '*.b.example:443']),
 }, { requiredKeys: [] })
 const patterns = fc.subarray(PATTERNS)
 const styleRule = fc.record({
@@ -200,7 +201,13 @@ function oracleAllows(p: UrlPolicy, value: string): boolean {
   } catch {
     // relative, or invalid
   }
-  const hostOk = (u: URL) => p.hosts === undefined || p.hosts.some((h) => (h.startsWith('*.') ? u.hostname.endsWith(h.slice(1)) && u.hostname.length > h.length - 1 : u.hostname === h))
+  // A portless entry needs an empty port; one with a port, that port or the scheme's default.
+  const defaultPort = (u: URL) => ({ 'http:': '80', 'https:': '443', 'ws:': '80', 'wss:': '443', 'ftp:': '21' } as Record<string, string>)[u.protocol] ?? ''
+  const hostOk = (u: URL) => p.hosts === undefined || p.hosts.some((entry) => {
+    const [h, port = ''] = entry.split(':') as [string, string?]
+    if (port === '' ? u.port !== '' : (u.port || defaultPort(u)) !== port) return false
+    return h.startsWith('*.') ? u.hostname.endsWith(h.slice(1)) && u.hostname.length > h.length - 1 : u.hostname === h
+  })
   if (abs !== undefined) {
     const scheme = abs.protocol.slice(0, -1)
     if (p.schemes !== undefined ? !p.schemes.includes(scheme) : scheme === 'javascript') return false

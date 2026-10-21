@@ -124,7 +124,7 @@ function toDOMString(v: unknown): string {
 }
 
 /** WebIDL sequence<T> conversion: any iterable object. */
-function toSequence<T>(v: unknown, what: string, item: (x: unknown) => T): T[] {
+export function toSequence<T>(v: unknown, what: string, item: (x: unknown) => T): T[] {
   if (!isObject(v)) throw new TypeError(`${what} is not an iterable object`)
   const method: unknown = (v as { [Symbol.iterator]?: unknown })[Symbol.iterator]
   if (typeof method !== 'function') throw new TypeError(`${what} is not an iterable object`)
@@ -135,8 +135,25 @@ function toSequence<T>(v: unknown, what: string, item: (x: unknown) => T): T[] {
   return out
 }
 
+/**
+ * WebIDL record<DOMString, T> conversion: the own enumerable string-keyed
+ * properties of any object, in [[OwnPropertyKeys]] order (an enumerable
+ * Symbol key throws, as its DOMString conversion does). A Map has none.
+ */
+export function toRecord<T>(v: unknown, what: string, item: (x: unknown, key: string) => T): [string, T][] {
+  if (!isObject(v)) throw new TypeError(`${what} is not an object`)
+  const out: [string, T][] = []
+  for (const key of Reflect.ownKeys(v)) {
+    const desc = Reflect.getOwnPropertyDescriptor(v, key)
+    if (desc === undefined || !desc.enumerable) continue
+    const name = toDOMString(key)
+    out.push([name, item((v as Record<PropertyKey, unknown>)[key], name)])
+  }
+  return out
+}
+
 /** A dictionary's member values: undefined and null are empty dictionaries; other non-objects throw. */
-function dictionary(v: unknown, what: string): Record<PropertyKey, unknown> {
+export function dictionary(v: unknown, what: string): Record<PropertyKey, unknown> {
   if (v === undefined || v === null) return {}
   if (!isObject(v)) throw new TypeError(`${what} is not an object`)
   return v as Record<PropertyKey, unknown>

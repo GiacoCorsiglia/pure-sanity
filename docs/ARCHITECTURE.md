@@ -648,7 +648,8 @@ Section 7 is the spec; this is how it is built and what it found.
   does (leading C0/space stripped, tabs and newlines ignored), checks it
   against `schemes` (unset: anything but `javascript`), and parses with the
   built-in `URL` only when `hosts` is set (absolute URLs as is,
-  protocol-relative ones against a fixed `https:` base). Two leading
+  protocol-relative ones against a fixed `https:` base), comparing the
+  hostname and the port (section 7, "Resolved in implementation" 5). Two leading
   slashes of either kind make a URL protocol-relative (`\\evil`, `/\evil`).
   URL syntax is by attribute name: `srcset`/`imagesrcset` follow the HTML
   "parse a srcset attribute" URL extraction, `ping`/`archive` are
@@ -706,7 +707,7 @@ Tests:
   Trusted Types.
   `sethtml-noscript.html` shows the serializer's noscript rule: raw text
   with `<` is dropped (`<noscript></noscript>y`).
-- `test/api.test.ts` (236): the class, each modifier's spec behavior and
+- `test/api.test.ts` (251): the class, each modifier's spec behavior and
   return value, `get()` (sorting, copies, round trips), the `sanitizer`
   option's kinds and their defaults, brand checks, cache invalidation, the
   extension-vs-modifier rules, the context option (each
@@ -1284,7 +1285,7 @@ type ValueRule =
   | ({ type: 'style' } & StylePolicy)
 
 /** Exact string, or a glob where `*` matches any run of characters ('lang-*').
- *  No RegExp: configs stay plain JSON, like the spec's, and matching stays linear. */
+ *  No RegExp: configs stay data (JSON works), like the spec's, and matching stays linear. */
 type Pattern = string
 
 interface StylePolicy {
@@ -1305,7 +1306,10 @@ interface UrlPolicy {
   /** '//host/…'. Default true. */
   protocolRelative?: boolean
   /** Allowed hosts for absolute and protocol-relative URLs: exact, or '*.example.com'
-   *  (subdomains only). Unset: any host. Hosts are compared after WHATWG URL parsing. */
+   *  (subdomains only), each optionally with a port ('example.com:8080', '[::1]:8080').
+   *  Unset: any host. Hosts are compared after WHATWG URL parsing. An entry without
+   *  a port matches only URLs with an empty port (none, or the scheme's default); one
+   *  with a port matches only that port (explicit, or the scheme's default). */
   hosts?: string[]
 }
 
@@ -1542,13 +1546,22 @@ reading; see "Public API (step 5): implementation" in section 3):
    when they contain `(`; a value with `;`, `{` or `}` is dropped).
 5. `hosts`: an absolute URL must parse and have a listed host, so host-less
    URLs (`data:`, `mailto:`) and unparsable ones are dropped; relative URLs
-   are not host-checked (they stay on the page's host); ports are not
-   compared. sanitize-html behaves the same for iframe/script hosts. Host
-   patterns are canonicalized with the WHATWG `URL` parser (`'WWW.Example.COM'`
-   → `'www.example.com'`, `'bücher.de'` → `'xn--bcher-kva.de'`, `'0x7f.1'` →
-   `'127.0.0.1'`) and schemes ASCII-lowercased; only entries that are not a
-   host at all (a scheme, port, path, credentials, a `*` other than a leading
-   `*.`) or not a scheme (e.g. `'https:'`) throw `TypeError`.
+   are not host-checked (they stay on the page's host). Ports are compared:
+   an entry without a port (`'example.com'`) matches only URLs whose port is
+   empty after URL parsing (none, or the scheme's default, so
+   `https://example.com:443/` matches and `https://example.com:8080/` does
+   not); an entry with a port (`'example.com:8080'`, `'*.example.com:8080'`,
+   `'[::1]:8080'`) matches only URLs whose port, or else their scheme's
+   default port, is that port. An entry keeps a default port (the URL parser
+   would drop `:443` for `https`): `'example.com:443'` means port 443, so it
+   matches `https://example.com/` and `http://example.com:443/` but not
+   `http://example.com/`. Host patterns are canonicalized with the WHATWG
+   `URL` parser (`'WWW.Example.COM'` → `'www.example.com'`, `'bücher.de'` →
+   `'xn--bcher-kva.de'`, `'0x7f.1'` → `'127.0.0.1'`, `':08080'` → `':8080'`)
+   and schemes ASCII-lowercased; only entries that are not a host[:port] at
+   all (a scheme, path, credentials, a `*` other than a leading `*.`, an
+   empty port or one that is not ASCII digits or above 65535) or not a
+   scheme (e.g. `'https:'`) throw `TypeError`.
 6. `'javascript'` in `schemes` is treated like `javascriptURLs`: ignored by
    `sanitize` (the scheme stays disallowed), honored by `sanitizeUnsafe`;
    `Sanitizer.removeUnsafe()` removes it (rule 14). The `$setAttributes`
@@ -1565,8 +1578,18 @@ reading; see "Public API (step 5): implementation" in section 3):
 9. Style property names must be lowercase standard names or custom
    properties (`TypeError` otherwise); a property mapped to `[]` allows no
    value.
-10. Extension values must be plain JSON (arrays, objects, strings,
-    booleans); spec lists still accept any iterable, as WebIDL does.
+10. Extension values convert as WebIDL would convert their types, like the
+    spec members: lists (`allow`, `schemes`, `hosts`, `properties` and its
+    pattern lists) take any iterable object (a string is not an object:
+    `TypeError`); records (`$setAttributes`, `properties` as a map) take
+    any object's own enumerable string keys (a `Map` is an empty record);
+    dictionaries (`$urls`, `$value`, style policies) take any object
+    (`null` is empty), reading known members, and unknown own enumerable
+    keys still throw. `properties` is the list form if it is iterable, else
+    the record form. Scalars stay strict (list items and record values must
+    be strings, flags booleans; no `ToString`/`ToBoolean`, so
+    `relative: 'false'` throws rather than meaning `true`). `get()` returns
+    plain arrays and objects.
 11. `null` as a config is an empty config (`{}`), as WebIDL converts it,
     in the constructor and as the `sanitizer` option.
 

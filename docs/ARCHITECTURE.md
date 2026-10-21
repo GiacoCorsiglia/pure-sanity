@@ -1002,7 +1002,7 @@ newlines, tabs and C0 in URLs, unterminated strings/URLs/comments, `}` and
 `;` breakouts, `</style>`, `@import`, `image-set`/`src()`/`var()`,
 `expression()` variants, NUL, CR/FF, lone surrogates), each also a fixpoint.
 
-##### Browser oracle (`pnpm fuzz:css`, Chromium 141)
+##### Browser oracle (`pnpm fuzz:css`, Chromium 141, Firefox 142, WebKit 26)
 
 `fuzz/css-oracle.ts` sets generated style attribute values
 (`test/support/css-arbitrary.ts`) on an element and compares `element.style`
@@ -1029,6 +1029,26 @@ of these Chromium deviations from the draft, each confirmed with `--probe`:
 A `}` in a style attribute is dropped with the declaration it starts, as
 the draft's non-nested parse says (`color: red; } --x: 1` → `color: red`),
 and Chromium agrees.
+
+**Firefox 142.0.1 and WebKit 26.0** (`--browsers firefox,webkit
+--skip-known`, seeds 1–8, 5,000–20,000 inputs each: 0 divergences). Both
+share the non-ASCII ident deviation above (pre-2024 definition); otherwise
+every minimized divergence is one of these, each confirmed with `--probe`
+(`KNOWN_DEVIATIONS` in `fuzz/css-oracle.ts`):
+
+| Deviation | Engine | Example (engine; spec, and Chromium) |
+|---|---|---|
+| Blocks or a string left open at the end of the input are closed wrongly when a closer or backslash comes before | Firefox | `--y:[(()` → `[(()]`; `--y:({"}` → `({"}")`; `--y:{(\)` → `{(\)}`; `--y:"\` → `"\""` |
+| A `}` closing nothing at the start of a declaration is dropped alone, not with the declaration | Firefox | `--y:1;}--x:1` keeps `--x` (spec, Chromium: dropped) |
+| `!important` inside a block left open at the end of the input counts | WebKit | `--x:{!important` → `{` important (spec, Chromium: value `{!important}`) |
+| `element.style` re-serializes a value with an escape from its tokens, lossily | WebKit | `--x:1e3\20 ` → `1000\ ` (integer, was a number); `-\->` → `-->` (a `<CDC-token>`); `1\65 3` → `1e3` (a number, was a dimension) |
+
+The last one is a serialization deviation, not a parsing one, and is the
+only reason our filter's output isn't compared in an engine: in WebKit,
+filter outputs with a `\` (escaped identifiers and units, which
+`serialize.ts` writes on purpose) are skipped by `--skip-known`, since
+`getPropertyValue` doesn't round-trip them and the oracle can't tell what
+WebKit parsed.
 
 ##### Numbers
 
@@ -1519,7 +1539,7 @@ what they return.
 | 2 | Differential vs parse5 (fast-check) | `test/differential.test.ts` |
 | 3 | Browser oracle: tree equality in Chromium/Firefox/WebKit | `fuzz/browser-oracle.ts` |
 | 3 | Browser deep-nesting behavior vs ours | `fuzz/depth-probe.ts` |
-| 4 | Execution oracle: safe output never executes in Chromium (innerHTML and page source) | `fuzz/xss-oracle.ts` (`pnpm fuzz:xss`) |
+| 4 | Execution oracle: safe output never executes in Chromium/Firefox/WebKit (innerHTML and page source) | `fuzz/xss-oracle.ts` (`pnpm fuzz:xss`) |
 | 1 | WPT sanitizer-api through the public API, ratchet baseline | `test/sanitizer-api-wpt.test.ts`, `test/sanitizer-api-html.test.ts` |
 | 2 | Public API properties: idempotence, stable reparse, nothing "remove unsafe" removes, URL/style policies by the WHATWG `URL` parser | `test/api-properties.test.ts` |
 | 0 | CSS: css-parsing-tests and WPT css-syntax (ported), ratchet baselines | `test/css-parsing-tests.test.ts`, `test/css-wpt.test.ts` |
@@ -1533,11 +1553,13 @@ Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
 
 CI (`.github/workflows/ci.yml`), on every PR and push: `typecheck`, `test`,
 `build`; the three gates (`bench:memory --check`, `bench --check`,
-`bench:complexity --check`); and short Chromium runs of `fuzz:browser`,
-`fuzz:css` (5,000 each, `--skip-known`) and `fuzz:xss` (1,000) with fixed
-seeds. Nightly the same oracles run with random seeds (printed in the log)
-and longer budgets (100,000, 100,000, 10,000); findings are uploaded as an
-artifact. Firefox and WebKit are not in CI yet.
+`bench:complexity --check`); and short runs of `fuzz:browser`, `fuzz:css`
+(5,000 each, `--skip-known`) and `fuzz:xss` (1,000) with fixed seeds, each
+in Chromium, Firefox and WebKit (Playwright 1.56.1: Chromium 141, Firefox
+142, WebKit 26; about a minute in all). Nightly the same oracles run with
+random seeds (printed in the log) and longer budgets (100,000, 100,000,
+10,000); findings are uploaded as an artifact. `--skip-known` applies each
+engine's own list of documented deviations.
 
 ### Speed and complexity gates
 
@@ -1592,7 +1614,7 @@ must be linear. Listed today (not fixed; exponent ≈ 2 for all):
 | `</x>` in SVG under N `<g>` (sanitize, parser) | foreign content's end-tag loop walks the whole stack |
 | N `<option>` in `<select>` (parser only; sanitize is linear) | quadratic in the parser's DOM |
 
-### Execution oracle (`pnpm fuzz:xss`, Chromium 141)
+### Execution oracle (`pnpm fuzz:xss`, Chromium 141, Firefox 142, WebKit 26)
 
 `fuzz/xss-oracle.ts` sanitizes inputs with `createSanitizer` under three
 configs (the default; an extension-heavy one with `$urls` hosts, `tokens`
@@ -1621,6 +1643,22 @@ Results (step 5): seeds 11 and 12, 10,000 generated inputs each (8,399 and
 6,977 distinct outputs (default / extensions / permissive), each in both
 modes: **0 executions**, no main-frame navigation; ~65 s per seed.
 
+**Firefox and WebKit** (`--browsers`, default all three). No DevTools
+Debugger there, so every page is also served with a report-only CSP of
+`script-src 'none'` and the init script records `securitypolicyviolation`
+events: they fire for each inline script, handler and `javascript:` URL the
+page runs, in every engine (with the payload changed to `void 0`, so no
+hook fires, the control still sees 18–22 of 25 vectors in Firefox and
+20–22 in WebKit). WebKit's `page.evaluate` goes through `eval`, so the eval
+and `Function` hooks ignore the harness's own commands. Raw vectors that
+don't execute: in Firefox, `<svg><set>` animating `href` (innerHTML) and
+the same ones as Chromium; in WebKit, the same ones as Chromium. Results:
+seed 1, 1,000 inputs, and seed 11, 5,000 inputs, every config and mode:
+**0 executions** in either. In the `extensions` and `permissive` configs a
+few outputs (22 and 27 of ~2,400 and ~5,800 at seed 11) navigate the main
+frame to a relative `https://oracle.test/page/…` URL in both: link
+activation the harness's click cancellation doesn't stop; not execution.
+
 ### parse5 as an oracle
 
 parse5 8.0.1 deviates from the spec where Chromium agrees with us, so
@@ -1633,7 +1671,7 @@ mode" taking an SVG/MathML `template` for HTML, and `&#xD;` (CR) counted
 as non-whitespace in table text. The filters keep 93% of the inputs that
 pass the existing blind-spot filter.
 
-### Browser oracle findings (Chromium 141.0.7390.37, Playwright 1.56.1)
+### Browser oracle findings (Chromium 141.0.7390.37, Firefox 142.0.1, WebKit 26.0; Playwright 1.56.1)
 
 `pnpm fuzz:browser --browsers chromium --runs 20000` (several seeds, and
 200k with `--seed 100`): every divergence is one of these Chromium
@@ -1654,6 +1692,26 @@ runs still report them); each was confirmed with `--probe`.
 | Adoption agency inner loop stops after 3 iterations (old spec); the spec removes later nodes from the formatting list instead | `<b><em><o><f><o><aside></b></em>` → `aside > em > b` (spec: `aside > b`) |
 | Fragment parsing never clones the selected option into `<selectedcontent>` (the spec's option-popped hook has no connectedness check) | `<select><button><selectedcontent></button><option>X` → empty (spec: `"X"`) |
 | No content patching (`<template for>`) | contents stay in the template |
+
+**Firefox 142.0.1 and WebKit 26.0** (`--browsers firefox,webkit`, seeds
+1–8, 2,000–20,000 inputs each; `KNOWN_DEVIATIONS` in
+`fuzz/browser-oracle.ts`). Every divergence is one of these deviations,
+each confirmed with `--probe` and checked against the other engines;
+none is a bug of ours. Both share Chromium's processing-instruction
+deviation; WebKit also shares `<` + U+0000, `<search>` and `<![CDATA[` at
+integration points.
+
+| Deviation | Engine | Example (engine; spec, and the other engines) |
+|---|---|---|
+| No customizable `<select>` (the old "in select" mode) | Firefox, WebKit | `<select><p>` → `<select>` alone (spec, Chromium: `p` inside) |
+| A breakout start tag in foreign content in fragment parsing is inserted as foreign (pre-2023 spec: the "fragment case" rule) | Firefox | `<svg><p>` → `svg p` inside `svg` (spec: HTML `p` after `svg`) |
+| `innerHTML` in a document without a browsing context parses with scripting on | Firefox | scripting off: `<noscript><p>x` → text `<p>x` (spec: a `p` element) |
+| `<form>` in table modes is ignored whenever a template is open (older rule; parse5 too) | Firefox | `<template><table><form>` → no `form` (spec, WPT `template.dat`: kept) |
+| "tr in table scope" in "in row" isn't stopped by an inner `template` | Firefox | `<template><tr><template><td><tr>` → a second `tr` in the outer template (spec: ignored) |
+| `<nobr>` with a `nobr` in scope but before a marker: the adoption agency's "any other end tag" fallback isn't run | Firefox | `<nobr><table><object></table><nobr>x` → nested `nobr` (spec: siblings) |
+| `&#` at the end of the input after a numeric reference repeats that reference's character | Firefox | `&#65&#` → `AA` (spec: `A&#`) |
+| A DOCTYPE in "in table text" is dropped without flushing the pending whitespace | Firefox | `<table> <!DOCTYPE>x` → `" x"` before the table (spec: `"x"` before, `" "` in it) |
+| A valueless attribute named `on…` ending a `<br>` start tag is dropped | WebKit | `<br onx>` → `<br>` (spec: `onx=""`; `<br onx class=a>` keeps it) |
 
 **Deep nesting.** Chromium caps the stack, not the DOM: when the stack of
 open elements already holds more than 512 elements, a new node is attached

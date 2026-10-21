@@ -169,8 +169,8 @@ pnpm bench:memory     # allocation per call, leaks, peak/retained memory, footpr
 pnpm bench:memory --check   # ours only: fail on memory threshold violations (CI)
 pnpm bench --check          # public API speed vs. bench/speed-baseline.json (CI)
 pnpm bench:complexity --check  # hostile inputs must scale linearly (CI)
-pnpm fuzz:xss               # execution oracle: sanitized output in Chromium never runs script
-pnpm fuzz:css --skip-known  # CSS browser oracle (Chromium)
+pnpm fuzz:xss               # execution oracle: sanitized output never runs script (Chromium, Firefox, WebKit)
+pnpm fuzz:css --skip-known  # CSS browser oracle (Chromium, Firefox, WebKit)
 ```
 
 ## Testing strategy
@@ -184,18 +184,18 @@ browsers are the final judge.
 | 1 | WPT tree-construction suite (1,870 cases × scripting on/off) with a ratchet baseline | `pnpm test` | Every PR |
 | 1 | WPT Sanitizer API suite (`.dat` cases and the `.html` runners' cases) through the public API, ratchet baseline; the DOM-free `.html` tests ported | `pnpm test` | Every PR |
 | 2 | Property tests: our tree == parse5's tree on generated inputs; sanitizer output is idempotent and reparses to the vetted tree (generated inputs × configs × contexts); safe output never contains what "remove unsafe" removes; URL and style policies re-checked with the WHATWG `URL` parser; mXSS regressions | `pnpm test` (`FC_RUNS=50000` for more) | Every PR |
-| 3 | Browser oracle: our tree == Chromium/Firefox/WebKit tree; divergences minimized to `fuzz/findings/` | `pnpm fuzz:browser --runs 20000` | Short on PRs, long nightly |
-| 4 | Execution oracle: safe output inserted into Chromium (innerHTML and page source), events fired, links clicked; nothing may execute | `pnpm fuzz:xss --runs 10000` | Short on PRs, long nightly |
+| 3 | Browser oracle: our tree == Chromium/Firefox/WebKit tree; divergences minimized to `fuzz/findings/`; `--skip-known` skips each engine's documented deviations | `pnpm fuzz:browser --skip-known --runs 20000` | Short on PRs, long nightly |
+| 4 | Execution oracle: safe output inserted into Chromium/Firefox/WebKit (innerHTML and page source), events fired, links clicked; nothing may execute | `pnpm fuzz:xss --runs 10000` | Short on PRs, long nightly |
 | 1 (CSS) | css-parsing-tests (91 cases) and WPT css-syntax (326 ported tests), each with a ratchet baseline of reasoned exceptions | `pnpm test` | Every PR |
 | 2 (CSS) | CSS properties: serialization re-tokenizes identically, filter idempotent, no disallowed URL scheme (checked with the WHATWG `URL` parser), injection regressions | `pnpm test` | Every PR |
-| 3 (CSS) | CSS browser oracle: Chromium's `element.style` == our parse, and our filter output reads back as vetted | `pnpm fuzz:css --skip-known --runs 20000` | Short on PRs, long nightly |
+| 3 (CSS) | CSS browser oracle: Chromium/Firefox/WebKit's `element.style` == our parse, and our filter output reads back as vetted | `pnpm fuzz:css --skip-known --runs 20000` | Short on PRs, long nightly |
 | — | Memory gate: allocation per call, leaks, retained memory within `THRESHOLDS` | `pnpm bench:memory --check` | Every PR |
 | — | Speed gate: the public API on the bench corpus within 2× its reference score, timed relative to an in-process calibration workload | `pnpm bench --check` | Every PR |
 | — | Complexity gate: ~50 hostile inputs at N, 2N, 4N scale linearly; known super-linear cases in a ratchet list (`bench/complexity-known.json`) | `pnpm bench:complexity --check` | Every PR |
 
 CI (`.github/workflows/ci.yml`) runs all of these on every PR and push (the
-browser oracles in Chromium, short and with fixed seeds) and the oracles
-with long budgets and random seeds nightly. Gate methods:
+browser oracles in Chromium, Firefox and WebKit, short and with fixed
+seeds) and the oracles with long budgets and random seeds nightly. Gate methods:
 [ARCHITECTURE.md, "Speed and complexity gates"](docs/ARCHITECTURE.md#speed-and-complexity-gates).
 
 ### The ratchet baseline
@@ -239,6 +239,5 @@ refresh with `pnpm update-css-parsing-tests [sha]`.
 ## Not yet built
 
 - Fast paths beyond the plain-output one (input with no `<` or `&`
-  returned as is, "already clean" input returned without copying),
-  nightly multi-browser fuzzing (CI runs Chromium only)
+  returned as is, "already clean" input returned without copying)
 - `<style>` stylesheets (style attributes are supported)

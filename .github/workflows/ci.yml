@@ -1,6 +1,7 @@
 # Every PR and push: tests, build, the memory/speed/complexity gates, and
-# short browser-oracle runs with fixed seeds (reproducible). Nightly: the
-# oracles with random seeds and longer budgets (the seed is in the log).
+# short browser-oracle runs in Chromium, Firefox and WebKit with fixed seeds
+# (reproducible). Nightly: the oracles with random seeds and longer budgets
+# (the seed is in the log).
 # See README "Testing strategy" and docs/ARCHITECTURE.md "Verification".
 name: CI
 
@@ -54,6 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NIGHTLY: ${{ github.event_name == 'schedule' }}
+      BROWSERS: chromium,firefox,webkit
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -62,21 +64,21 @@ jobs:
           node-version: 22.22.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - name: Tree oracle (Chromium)
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Tree oracle
         run: |
-          if [ "$NIGHTLY" = true ]; then pnpm fuzz:browser --browsers chromium --skip-known --runs 100000
-          else pnpm fuzz:browser --browsers chromium --skip-known --runs 5000 --seed 1; fi
-      - name: CSS oracle (Chromium)
+          if [ "$NIGHTLY" = true ]; then pnpm fuzz:browser --browsers $BROWSERS --skip-known --runs 100000
+          else pnpm fuzz:browser --browsers $BROWSERS --skip-known --runs 5000 --seed 1; fi
+      - name: CSS oracle
         if: ${{ !cancelled() }}
         run: |
-          if [ "$NIGHTLY" = true ]; then pnpm fuzz:css --skip-known --runs 100000
-          else pnpm fuzz:css --skip-known --runs 5000 --seed 1; fi
-      - name: Execution oracle (Chromium)
+          if [ "$NIGHTLY" = true ]; then pnpm fuzz:css --browsers $BROWSERS --skip-known --runs 100000
+          else pnpm fuzz:css --browsers $BROWSERS --skip-known --runs 5000 --seed 1; fi
+      - name: Execution oracle
         if: ${{ !cancelled() }}
         run: |
-          if [ "$NIGHTLY" = true ]; then pnpm fuzz:xss --runs 10000
-          else pnpm fuzz:xss --runs 1000 --seed 1; fi
+          if [ "$NIGHTLY" = true ]; then pnpm fuzz:xss --browsers $BROWSERS --runs 10000
+          else pnpm fuzz:xss --browsers $BROWSERS --runs 1000 --seed 1; fi
       - name: Upload findings
         if: failure()
         uses: actions/upload-artifact@v4

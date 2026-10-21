@@ -1594,8 +1594,9 @@ reading; see "Public API (step 5): implementation" in section 3):
 10. Extension values convert as WebIDL would convert their types, like the
     spec members: lists (`allow`, `schemes`, `hosts`, `properties` and its
     pattern lists) take any iterable object (a string is not an object:
-    `TypeError`); records (`$setAttributes`, `properties` as a map) take
-    any object's own enumerable string keys (a `Map` is an empty record);
+    `TypeError`); name -> value maps (`$setAttributes`, `properties` as a
+    map) are our own fields and take plain objects only (a `Map`, array or
+    class instance throws `TypeError` rather than reading as empty);
     dictionaries (`$urls`, `$value`, style policies) take any object
     (`null` is empty), reading known members, and unknown own enumerable
     keys still throw. `properties` is the list form if it is iterable, else

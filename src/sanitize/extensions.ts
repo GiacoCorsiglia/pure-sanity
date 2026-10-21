@@ -51,7 +51,7 @@
 //   `attributes` throws (storeConfig in ./stored.ts). No modifier switches
 //   between the allow-list and remove-list modes, so it stays consistent.
 
-import { dictionary, toRecord, toSequence } from './config.ts'
+import { dictionary, toSequence } from './config.ts'
 import { HTML_NS } from './constants.ts'
 
 // ---- Public extension types ----
@@ -375,6 +375,18 @@ const RULE_KEYS: Record<string, Set<string>> = {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => (typeof v === 'object' && v !== null) || typeof v === 'function'
+/** A plain object: a null or Object.prototype (any realm) prototype; not a class instance, array, Map or function. */
+const isPlainObject = (v: unknown): v is Record<string, unknown> => {
+  if (typeof v !== 'object' || v === null) return false
+  const proto = Object.getPrototypeOf(v) as object | null
+  return proto === null || Object.getPrototypeOf(proto) === null
+}
+/** Our own name -> value fields: a plain object's own enumerable string keys (not WebIDL's any-object record). */
+function plainRecord(v: unknown, where: string, expected: string): [string, unknown][] {
+  if (!isPlainObject(v)) fail(where, `expected ${expected} (a plain object)`)
+  if (Object.getOwnPropertySymbols(v).some((k) => Object.prototype.propertyIsEnumerable.call(v, k))) fail(where, 'symbol keys are not names')
+  return Object.entries(v)
+}
 const isIterable = (v: unknown): boolean => isObject(v) && typeof (v as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function'
 
 function fail(where: string, message: string): never {
@@ -499,10 +511,11 @@ function stylePolicy(v: Record<string, unknown>, where: string): StylePolicy {
   let properties: string[] | Record<string, Pattern[]>
   // (sequence<DOMString> or record<DOMString, sequence<Pattern>>): an iterable object is the list.
   if (isIterable(props)) properties = strings(props, `${where}.properties`)
-  else if (isObject(props)) {
+  else {
     // fromEntries defines properties, so a '__proto__' key stays a key (and is rejected below).
-    properties = Object.fromEntries(toRecord(props, `${where}.properties`, (x, k) => strings(x, `${where}.properties[${JSON.stringify(k)}]`)))
-  } else fail(where, 'properties: expected an iterable object of names or an object of name -> patterns')
+    const entries = plainRecord(props, `${where}.properties`, 'an iterable object of names or an object of name -> patterns')
+    properties = Object.fromEntries(entries.map(([k, x]) => [k, strings(x, `${where}.properties[${JSON.stringify(k)}]`)]))
+  }
   for (const name of Array.isArray(properties) ? properties : Object.keys(properties)) {
     if (name.startsWith('--') ? name.length === 2 : !STANDARD_PROPERTY.test(name)) {
       fail(`${where}.properties`, `${JSON.stringify(name)} is not a lowercase property name or a custom property`)
@@ -539,10 +552,8 @@ function valueRule(raw: unknown, attribute: { name: string; namespace: string | 
 const SET_ATTRIBUTE_NAME = /^[a-z_:][a-z0-9_:.-]*$/
 
 function setAttributes(v: unknown, where: string): [string, string][] {
-  // record<DOMString, DOMString>: any object's own enumerable string keys.
-  if (!isObject(v)) fail(where, 'expected an object of name -> value')
   const out: [string, string][] = []
-  for (const [raw, value] of toRecord(v, where, (x) => x)) {
+  for (const [raw, value] of plainRecord(v, where, 'an object of name -> value')) {
     const name = raw.replace(/[A-Z]+/g, (u) => u.toLowerCase())
     if (!SET_ATTRIBUTE_NAME.test(name)) fail(where, `${JSON.stringify(raw)} is not a supported attribute name`)
     if (out.some(([n]) => n === name)) fail(where, `${JSON.stringify(raw)} is set twice`)

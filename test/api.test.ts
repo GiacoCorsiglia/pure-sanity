@@ -1199,29 +1199,23 @@ describe('extension values convert as WebIDL types do', () => {
     // A Map is iterable, so it is a list (of [key, value] pairs, which are not strings).
     bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Map([['color', ['red']]]) } }] })
   })
-  test('records: any object\'s own enumerable string keys', () => {
-    class Attrs {
-      rel = 'nofollow'
-      get title() {
-        return 'inherited getters are not own keys'
-      }
-    }
+  test('records ($setAttributes, properties as an object): plain objects only', () => {
     const hidden = Object.defineProperty({ rel: 'nofollow' }, 'title', { value: 'x', enumerable: false })
-    for (const set of [new Attrs(), hidden, Object.assign(Object.create({ title: 'proto' }) as object, { rel: 'nofollow' })]) {
+    for (const set of [hidden, Object.assign(Object.create(null) as object, { rel: 'nofollow' })]) {
       const s = use({ elements: [{ name: 'a', $setAttributes: set }] } as unknown as SanitizerConfig)
       expect(s.sanitizeUnsafe('<a>x</a>')).toBe('<a rel="nofollow">x</a>')
       expect((config(s.sanitizer).elements as { $setAttributes: unknown }[])[0]!.$setAttributes).toEqual({ rel: 'nofollow' })
     }
-    // A Map has no own enumerable keys: an empty record, as in WebIDL.
-    expect(use({ elements: [{ name: 'a', $setAttributes: new Map([['rel', 'x']]) }] } as unknown as SanitizerConfig).sanitizeUnsafe('<a>x</a>')).toBe('<a>x</a>')
-    // An enumerable Symbol key throws (its DOMString conversion does).
+    class Attrs {
+      rel = 'nofollow'
+    }
+    // A Map, a class instance or an array is not a plain object: TypeError, not a silently empty record.
+    for (const set of [new Map([['rel', 'x']]), new Attrs(), [['rel', 'x']]]) bad({ elements: [{ name: 'a', $setAttributes: set }] })
     bad({ elements: [{ name: 'a', $setAttributes: { [Symbol('x')]: 'y' } }] })
-    // properties as a record: a class instance (not iterable) works too.
     class Props {
       color = ['red']
     }
-    const r = use({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Props() } }] } as unknown as SanitizerConfig)
-    expect(r.sanitize('<p style="color:red;color:blue">x</p>')).toBe('<p style="color: red;">x</p>')
+    bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Props() } }] })
   })
   test('dictionaries: any object, reading known members; unknown own enumerable keys still throw', () => {
     class Policy {

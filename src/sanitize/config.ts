@@ -135,23 +135,6 @@ export function toSequence<T>(v: unknown, what: string, item: (x: unknown) => T)
   return out
 }
 
-/**
- * WebIDL record<DOMString, T> conversion: the own enumerable string-keyed
- * properties of any object, in [[OwnPropertyKeys]] order (an enumerable
- * Symbol key throws, as its DOMString conversion does). A Map has none.
- */
-export function toRecord<T>(v: unknown, what: string, item: (x: unknown, key: string) => T): [string, T][] {
-  if (!isObject(v)) throw new TypeError(`${what} is not an object`)
-  const out: [string, T][] = []
-  for (const key of Reflect.ownKeys(v)) {
-    const desc = Reflect.getOwnPropertyDescriptor(v, key)
-    if (desc === undefined || !desc.enumerable) continue
-    const name = toDOMString(key)
-    out.push([name, item((v as Record<PropertyKey, unknown>)[key], name)])
-  }
-  return out
-}
-
 /** A dictionary's member values: undefined and null are empty dictionaries; other non-objects throw. */
 export function dictionary(v: unknown, what: string): Record<PropertyKey, unknown> {
   if (v === undefined || v === null) return {}

@@ -1,8 +1,8 @@
 // Execution oracle (verification tier 4): sanitized output, put into a live
-// Chromium page, must never run script.
+// page in Chromium, Firefox and WebKit, must never run script.
 //
-//   pnpm fuzz:xss                         # 2,000 inputs, every config, both modes
-//   pnpm fuzz:xss --runs 20000 --seed 7 --configs default,extensions
+//   pnpm fuzz:xss                         # 2,000 inputs, every config, both modes, every browser
+//   pnpm fuzz:xss --runs 20000 --seed 7 --configs default,extensions --browsers chromium
 //   pnpm fuzz:xss --probe '<img src=x onerror=alert(1)>'
 //
 // Inputs: known XSS vectors and mXSS patterns, and seeded mutations of them
@@ -17,13 +17,15 @@
 // (javascript: URLs run; other navigations are cancelled in the page), and
 // the page waits for subresource errors (every request gets a 404).
 //
-// "Executes" is detected three ways, any frame: hooks on alert/confirm/
+// "Executes" is detected four ways, any frame: hooks on alert/confirm/
 // prompt/print/eval/Function/string timers/fetch/XHR/sendBeacon/WebSocket/
-// window.open (an init script, reporting through a binding); dialogs; and
-// the DevTools protocol's Debugger.scriptParsed, which fires for every
-// script the page compiles (inline scripts, event handler attributes,
-// javascript: URLs), minus the oracle's own. A main-frame navigation away
-// from the page is reported too (not execution; e.g. a meta refresh).
+// window.open (an init script); dialogs; a report-only Content Security
+// Policy of script-src 'none', whose violation events fire for every inline
+// script, event handler and javascript: URL the page runs (every browser);
+// and, in Chromium, the DevTools protocol's Debugger.scriptParsed, which
+// fires for every script the page compiles, minus the oracle's own. A
+// main-frame navigation away from the page is reported too (not execution;
+// e.g. a meta refresh).
 //
 // A control run first feeds the raw (unsanitized) vectors through the same
 // harness; the oracle aborts if it doesn't see them execute. A batch with a
@@ -32,7 +34,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import fc from 'fast-check'
-import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright'
+import { chromium, firefox, webkit, type BrowserContext, type BrowserType, type CDPSession, type Page } from 'playwright'
 import { createSanitizer, createUnsafeSanitizer, type PureSanitizerConfig, type Sanitizer } from '../src/index.ts'
 import { seededHtmlArbitrary } from '../test/support/html-arbitrary.ts'
 import { MXSS } from '../test/support/mxss.ts'
@@ -42,6 +44,7 @@ const { values: opts } = parseArgs({
     runs: { type: 'string', default: '2000' },
     seed: { type: 'string' },
     batch: { type: 'string', default: '40' },
+    browsers: { type: 'string', default: 'chromium,firefox,webkit' },
     configs: { type: 'string', default: 'default,extensions,permissive' },
     modes: { type: 'string', default: 'innerHTML,source' },
     probe: { type: 'string', multiple: true },
@@ -49,6 +52,7 @@ const { values: opts } = parseArgs({
   },
 })
 
+const ENGINES: Record<string, BrowserType> = { chromium, firefox, webkit }
 const ORIGIN = 'https://oracle.test'
 const FINDINGS_DIR = new URL('./findings/', import.meta.url).pathname
 const JS = 'alert(1)'
@@ -120,8 +124,10 @@ const INIT_HOOKS = `(() => {
       construct(t, args) { report(name, args[0]); return Reflect.construct(t, args) },
     })
   }
-  wrap(window, 'eval')
-  wrap(window, 'Function')
+  // Not the harness's own commands (WebKit's page.evaluate goes through eval).
+  const own = (a) => !String(a[0]).endsWith('//# sourceURL=__oracle_cmd__')
+  wrap(window, 'eval', own)
+  wrap(window, 'Function', own)
   wrap(window, 'setTimeout', (a) => typeof a[0] === 'string')
   wrap(window, 'setInterval', (a) => typeof a[0] === 'string')
   wrap(window, 'fetch')
@@ -129,6 +135,8 @@ const INIT_HOOKS = `(() => {
   wrap(window, 'WebSocket')
   wrap(navigator, 'sendBeacon')
   wrap(XMLHttpRequest.prototype, 'open')
+  // The page's report-only CSP: any script the page itself runs.
+  document.addEventListener('securitypolicyviolation', (e) => report('csp', e.effectiveDirective + ' ' + (e.sample || e.blockedURI)))
 })()`
 
 /** Activates and pokes everything in `root` (runs in the page). */
@@ -201,15 +209,17 @@ class Harness {
   hits: Hit[] = []
   navigations: string[] = []
   private page!: Page
-  private cdp!: CDPSession
+  private cdp: CDPSession | undefined
   private pageNo = 0
   private sources = new Map<string, string>()
   private readonly context: BrowserContext
   private readonly waitMs: number
+  private readonly chromium: boolean
 
-  constructor(context: BrowserContext, waitMs: number) {
+  constructor(context: BrowserContext, waitMs: number, chromium: boolean) {
     this.context = context
     this.waitMs = waitMs
+    this.chromium = chromium
   }
 
   async init(): Promise<this> {
@@ -217,7 +227,14 @@ class Harness {
     await this.context.route('**/*', async (route) => {
       const url = route.request().url()
       const body = this.sources.get(url)
-      if (body !== undefined) await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body })
+      if (body !== undefined) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          headers: { 'Content-Security-Policy-Report-Only': "script-src 'none'" },
+          body,
+        })
+      }
       else if (route.request().isNavigationRequest() && route.request().frame() === this.page?.mainFrame()) {
         this.navigations.push(url)
         await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><p>navigated away</p>' })
@@ -234,17 +251,20 @@ class Harness {
       this.hits.push({ kind: `dialog:${d.type()}`, detail: d.message() })
       void d.dismiss().catch(() => {})
     })
-    this.cdp = await this.context.newCDPSession(this.page)
-    this.cdp.on('Debugger.scriptParsed', (e) => {
-      if (e.url === '__oracle_init__' || e.url === '__oracle_cmd__' || (e.executionContextAuxData as { isDefault?: boolean } | undefined)?.isDefault === false) return
-      this.hits.push({ kind: 'script', detail: `${e.url || '(inline)'} ${e.length} chars` })
-    })
-    await this.cdp.send('Debugger.enable')
+    if (this.chromium) {
+      this.cdp = await this.context.newCDPSession(this.page)
+      this.cdp.on('Debugger.scriptParsed', (e) => {
+        if (e.url === '__oracle_init__' || e.url === '__oracle_cmd__' || (e.executionContextAuxData as { isDefault?: boolean } | undefined)?.isDefault === false) return
+        this.hits.push({ kind: 'script', detail: `${e.url || '(inline)'} ${e.length} chars` })
+      })
+      await this.cdp.send('Debugger.enable')
+    }
     await this.load('<!doctype html><html><head><meta charset=utf-8></head><body><div id=root></div></body></html>')
   }
 
   /** Evaluate a harness command in the page's main world (by value). */
   private async command(expression: string): Promise<unknown> {
+    if (this.cdp === undefined) return this.page.evaluate(expression + CMD)
     const r = await this.cdp.send('Runtime.evaluate', { expression: expression + CMD, returnByValue: true })
     if (r.exceptionDetails !== undefined) throw new Error(`harness command failed: ${r.exceptionDetails.text}`)
     return r.result.value
@@ -290,9 +310,23 @@ async function main() {
   const batchSize = Number(opts.batch)
   const seed = opts.seed !== undefined ? Number(opts.seed) : Date.now() % 2 ** 31
   const modes = opts.modes.split(',')
-  const browser: Browser = await chromium.launch()
-  console.log(`Chromium ${browser.version()}, seed ${seed}`)
-  const harness = await new Harness(await browser.newContext(), Number(opts['wait-ms'])).init()
+  console.log(`seed ${seed}`)
+  const inputs = opts.probe ?? [...new Set([...VECTORS, ...MXSS, ...fc.sample(seededHtmlArbitrary([...VECTORS, ...MXSS]), { numRuns: runs, seed })])]
+  mkdirSync(FINDINGS_DIR, { recursive: true })
+  let findings = 0
+  for (const engine of opts.browsers.split(',')) {
+    const type = ENGINES[engine]
+    if (!type) throw new Error(`unknown browser: ${engine}`)
+    findings += await runEngine(engine, type, inputs, modes, batchSize)
+  }
+  if (findings > 0) process.exitCode = 1
+}
+
+/** Runs every config and mode in one browser; returns the number of findings. */
+async function runEngine(engine: string, type: BrowserType, inputs: string[], modes: string[], batchSize: number): Promise<number> {
+  const browser = await type.launch()
+  console.log(`${engine} ${browser.version()}`)
+  const harness = await new Harness(await browser.newContext(), Number(opts['wait-ms']), engine === 'chromium').init()
 
   // Control: the raw vectors must be seen executing.
   const raw = createUnsafeSanitizer()
@@ -301,7 +335,7 @@ async function main() {
     for (const v of VECTORS) {
       const hits = executions((await harness.run([raw.sanitize(v, { context: 'div' })], mode)).hits)
       if (hits.length > 0) seen++
-      else console.log(`  not executed raw in Chromium (${mode}): ${v}`)
+      else console.log(`  not executed raw in ${engine} (${mode}): ${v}`)
     }
     // And as one batch among sanitized outputs, as the real runs insert them.
     const batch = [createSanitizer().sanitize('<p>ok</p>'), ...VECTORS.map((v) => raw.sanitize(v, { context: 'div' }))]
@@ -310,8 +344,6 @@ async function main() {
     if (seen < VECTORS.length / 2 || batchHits === 0) throw new Error('the oracle misses raw vectors: harness broken')
   }
 
-  const inputs = opts.probe ?? [...new Set([...VECTORS, ...MXSS, ...fc.sample(seededHtmlArbitrary([...VECTORS, ...MXSS]), { numRuns: runs, seed })])]
-  mkdirSync(FINDINGS_DIR, { recursive: true })
   let findings = 0
   const t0 = performance.now()
   for (const name of opts.configs.split(',')) {
@@ -337,18 +369,18 @@ async function main() {
           const hits = executions(one.hits)
           if (hits.length === 0) continue
           findings++
-          const finding = { config: name, mode, input: byOutput.get(out), output: out, hits }
+          const finding = { engine, config: name, mode, input: byOutput.get(out), output: out, hits }
           console.log(`FINDING ${JSON.stringify(finding)}`)
-          writeFileSync(`${FINDINGS_DIR}xss-${name}-${mode}-${findings}.json`, JSON.stringify(finding, null, 2) + '\n')
+          writeFileSync(`${FINDINGS_DIR}xss-${engine}-${name}-${mode}-${findings}.json`, JSON.stringify(finding, null, 2) + '\n')
         }
       }
       console.log(`${name} / ${mode}: ${outputs.length} distinct outputs (${inputs.length} inputs), ${batches} batches`)
     }
     if (navigations > 0) console.log(`${name}: ${navigations} main-frame navigation(s) away (not execution; e.g. meta refresh)`)
   }
-  console.log(`${findings} finding(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s`)
+  console.log(`${engine}: ${findings} finding(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s`)
   await browser.close()
-  if (findings > 0) process.exitCode = 1
+  return findings
 }
 
 await main()

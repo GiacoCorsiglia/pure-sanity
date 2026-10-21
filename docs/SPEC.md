@@ -1,0 +1,689 @@
+# pure-sanity: specification
+
+pure-sanity is a zero-dependency TypeScript library for sanitizing HTML. It
+implements the browser's [HTML Sanitizer
+API](https://developer.mozilla.org/en-US/docs/Web/API/HTML_Sanitizer_API) as
+faithfully as possible, with one fundamental difference: it takes and
+returns **strings** instead of DOM nodes, so it runs anywhere JavaScript
+does — Node.js, Deno, Bun, workers, and browsers that don't ship the API
+yet. On top of the spec it adds a few restriction features the browser API
+lacks (URL policies, attribute value rules, CSS filtering), all under
+`$`-prefixed config keys the spec can never collide with.
+
+```ts
+import { Sanitizer, sanitize, sanitizeUnsafe } from 'pure-sanity'
+
+// The built-in safe default config:
+sanitize(input)         // ≙ element.setHTML(input)
+sanitizeUnsafe(input)   // ≙ element.setHTMLUnsafe(input): no sanitizing at all
+
+// A custom config:
+const sanitizer = new Sanitizer({ elements: ['p', 'a', 'b'], attributes: ['href'] })
+sanitize(input, { sanitizer })        // ≙ element.setHTML(input, { sanitizer })
+sanitizeUnsafe(input, { sanitizer })  // ≙ element.setHTMLUnsafe(input, { sanitizer })
+
+// Where the output will go (see "Context"):
+sanitize(input, { context: 'tr' })
+```
+
+This document is **normative**: together with the specs it references, it
+determines everything the library does, so that the library could be
+reimplemented from it alone and behave the same. Performance and
+implementation details are out of scope (see `docs/ARCHITECTURE.md`). The
+last section, "Ecosystem compatibility", is informative.
+
+Contents: [The specs](#the-specs) · [API](#api) · [Context](#context) ·
+[Extensions](#extensions) · [Deviations from the specs](#deviations-from-the-specs)
+· [Ecosystem compatibility](#ecosystem-compatibility-informative) ·
+[Appendix: event handler attributes](#appendix-event-handler-attributes)
+
+## The specs
+
+| Spec | Revision followed | Used for |
+|---|---|---|
+| [WHATWG HTML](https://html.spec.whatwg.org/): HTML Sanitizer API ("HTML sanitization"; `Sanitizer`, `SanitizerConfig`, `setHTML`, `setHTMLUnsafe`) | whatwg/html `de953a7` (the sanitizer text is unchanged on `main` as of 2026-10) | Everything about configs: conversion, canonicalization, validity, the `Sanitizer` methods, "get a sanitizer instance from options", "set and filter", "remove unsafe", the built-in safe default configuration |
+| WHATWG HTML: parsing HTML documents | same | Tokenizer, tree construction, the HTML fragment parsing algorithm |
+| WHATWG HTML: serializing HTML fragments | same | The output string |
+| [WHATWG URL](https://url.spec.whatwg.org/) | living standard | Every URL check (`javascript:` detection, `$urls`) |
+| [WebIDL](https://webidl.spec.whatwg.org/) | living standard | Converting arguments: dictionaries, sequences, enums |
+| [CSS Syntax 3](https://drafts.csswg.org/css-syntax-3/) | w3c/csswg-drafts `7b4c69e` (Editor's Draft) | Parsing `style` values for the `style` value rule |
+| [CSSOM 1](https://drafts.csswg.org/cssom-1/) | w3c/csswg-drafts `5823c7a` | The basis for re-serializing filtered `style` values |
+
+Where this document is silent, the spec governs. Where the spec text and
+the [WPT](https://github.com/web-platform-tests/wpt) `sanitizer-api` tests
+disagree, the deviation is listed below.
+
+## API
+
+The package has one entry point, ES modules only, no default export:
+
+```ts
+export class Sanitizer {
+  constructor(config?: SanitizerConfig | 'default')
+  get(): SanitizerConfig
+  allowElement(element): boolean
+  removeElement(element): boolean
+  replaceElementWithChildren(element): boolean
+  allowAttribute(attribute): boolean
+  removeAttribute(attribute): boolean
+  allowProcessingInstruction(pi): boolean
+  removeProcessingInstruction(pi): boolean
+  setComments(allow: boolean): boolean
+  setDataAttributes(allow: boolean): boolean
+  setJavascriptURLs(allow: boolean): boolean
+  removeUnsafe(): boolean
+}
+export function sanitize(html: string, options?: SanitizeOptions): string        // ≙ setHTML
+export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // ≙ setHTMLUnsafe
+
+export interface SanitizeOptions {
+  sanitizer?: Sanitizer | SanitizerConfig | 'default'
+  context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead'
+          | 'tfoot' | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
+}
+
+export interface SanitizerConfig {
+  // The WHATWG SanitizerConfig, unchanged:
+  elements?, removeElements?, replaceWithChildrenElements?,
+  attributes?, removeAttributes?, comments?, dataAttributes?,
+  processingInstructions?, removeProcessingInstructions?, javascriptURLs?
+  // Extensions (see "Extensions"):
+  $urls?: UrlPolicy
+  $onAttributes?: boolean
+  // plus $value on attribute entries and $setAttributes on element entries
+}
+```
+
+### `Sanitizer`
+
+The browser's `Sanitizer` class. Every method runs the spec's algorithm of
+the same name and returns what it returns, with these additions:
+
+- **Arguments** are converted as WebIDL converts the spec's types:
+  `null` as a config is `{}`; list members accept any iterable object (a
+  string is not one: `TypeError`); dictionaries accept any object and read
+  only the members they know. **Unknown keys are ignored at every level**,
+  `$`-prefixed ones included. The `$` extensions follow the same rules
+  (see "Extensions" for their few stricter points).
+- **The constructor** runs "set a configuration" with the spec's
+  *permissive* defaults, then validates. Anything invalid, including
+  invalid extension values, throws `TypeError`. No argument, or
+  `'default'`, gives the built-in safe default configuration. Any other
+  string throws `TypeError` (WebIDL enum conversion: exact match).
+- **The constructor copies its argument**: changing the object afterwards
+  changes nothing. `get()` returns a fresh deep copy of the canonical
+  configuration, lists sorted as the spec's `get()` sorts them, with the
+  `$` data in its validated form (lowercased names and schemes, canonical
+  hosts). `new Sanitizer(s.get())` has the same configuration as `s`.
+- **Modifier arguments** take the same entry shapes as the config,
+  extensions included, and are validated the same way. Extension data
+  belongs to its entry; see "Extensions and the modifiers".
+- **`removeUnsafe()`** is the spec's algorithm, extended to the extension
+  data (see "Extensions and the modifiers").
+- A `Sanitizer` is mutable, like the browser's.
+
+### `sanitize` and `sanitizeUnsafe`
+
+`sanitize(html, options)` is `setHTML(html, options)` and
+`sanitizeUnsafe(html, options)` is `setHTMLUnsafe(html, options)`, applied
+to a virtual element named by `options.context`, returning what the
+element's `innerHTML` would then serialize to (under the output rules
+below). Both run the spec's "get a sanitizer instance from options" with
+*safe* = true and false respectively, then "set and filter":
+
+| `options.sanitizer` | `sanitize` | `sanitizeUnsafe` |
+|---|---|---|
+| absent | the built-in safe default config, then "remove unsafe" | nothing removed: parse and serialize only |
+| `'default'` | same as absent | the built-in safe default config (without "remove unsafe", which it already satisfies) |
+| a dictionary `c` | `c` with the spec's *restrictive* defaults, then "remove unsafe" | `c` with the spec's *permissive* defaults |
+| a `Sanitizer` `s` | `s`'s configuration, then "remove unsafe" applied to a copy (`s` never changes) | `s`'s configuration as is |
+
+Because a `Sanitizer` fills in defaults permissively when it's built, the
+two ways of passing a config differ where the config leaves a default
+open, exactly as in the browser: `sanitize(h, { sanitizer: new
+Sanitizer({ elements: ['p'] }) })` keeps comments and `data-*`
+attributes; `sanitize(h, { sanitizer: { elements: ['p'] } })` removes
+them. A dictionary is validated on every call, with that call's defaults:
+`{ attributes: ['data-x'] }` is valid for `sanitize` and throws `TypeError`
+from every `sanitizeUnsafe` call (the permissive default `dataAttributes:
+true` conflicts with a listed `data-*` attribute).
+
+"Remove unsafe" here is the extended version (see "Extensions and the
+modifiers"), so `sanitize` always applies the extensions' safety rules too.
+
+**Errors.** `sanitize` and `sanitizeUnsafe` throw `TypeError` only for:
+
+- `html` that is not a string;
+- `options` that is not an object, `null` or `undefined`;
+- a `sanitizer` that is not one of this library's `Sanitizer` objects (a
+  brand check: subclasses pass, lookalikes and a browser's native
+  `Sanitizer` don't), a plain object (prototype `Object.prototype` or
+  `null`), `null` (meaning `{}`) or `'default'`;
+- a dictionary `sanitizer` that is invalid for the call (see above);
+- a `context` outside the list (exact lowercase strings).
+
+Unknown keys in `options` are ignored.
+
+**Output.** The result is the HTML fragment serialization of the
+sanitized children, with the additions in "Deviations from the specs" §1
+and §2, and it is **verified**: parsing the result in the same context
+yields exactly the tree that was serialized (see "The round-trip check").
+When that cannot be achieved, or the input is hostile (§3), the result is
+`''`. `''` is never an error; nothing is thrown for content.
+
+## Context
+
+In the browser, the element you call `setHTML` on decides how the input is
+parsed: the spec runs the HTML fragment parsing algorithm with that element
+as the *context element*. A `<td>x</td>` set into a `<tr>` stays a cell;
+set into a `<div>`, the parser drops the stray `<td>` tags and only `x`
+remains. A `<b>` set into a `<textarea>` is just text.
+
+pure-sanity returns a string, so you say where the string will go:
+`options.context` names the element the output will be inserted into. It
+is the fragment parsing context, both for sanitizing and for the round-trip
+check, so the guarantee "this string parses to the tree we checked" holds
+only when the output is inserted into an element of that kind.
+
+The list holds every context whose fragment parsing differs from `body`'s
+(insertion mode, tokenizer state or form element pointer) and that output
+can sensibly go into. Every other element (`div`, `p`, `li`, `section`,
+custom elements, …) parses exactly like `body`: use `'body'`, the default.
+
+| `context` | Parses like |
+|---|---|
+| `body` (default) | ordinary flow content |
+| `html` | content parses into `<head>` and `<body>`; the output is `<head>…</head><body>…</body>` |
+| `form` | `body`, but the form element pointer is set, so nested `<form>` start tags are ignored |
+| `table`, `caption`, `colgroup`, `tbody`, `thead`, `tfoot`, `tr`, `td`, `th` | the matching table insertion modes |
+| `select` | "in select" |
+| `template` | template contents |
+| `textarea`, `title` | RCDATA: everything is text; markup comes out escaped |
+| `script` | script data. `sanitize` returns `''` (`setHTML` does nothing on a `<script>`); `sanitizeUnsafe` returns the input as raw script text, as `setHTMLUnsafe` would insert it |
+
+Deliberately absent: `style`, `xmp`, `iframe`, `noembed`, `noframes`,
+`plaintext`, `noscript` (raw text that isn't HTML), and `head`, `frameset`.
+Foreign (SVG, MathML) contexts are not supported.
+
+## Extensions
+
+Extensions are config keys starting with `$`. WebIDL identifiers can't
+contain `$`, so the spec can never define one: extensions never collide
+with spec keys, and a config with `$` keys can be passed to a browser's
+`setHTML`, which ignores them. All extensions only **restrict** what the
+spec config would keep, except `$setAttributes`, which adds content the
+config's author wrote.
+
+Shared rules:
+
+- **Patterns.** Wherever an extension takes a `Pattern`, it is a string
+  matched against the whole value: either exact, or a glob in which every
+  `*` matches any run of characters, possibly empty (`'lang-*'`).
+  Matching is case-sensitive; `*` cannot be escaped; there is no RegExp.
+- **Types.** Lists take any iterable object. Name → value maps
+  (`$setAttributes`, the object form of `properties`) take plain objects
+  only: a `Map`, array or class instance throws `TypeError`. List items
+  and map values must be strings and flags booleans (no coercion:
+  `relative: 'false'` throws).
+- **URLs.** Wherever a URL is checked, its scheme is found as the WHATWG
+  URL parser would find it: leading and trailing C0 controls and spaces
+  stripped, ASCII tabs and newlines removed, then `ALPHA *(ALPHA / DIGIT
+  / "+" / "-" / ".") ":"`, ASCII-lowercased. A value with no scheme is
+  *protocol-relative* if it starts with two slashes, either `/` or `\`
+  (`//h`, `\\h`, `/\h`), and otherwise *relative*.
+
+### `$urls`: a URL policy
+
+```ts
+$urls?: UrlPolicy
+
+interface UrlPolicy {
+  schemes?: string[]          // allowed schemes, no colon: ['https', 'mailto']
+  relative?: boolean          // '/a', 'a', '#x', '?q'. Default true
+  protocolRelative?: boolean  // '//host/…'. Default true
+  hosts?: string[]            // 'example.com', '*.example.com', 'example.com:8080'
+}
+```
+
+The default policy for every URL-valued attribute and for URLs inside
+`style` values. A value is allowed when:
+
+1. **Scheme.** It has a scheme listed in `schemes`; if `schemes` is unset,
+   any scheme except `javascript`. Entries are ASCII-lowercased; one with
+   a colon (`'https:'`) or that isn't a scheme throws `TypeError`.
+   `'javascript'` in `schemes` is ignored by `sanitize` (as
+   `javascriptURLs` is) and honored by `sanitizeUnsafe`.
+2. **Relative / protocol-relative.** A relative value needs `relative`
+   (default true); a protocol-relative one needs `protocolRelative`
+   (default true).
+3. **Hosts.** If `hosts` is set, an absolute or protocol-relative value
+   must parse with the WHATWG URL parser (protocol-relative values against
+   the base `https:`) and match an entry. Relative values aren't
+   host-checked (they stay on the page's host). Values that don't parse,
+   or have no host (`mailto:`, `data:`), are rejected.
+   - An entry is a host, or `*.` and a host (any subdomain of that host,
+     not the host itself), optionally followed by `:port`. Entries are
+     canonicalized with the URL parser: `'WWW.Example.COM'` →
+     `'www.example.com'`, `'bücher.de'` → `'xn--bcher-kva.de'`, `'0x7f.1'`
+     → `'127.0.0.1'`, `':08080'` → `':8080'`. IPv6 hosts are bracketed
+     (`'[::1]:8080'`). An entry with a scheme, path, query, fragment,
+     credentials, a `*` anywhere but a leading `*.`, or a port that is
+     empty, not ASCII digits, or above 65535, throws `TypeError`.
+   - An entry **without a port** matches only URLs whose port is empty
+     after parsing (none written, or the scheme's default): `example.com`
+     matches `https://example.com:443/` but not `https://example.com:8080/`.
+   - An entry **with a port** matches URLs whose port is that port, written
+     or as the scheme's default. An entry keeps a default port the URL
+     parser would drop: `'example.com:443'` matches `https://example.com/`
+     and `http://example.com:443/`, but not `http://example.com/`.
+
+**Where `$urls` applies.** By attribute name, on any element:
+
+- **One URL:** `href`, `xlink:href`, `src`, `action`, `formaction`, `cite`,
+  `poster`, `background`, `longdesc`, `data`, `codebase`, `manifest`,
+  `dynsrc`, `lowsrc`, `classid`, `icon`.
+- **A list of URLs:** `srcset` and `imagesrcset` (URLs extracted as HTML's
+  "parse a srcset attribute" does); `ping` and `archive` (separated by
+  ASCII whitespace). If **any** URL in the list fails, the whole attribute
+  is removed.
+- **CSS:** `style`, and the SVG presentation attributes that take `url()`:
+  `fill`, `stroke`, `clip-path`, `mask`, `filter`, `marker-start`,
+  `marker-mid`, `marker-end`, `cursor`. These go through the CSS filter
+  (see `$value` `style`) with every property allowed and the URL policy
+  applied to every URL. A presentation attribute containing `(` is
+  re-serialized; one containing `;`, `{` or `}` is removed.
+- With `$urls` set (or any `url` rule), SVG animations of `href`
+  (`attributeName` naming an `href`) are removed even when
+  `javascriptURLs` would allow them.
+
+A failing attribute is removed. `$urls` still applies to an attribute
+whose `$value` rule is `exact` or `tokens`; a `url` rule replaces it, and
+a `style` rule's `urls` replaces it inside that style value. Without
+`$urls`, only the spec's `javascript:` rule applies.
+
+### `$value`: attribute value rules
+
+```ts
+attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['btn', 'btn-*'] } }]
+```
+
+Goes on an attribute entry, global or per element. An attribute has one
+entry, so it has at most one rule; as in the spec, an attribute can't be
+listed both globally and on an element (`TypeError`). A rule on an
+element's entry applies to that element only. The attribute must first be
+allowed by the spec config; the rule can then only remove it or narrow its
+value. A `type` that is missing or unknown throws `TypeError`; members of
+other types are ignored.
+
+| `type` | Members | Effect |
+|---|---|---|
+| `exact` | `allow: Pattern[]` | Keep the attribute only if its whole value matches a pattern |
+| `tokens` | `allow: Pattern[]` | Split the value on ASCII whitespace; keep tokens matching a pattern, joined by single spaces; remove the attribute if none remain |
+| `url` | the `UrlPolicy` members | The value is one URL under this policy, which replaces `$urls` for this attribute. Valid on any attribute (e.g. a custom `data-src`) |
+| `style` | `properties`, `urls?`, `important?` | Only on `style` (else `TypeError`): filter the value as CSS declarations, below |
+
+**`style` rule.**
+
+```ts
+interface StylePolicy {
+  properties: string[] | Record<string, Pattern[]>
+  urls?: UrlPolicy      // default: $urls; neither: any scheme but javascript
+  important?: boolean   // keep `!important`. Default true
+}
+```
+
+The value is parsed as a list of declarations (CSS Syntax 3, "parse a
+list of declarations"). Each declaration is kept only if:
+
+1. Its name (escape-decoded; ASCII-lowercased unless it is a custom
+   property) is listed in `properties`. Names in `properties` must be
+   lowercase standard property names or custom properties (`--x`);
+   anything else, including `--` alone, throws `TypeError`.
+2. If `properties` is a map, its canonical re-serialized value (below)
+   matches one of the property's patterns (`[]` allows no value).
+3. It passes the CSS filter in "Deviations from the specs" §4.
+4. Every URL in it passes the URL policy.
+
+`important: false` drops `!important` from kept declarations. If no
+declaration is kept, the attribute is removed. The output is the kept
+declarations re-serialized canonically (§4), never the source text.
+
+### `$setAttributes`: attributes to set
+
+```ts
+elements: [{ name: 'a', attributes: ['href'], $setAttributes: { rel: 'noopener', target: '_blank' } }]
+```
+
+Goes on an element entry. On every kept element of that name, after
+filtering, sets each attribute, overwriting a parsed one of the same
+name. Names must match `[a-z_:][a-z0-9_:.-]*`, ASCII case-insensitive, and
+are lowercased, then adjusted as the parser would adjust them for SVG and
+MathML elements (`viewbox` → `viewBox`, `xlink:title`). A name set twice
+throws `TypeError`; values must be strings.
+
+The author wrote these values, so they are trusted: they are not checked
+against `$value` or `$urls`. But `sanitize` silently skips the entries
+"remove unsafe" would remove (as it silently drops a listed `onclick`):
+a name starting with `on`, a value whose URL scheme is `javascript` (on any
+attribute), or an `attributeName` value naming an `href` (any prefix:
+`href`, `xlink:href`, `zlink:href`). `sanitizeUnsafe` sets them all.
+
+### `$onAttributes`: unknown event handlers
+
+```ts
+$onAttributes?: boolean  // default true
+```
+
+Whether attributes whose names start with `on`, and that **no list
+names**, are allowed. `false` removes them. It only means something
+without a global `attributes` allowlist (where unlisted attributes are
+removed anyway); a config with both `attributes` and `$onAttributes`
+throws `TypeError`, as the spec rejects `dataAttributes` without
+`attributes`. "Starts with `on`" is the attribute's local name in the null
+namespace (parsed HTML names are lowercase). This also catches
+non-standard names such as `onboarding`; list them on an element to keep
+them.
+
+"Remove unsafe" sets it to `false`, so `sanitize` always drops unlisted
+`on*` attributes. Why: see "Deviations from the specs" §2.
+
+### Extensions and the modifiers
+
+- Extension data belongs to its entry: `$value` to an attribute entry,
+  `$setAttributes` to an element entry. `$urls` and `$onAttributes` are
+  top-level, and only `removeUnsafe()` touches them.
+- A modifier that takes an entry replaces the existing entry wholesale,
+  data included: `allowAttribute('href')` when `href` has a `$value`
+  drops the rule and returns `true`; passing the identical entry returns
+  `false`. The spec's fix-ups of per-element lists move entries with their
+  data. Removing an entry removes its data.
+- Under a global remove list there is no entry to hold the data:
+  `allowAttribute` with a `$value` under `removeAttributes`, and
+  `allowElement` with `$setAttributes` under `removeElements`, change
+  nothing and return `false` (as the spec's `allowElement` does for
+  per-element lists there).
+- **`removeUnsafe()`** runs the spec's algorithm, then, in remove-list
+  mode, sets `$onAttributes: false`; removes `'javascript'` from every
+  `schemes` list (`$urls`, `url` rules, `style` rules' `urls`); and deletes
+  the `$setAttributes` entries `sanitize` would skip. It returns `true` if
+  anything changed. This is exactly what `sanitize` applies to its copy,
+  so after `s.removeUnsafe()`, `sanitizeUnsafe(h, { sanitizer: s })`
+  equals `sanitize(h, { sanitizer: s })` for every `h` and every context
+  but `script`.
+
+## Deviations from the specs
+
+Everything below is a place where the output differs from what a browser
+following the specs would produce with the same config. All of them make
+the output stricter or are forced by producing a string.
+
+### 1. Because the output is a string
+
+**The round-trip check.** A browser sanitizes a tree it then inserts
+directly. We hand back a string that something else parses later, and
+HTML parsing is not a pure function of the serialization: some trees
+serialize to strings that parse back differently (the basis of "mutation
+XSS"). So every output is verified:
+
+1. Sanitize: parse `html` in the context with the sanitizer configuration,
+   then serialize under the rules of this document.
+2. Parse the output again in the same context with no sanitizer and
+   compare it with the tree that was serialized: equal under
+   `isEqualNode`, except that adjacent serialized text nodes may become
+   one, `<template>` `for` attributes are never compared (they are never
+   emitted), and the reparsed children of `<selectedcontent>` are ignored
+   (the parser fills it in). Equal: return the output.
+3. Otherwise, sanitize the *output* again (step 1 with the output as
+   input) and repeat. After 4 sanitize passes without a match, or as soon
+   as a pass returns its own input unchanged, return `''`.
+
+Only trees no HTML string can produce reach `''` this way (for example a
+table part the config moved out of its table); ordinary input matches on
+the first pass.
+
+**Serializer rules.** In addition to the spec's serialization algorithm:
+
+- `&` in attribute values is always written `&amp;`. (Nothing in the
+  output is copied from the input unescaped.)
+- U+000D (CR) is written `&#13;` in text and attribute values: a raw CR
+  parses back as LF.
+- An extra LF is written after the start tag of `<pre>`, `<textarea>` and
+  `<listing>` when the first child is text starting with LF: the parser
+  drops the first LF there.
+- Elements whose content is text only (`style`, `script`, `xmp`,
+  `iframe`, `noembed`, `noframes`, `plaintext`, `noscript`, `textarea`,
+  `title`, and a context that is one of them) keep only their text
+  children. Raw text containing `</` or `<!--` is dropped (it could end
+  the element early or start a script escape), except directly under a
+  raw-text context, where no end tag follows it.
+- A comment that wouldn't tokenize back as one comment (containing `-->`
+  or `--!>`, or starting with `>` or `->`) is dropped.
+- An element is dropped, with its descendants, unless the parser, seeing
+  its start tag as a child of its serialized parent, would create it in
+  the same namespace and keep it a child there. (HTML parent, none, or an
+  HTML integration point: `svg` → SVG, `math` → MathML, otherwise HTML.
+  MathML text integration point: `mglyph` and `malignmark` → MathML,
+  otherwise as HTML. `annotation-xml` without the HTML flag: `svg` → SVG.
+  Other foreign parents: the HTML breakout tags, and `font` with `color`,
+  `face` or `size`, can't be children, except directly under a foreign
+  context; everything else takes the parent's namespace.)
+- `<plaintext>`: its text, then the output ends.
+
+**Not provided** (DOM-only): `Document.parseHTML` and `parseHTMLUnsafe`,
+`appendHTML` and the other insertion methods, declarative shadow roots,
+the `is` value, Trusted Types integration. The parser has no script
+engine: no script runs, `document.write` does nothing, custom elements are
+plain elements.
+
+### 2. Because we must assume the worst about the browser reading the output
+
+The output will be parsed by a browser we don't know — possibly older or
+newer than the specs we follow, possibly with scripting on.
+
+- **Unlisted `on*` attributes** are removed by `sanitize` (via
+  `$onAttributes: false`, set by "remove unsafe"). The spec removes only
+  the event handlers it knows, which is complete for the browser running
+  `setHTML`, but a browser reading our output later may know handlers our
+  list doesn't.
+- **Event handler list.** "Remove unsafe" removes the attributes in the
+  [appendix](#appendix-event-handler-attributes): HTML's index of event
+  handler content attributes, plus handlers other specs add or Chromium
+  recognizes.
+- **Navigating URL attributes.** `javascript:` URLs are removed (unless
+  `sanitizeUnsafe` with `javascriptURLs: true`) from `a` and `area`
+  `href`, `form` `action`, `button` and `input` `formaction`, SVG `a`
+  `href` and `xlink:href`, and MathML `href` and `xlink:href`. The spec
+  lists only `a` `href` among HTML elements; WPT expects the rest.
+- **Unparsable `javascript:` URLs.** On those same attributes, a value is
+  also removed when the URL parser fails on it but it starts with
+  `javascript:` as the parser reads it (see "Extensions", URLs), e.g.
+  `javascript://exa mple/%0Aalert(1)`. The spec keeps it (WHATWG browsers
+  won't navigate to it); lenient consumers might run it.
+- **SVG `href` animations.** An `attributeName` naming `href` with any
+  prefix (`zlink:href`, not just `xlink:href`) is treated as an `href`
+  animation, as WPT expects: a document can bind any prefix to XLink.
+- **Scripting is assumed on**: `<noscript>` content parses as raw text, as
+  in a browser with JavaScript enabled. Its text is kept only if it
+  contains no `<`, `&` or CR, so it means the same with scripting off.
+- **Processing instructions are never output**, and `for` is removed from
+  every HTML `<template>`. The current HTML spec parses `<?target data?>`
+  into processing instruction nodes for *content patching* (2025), which
+  can move content out of inert templates into the live page. No browser
+  ships it: today's browsers parse a processing instruction as a comment,
+  so keeping one would also break the round trip. The
+  `processingInstructions` keys are accepted and validated but have no
+  effect on output.
+- **`<selectedcontent>` is written empty.** The parser fills it with a
+  clone of the selected `<option>`, as the spec says; browsers refill it
+  themselves, and Chromium doesn't clone for `innerHTML`.
+- **`<command>`** (an unknown element in the spec, void in Chromium) is
+  written `<command></command>` without children.
+
+### 3. Hostile input protection
+
+- **Depth.** Any node more than 256 levels below the fragment root is
+  dropped with its descendants; text counts as a level. Chromium
+  reparents nodes beyond 512 open elements, so deeper output would parse
+  differently there; 256 leaves headroom for wherever the output is
+  inserted. Parsing itself handles any depth exactly.
+- **Node budget** *(specified; not yet implemented)*. If parsing would
+  create more than 16 × the input's length + 1,024 nodes, the result is
+  `''`. Certain inputs make the spec's parser re-create formatting
+  elements over and over (44 KB → 4 million nodes); ordinary documents
+  create far fewer nodes than characters.
+
+### 4. CSS
+
+The browser Sanitizer API does not process CSS: an allowed `style`
+attribute or `<style>` element keeps its content unchanged, and so does
+ours unless a `style` rule or `$urls` applies. The CSS handling is
+therefore entirely part of the extensions; these are its rules where it
+goes beyond CSS Syntax 3 and CSSOM.
+
+**Parsing** follows CSS Syntax 3 exactly ("parse a list of declarations";
+at-rules are dropped). One reading of an ambiguity: the `unicode-range`
+descriptor is re-tokenized from the source of its *final* value, after
+`!important` is removed and whitespace trimmed (the draft's literal
+wording would put `!important` back into the value).
+
+**Filter.** A declaration is dropped if:
+
+- its name is `behavior`, `-ms-behavior`, `-moz-binding`,
+  `-webkit-binding`, `-o-link` or `-o-link-source` (legacy ways to bind
+  script);
+- its value is not a valid `<declaration-value>` (a bad string or URL, an
+  unmatched closing bracket, a top-level `!`), or is empty and the name is
+  not a custom property;
+- outside custom properties, its value contains a `{}` block or a
+  unicode-range;
+- it contains a function named `expression` (escape-decoded, any case, any
+  vendor prefix);
+- it contains a non-ASCII or `\` delimiter token;
+- a `<url-token>`, or a string argument of `url()`, `src()`, `image()` or
+  `image-set()` (any vendor prefix, any depth), fails the URL policy;
+- one of those URL functions contains `var()`, `env()`, `attr()`,
+  `inherit()` or a custom function (`--f()`), which could assemble a URL
+  we never see.
+
+A custom property may hold a string such as `"javascript:x"`: CSS cannot
+use it as a URL except through `url(var(…))`, which is dropped.
+
+**Serialization** (canonical; may change, see "Output stability"): each
+kept declaration is `name: value` or `name: value !important`, followed by
+`;`, joined by single spaces. Values are serialized from the parsed
+component values with CSSOM's "serialize an identifier" and "serialize a
+string", and CSS Syntax 3's `/**/` insertion between token pairs, plus:
+
+- code points ≥ U+0080 that aren't ident code points are escaped;
+- `<url-token>`s stay unquoted;
+- a unit that reads as an exponent has its `e` escaped (`1\65 3`);
+- numbers keep their source text;
+- `/**/` is also inserted between a `<` and a `!` delimiter, and the
+  identifier `--` is written `-\-`;
+- spaces and backslashes in identifiers are hex-escaped;
+- runs of whitespace collapse to one space; unclosed blocks are closed.
+
+### 5. Everything else
+
+- **Config entries are compared by name and namespace** (duplicates,
+  contains, intersection, removal), as WPT and browsers do; the spec's map
+  equality would also compare an element entry's attribute lists.
+- **Two spec checks can't be reached from a string** and are not
+  implemented: "map[belowNode] exists" in the insertion target
+  redirection, and the adoption agency's host-including ancestor check
+  across template contents.
+- **Customizable `<select>`**: cloning the selected option into
+  `<selectedcontent>` happens immediately, not in a microtask (the output
+  writes `<selectedcontent>` empty anyway).
+
+### Output stability
+
+Where the spec defines the output (the HTML fragment serialization
+algorithm), output is stable byte for byte. The rules this document adds
+on top (the serializer rules in §1 and §2, and the CSS serialization in §4)
+may change in a later version, as long as the output stays safe and passes
+the round-trip check.
+
+### Known test differences
+
+| Suite | Not passing | Why |
+|---|---|---|
+| WPT `sanitizer-api` | 11 runs | Trees no HTML string can produce: `''` (§1) |
+| | 11 runs | Processing instructions are never output (§2) |
+| | 7 tests | `Document.parseHTML`, `appendHTML` and friends: not provided (§1) |
+| | 1 test | Default config: the spec lists a MathML `a` this WPT copy predates |
+| html5lib tree construction | 6 | Need script execution (§1) |
+| SimonSapin/css-parsing-tests | 20 | The suite predates the current CSS Syntax draft |
+| WPT `css/css-syntax` | 6 | `unicode-range` split by comments: WPT tests the older grammar |
+
+## Platform
+
+ES2022, ES modules only. Requires only the `URL` and `TextDecoder`
+globals: no Node.js APIs, no DOM. Node.js ≥ 22.12 (`require()` of the ESM
+build works there).
+
+## Ecosystem compatibility (informative)
+
+pure-sanity is not a drop-in replacement for DOMPurify or sanitize-html,
+but covers the same ground. Features that require running user code
+during sanitizing (hooks, callbacks, transforms) are not offered: they
+prevent the single-pass, allocation-light design, and the spec has none.
+
+| Need | DOMPurify | sanitize-html | pure-sanity |
+|---|---|---|---|
+| Allowed elements | `ALLOWED_TAGS`, `ADD_TAGS` | `allowedTags` | `elements` (spec) |
+| Forbidden elements | `FORBID_TAGS` | (not listing them) | `removeElements` (spec) |
+| Keep content of removed element | `KEEP_CONTENT` (default on) | the default for disallowed tags | `replaceWithChildrenElements` (spec); unlisted elements are removed *with* their content |
+| Allowed attributes | `ALLOWED_ATTR`, `ADD_ATTR` | `allowedAttributes` | `attributes`, per-element `attributes` (spec) |
+| `data-*` attributes | `ALLOW_DATA_ATTR` | `data-*` in `allowedAttributes` | `dataAttributes` (spec) |
+| Comments | — | removed | `comments` (spec) |
+| URL schemes | `ALLOWED_URI_REGEXP` | `allowedSchemes`, `allowedSchemesByTag` | `$urls.schemes`, `$value: { type: 'url' }` per attribute |
+| Allowed hosts | (hook) | `allowedIframeHostnames`, `allowedScriptHostnames` | `$urls.hosts`, per attribute via `type: 'url'` |
+| Class allowlist | (hook) | `allowedClasses` | `$value: { type: 'tokens' }` on `class` |
+| Inline style filtering | (none) | `allowedStyles` (regex) | `$value: { type: 'style' }` (globs, parsed CSS, URLs checked) |
+| Force attributes (`rel="noopener"`) | (hook) | `transformTags` | `$setAttributes` |
+| Allow scripts/iframes | `ADD_TAGS` | `allowVulnerableTags` | `sanitizeUnsafe` with an allowlist |
+| Hooks, `transformTags`, `exclusiveFilter`, `textFilter` | ✓ | ✓ | not supported |
+| DOM output (`RETURN_DOM`) | ✓ | — | not supported (strings only) |
+| Escape or unwrap unlisted tags (`disallowedTagsMode`) | — | ✓ | not supported: unlisted elements are removed with their content, as in the spec; list them in `replaceWithChildrenElements` to keep content |
+| Tag renaming | — | `transformTags` | not supported |
+| Parser options (`xmlMode`, …) | — | `parser` | not supported: always the HTML parser |
+| `<style>` stylesheet sanitizing | — | — | not supported: an allowed `<style>` is kept unchanged, as in the spec |
+| Nesting limit | — | `nestingLimit` | fixed at 256 (§3) |
+
+## Appendix: event handler attributes
+
+The attributes "remove unsafe" removes as event handler content attributes:
+
+HTML: `onabort` `onafterprint` `onauxclick` `onbeforeinput` `onbeforematch`
+`onbeforeprint` `onbeforetoggle` `onbeforeunload` `onblur` `oncancel`
+`oncanplay` `oncanplaythrough` `onchange` `onclick` `onclose` `oncommand`
+`oncontextlost` `oncontextmenu` `oncontextrestored` `oncopy` `oncuechange`
+`oncut` `ondblclick` `ondrag` `ondragend` `ondragenter` `ondragleave`
+`ondragover` `ondragstart` `ondrop` `ondurationchange` `onemptied` `onended`
+`onerror` `onfocus` `onformdata` `onhashchange` `oninput` `oninvalid`
+`onkeydown` `onkeypress` `onkeyup` `onlanguagechange` `onload`
+`onloadeddata` `onloadedmetadata` `onloadstart` `onmessage`
+`onmessageerror` `onmousedown` `onmouseenter` `onmouseleave` `onmousemove`
+`onmouseout` `onmouseover` `onmouseup` `onoffline` `ononline` `onpagehide`
+`onpagereveal` `onpageshow` `onpageswap` `onpaste` `onpause` `onplay`
+`onplaying` `onpopstate` `onprogress` `onratechange` `onrejectionhandled`
+`onreset` `onresize` `onscroll` `onscrollend` `onsecuritypolicyviolation`
+`onseeked` `onseeking` `onselect` `onslotchange` `onstalled` `onstorage`
+`onsubmit` `onsuspend` `ontimeupdate` `ontoggle` `onunhandledrejection`
+`onunload` `onvolumechange` `onwaiting` `onwebkitanimationend`
+`onwebkitanimationiteration` `onwebkitanimationstart`
+`onwebkittransitionend` `onwheel`
+
+Other specs and Chromium: `onanimationcancel` `onanimationend`
+`onanimationiteration` `onanimationstart` `onbeforecopy` `onbeforecut`
+`onbeforepaste` `onbeforexrselect` `oncontentvisibilityautostatechange`
+`onfocusin` `onfocusout` `onfullscreenchange` `onfullscreenerror`
+`ongotpointercapture` `onlostpointercapture` `onpointercancel`
+`onpointerdown` `onpointerenter` `onpointerleave` `onpointermove`
+`onpointerout` `onpointerover` `onpointerrawupdate` `onpointerup`
+`onscrollsnapchange` `onscrollsnapchanging` `onsearch`
+`onselectionchange` `onselectstart` `ontouchcancel` `ontouchend`
+`ontouchmove` `ontouchstart` `ontransitioncancel` `ontransitionend`
+`ontransitionrun` `ontransitionstart` `onwebkitfullscreenchange`
+`onwebkitfullscreenerror`

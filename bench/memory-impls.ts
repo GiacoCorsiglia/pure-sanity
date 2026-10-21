@@ -2,7 +2,10 @@
 // a measurement process imports only the library it measures (its import
 // cost and retained state never pollute another's numbers).
 
-export type ImplKind = 'tokenize' | 'parse' | 'sanitize'
+export type ImplKind = 'tokenize' | 'parse' | 'sanitize' | 'css-tokenize' | 'css-parse' | 'css-filter'
+
+/** CSS implementations take style attribute values (CSS_CORPUS), not HTML. */
+export const isCss = (kind: ImplKind) => kind.startsWith('css-')
 
 export interface Impl {
   name: string
@@ -17,7 +20,10 @@ export interface Impl {
 }
 
 const SRC_INDEX = new URL('../src/index.ts', import.meta.url).href
+const SRC_PARSER = new URL('../src/parser-entry.ts', import.meta.url).href
 const SRC_TOKENIZER = new URL('../src/tokenizer/index.ts', import.meta.url).href
+// The CSS module is internal (not exported from src/index.ts yet).
+const SRC_CSS = new URL('../src/css/index.ts', import.meta.url).href
 
 // Ours is "ready" once a call no longer throws NotImplementedError, so
 // parseFragment and sanitize join every measurement as they land.
@@ -50,9 +56,62 @@ export const IMPLS: Impl[] = [
       }
     },
   },
-  { name: 'ours: parseFragment', ours: true, kind: 'parse', load: (from = SRC_INDEX) => ours(from, 'parseFragment') },
-  // TODO: if sanitize ships as createSanitizer(config).sanitize, load it here.
-  { name: 'ours: sanitize', ours: true, kind: 'sanitize', load: (from = SRC_INDEX) => ours(from, 'sanitize') },
+  { name: 'ours: parseFragment', ours: true, kind: 'parse', load: (from = SRC_PARSER) => ours(from, 'parseFragment') },
+  {
+    // The public API: createSanitizer() (the safe default), compiled once.
+    name: 'ours: sanitize',
+    ours: true,
+    kind: 'sanitize',
+    async load(from = SRC_INDEX) {
+      const { createSanitizer } = (await import(from)) as typeof import('../src/index.ts')
+      const s = createSanitizer()
+      return (html) => s.sanitize(html)
+    },
+  },
+  {
+    name: 'ours: css tokenize',
+    ours: true,
+    kind: 'css-tokenize',
+    async load(from = SRC_CSS) {
+      const { CssTokenizer } = (await import(from)) as typeof import('../src/css/index.ts')
+      const tok = new CssTokenizer()
+      return (s) => {
+        tok.reset(s)
+        let n = 0
+        while (tok.next() !== 0) n++
+        return n
+      }
+    },
+  },
+  {
+    name: 'ours: css filter',
+    ours: true,
+    kind: 'css-filter',
+    async load(from = SRC_CSS) {
+      const { CssFilter, CompiledCssPolicy } = (await import(from)) as typeof import('../src/css/index.ts')
+      const { CSS_BENCH_PROPERTIES } = await import('./corpus.ts')
+      const filter = new CssFilter()
+      const policy = new CompiledCssPolicy({ properties: CSS_BENCH_PROPERTIES })
+      return (s) => filter.filter(s, policy)
+    },
+  },
+  {
+    // sanitize-html's CSS parser, through sanitize-html's own dependency.
+    name: 'postcss parse + stringify',
+    ours: false,
+    kind: 'css-parse',
+    async load() {
+      const { createRequire } = await import('node:module')
+      const postcss = createRequire(createRequire(import.meta.url).resolve('sanitize-html'))('postcss') as { parse(s: string): { toString(): string } }
+      return (s) => {
+        try {
+          return postcss.parse(s).toString()
+        } catch {
+          return '' // rejects some invalid CSS a browser recovers from
+        }
+      }
+    },
+  },
   {
     name: 'htmlparser2 tokenize',
     ours: false,

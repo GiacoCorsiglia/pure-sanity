@@ -9,8 +9,9 @@
 //
 // --probe prints the browser's tree next to ours for the given inputs and
 // exits, without fuzzing; --probe-file takes a JSON array of inputs instead.
-// --skip-known leaves out inputs that can hit a documented Chromium deviation
-// from the spec (KNOWN_CHROMIUM_DEVIATIONS), so what remains is actionable.
+// --skip-known doesn't compare, in each engine, inputs that can hit one of
+// that engine's documented deviations from the spec (KNOWN_DEVIATIONS), so
+// what remains is actionable.
 //
 // Each divergence is minimized and written to fuzz/findings/. Exit code 1 if
 // anything diverged.
@@ -20,7 +21,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import fc from 'fast-check'
 import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } from 'playwright'
-import { NotImplementedError, parseFragment } from '../src/index.ts'
+import { NotImplementedError, parseFragment } from '../src/parser-entry.ts'
 import { loadSuite } from '../test/support/dat.ts'
 import { seededHtmlArbitrary } from '../test/support/html-arbitrary.ts'
 import { ours as oursImpl, reference as referenceImpl } from '../test/support/run-tree.ts'
@@ -46,39 +47,102 @@ const LEGACY_REFS = Object.keys(JSON.parse(readFileSync(new URL('../scripts/data
   .filter((k) => !k.endsWith(';'))
   .map((k) => k.slice(1))
 
-// Where Chromium 141 (Playwright 1.56.1) deviates from the current spec,
-// each confirmed with --probe; see docs/ARCHITECTURE.md ("Browser oracle
-// findings") for the evidence. Inputs matching any of these are skipped by
-// --skip-known.
-const KNOWN_CHROMIUM_DEVIATIONS: [string, (s: string) => boolean][] = [
-  ['processing instructions are bogus comments (pre-PI tokenizer)', (s) => /<\?/.test(s)],
-  ['"<" followed by U+0000 yields "<\uFFFD" in body text', (s) => /<\u0000/.test(s)],
-  [
-    'a legacy named reference followed by an alphanumeric is decoded in attribute values when any ";" follows later in the input',
-    (s) => new RegExp(`&(?:${LEGACY_REFS.join('|')})[0-9A-Za-z][\\s\\S]*;`).test(s),
-  ],
-  ['"<!" + a partial "DOCTYPE" is dropped, with text pending before it', (s) => /<!d(?!octype)/i.test(s)],
-  ['<command> is a void element', (s) => /<command\b/i.test(s)],
-  ['<search> is not in the special category', (s) => /<search\b/i.test(s)],
-  ['<![CDATA[ at an HTML or MathML text integration point is a bogus comment', (s) => /<!\[CDATA\[/.test(s) && /<(?:svg|math)\b/i.test(s)],
-  ['fragment parsing never clones the selected option into <selectedcontent>', (s) => /<selectedcontent\b/i.test(s)],
-  [
-    '"in template" handles base, basefont, bgsound, noframes and title as "any other start tag"',
-    (s) => /<template\b/i.test(s) && /<(?:base|basefont|bgsound|noframes|title)\b/i.test(s),
-  ],
-  ['U+0000 after a character reference in a quoted attribute value is kept, not replaced', (s) => /&[\s\S]*\u0000/.test(s)],
+type Known = [string, (s: string, scripting: boolean) => boolean][]
+
+// Deviations from the current spec shared by several engines.
+const PI: Known[number] = ['processing instructions are bogus comments (pre-PI tokenizer)', (s) => /<\?/.test(s)]
+const LT_NUL: Known[number] = ['"<" followed by U+0000 yields "<\uFFFD" in body text', (s) => /<\u0000/.test(s)]
+const SEARCH: Known[number] = ['<search> is not in the special category', (s) => /<search\b/i.test(s)]
+const CDATA: Known[number] = [
+  '<![CDATA[ at an HTML or MathML text integration point is a bogus comment',
+  (s) => /<!\[CDATA\[/.test(s) && /<(?:svg|math)\b/i.test(s),
 ]
+const OLD_SELECT: Known[number] = [
+  'no customizable <select>: the old "in select" insertion mode (only option, optgroup, hr, script and template inside)',
+  (s) => /<select\b/i.test(s),
+]
+
+// Where each engine (Playwright 1.56.1: Chromium 141, Firefox 142, WebKit
+// 26) deviates from the current spec, each confirmed with --probe; see
+// docs/ARCHITECTURE.md ("Browser oracle findings") for the evidence. With
+// --skip-known, an engine doesn't compare inputs matching its list.
+const KNOWN_DEVIATIONS: Record<string, Known> = {
+  chromium: [
+    PI,
+    LT_NUL,
+    [
+      'a legacy named reference followed by an alphanumeric is decoded in attribute values when any ";" follows later in the input',
+      (s) => new RegExp(`&(?:${LEGACY_REFS.join('|')})[0-9A-Za-z][\\s\\S]*;`).test(s),
+    ],
+    ['"<!" + a partial "DOCTYPE" is dropped, with text pending before it', (s) => /<!d(?!octype)/i.test(s)],
+    ['<command> is a void element', (s) => /<command\b/i.test(s)],
+    SEARCH,
+    CDATA,
+    ['fragment parsing never clones the selected option into <selectedcontent>', (s) => /<selectedcontent\b/i.test(s)],
+    [
+      '"in template" handles base, basefont, bgsound, noframes and title as "any other start tag"',
+      (s) => /<template\b/i.test(s) && /<(?:base|basefont|bgsound|noframes|title)\b/i.test(s),
+    ],
+    ['U+0000 after a character reference in a quoted attribute value is kept, not replaced', (s) => /&[\s\S]*\u0000/.test(s)],
+  ],
+  firefox: [
+    PI,
+    OLD_SELECT,
+    [
+      'in fragment parsing, a breakout start tag in foreign content is inserted as a foreign element (pre-2023 spec)',
+      (s) => /<(?:svg|math)\b/i.test(s),
+    ],
+    [
+      'a start tag "form" in table modes is ignored when a template is open (older rule)',
+      (s) => /<template\b/i.test(s) && /<form\b/i.test(s),
+    ],
+    [
+      'in nested templates, a "tr in table scope" check in "in row" is not stopped by the inner template',
+      (s) => /<template\b[\s\S]*<template\b/i.test(s) && /<(?:tr|td|th|tbody|thead|tfoot|caption)\b/i.test(s),
+    ],
+    [
+      '"&#" at the end of the input after an earlier numeric reference repeats that reference\'s character',
+      (s) => /&#[\s\S]*&#$/.test(s),
+    ],
+    [
+      'a DOCTYPE token in "in table text" is dropped without flushing the pending whitespace (it is foster-parented later)',
+      (s) => /<!doctype/i.test(s) && /<(?:table|template)\b/i.test(s),
+    ],
+    [
+      'innerHTML in a document without a browsing context parses with the scripting flag on (<noscript> is raw text)',
+      (s, scripting) => !scripting && /<noscript\b/i.test(s),
+    ],
+  ],
+  webkit: [
+    PI,
+    LT_NUL,
+    SEARCH,
+    CDATA,
+    OLD_SELECT,
+    ['a valueless attribute named "on…" ending a <br> start tag is dropped', (s) => /<br\b[^>]*\son[^\s=/>]*\/?>/i.test(s)],
+  ],
+}
 
 // Deviations no input filter can isolate; recognized on the minimized input.
 const FORMATTING = 'a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u'
-const KNOWN_MINIMIZED: [string, (s: string) => boolean][] = [
-  [
-    // The spec removes the 4th and later formatting elements met in the
-    // adoption agency's inner loop; Chromium stops the loop after 3 steps.
-    'adoption agency inner loop stops after 3 iterations',
-    (s) => new RegExp(`^(?:<[a-z][a-z0-9]*>){6,}(?:</(?:${FORMATTING})>)+$`, 'i').test(s),
+const KNOWN_MINIMIZED: Record<string, Known> = {
+  chromium: [
+    [
+      // The spec removes the 4th and later formatting elements met in the
+      // adoption agency's inner loop; Chromium stops the loop after 3 steps.
+      'adoption agency inner loop stops after 3 iterations',
+      (s) => new RegExp(`^(?:<[a-z][a-z0-9]*>){6,}(?:</(?:${FORMATTING})>)+$`, 'i').test(s),
+    ],
   ],
-]
+  firefox: [
+    [
+      // The spec's adoption agency finds no nobr after the marker and falls
+      // back to "any other end tag", which closes the open nobr.
+      '<nobr> with a nobr in scope but before a marker (applet, marquee, object) leaves the old nobr open',
+      (s) => /<nobr\b[\s\S]*<nobr\b/i.test(s) && /<(?:applet|marquee|object)\b/i.test(s),
+    ],
+  ],
+}
 const FINDINGS_DIR = new URL('./findings/', import.meta.url).pathname
 
 type Mode = { scripting: boolean }
@@ -156,7 +220,8 @@ function browserDump(inputs: string[], scripting: boolean): string[] {
 
 // default-src 'none' keeps inline handlers (e.g. <img onerror>) from running
 // and blocks network fetches while the live document parses with scripting on.
-const PAGE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'">`
+// Inline styles are allowed: Firefox empties a blocked style attribute's value.
+const PAGE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`
 
 async function openPage(browser: Browser): Promise<Page> {
   const page = await browser.newPage()
@@ -249,14 +314,17 @@ async function main() {
   const seeds = loadSuite('tree-construction')
     .filter((c) => c.fields['document-fragment'] === undefined)
     .map((c) => c.fields.data ?? '')
-  let inputs = [...new Set(fc.sample(seededHtmlArbitrary(seeds), { numRuns: runs, seed }))]
-  if (opts['skip-known']) {
-    const before = inputs.length
-    inputs = inputs.filter((s) => !KNOWN_CHROMIUM_DEVIATIONS.some(([, hit]) => hit(s)))
-    console.log(`--skip-known: ${before - inputs.length} of ${before} inputs could hit a known Chromium deviation`)
-  }
+  const inputs = [...new Set(fc.sample(seededHtmlArbitrary(seeds), { numRuns: runs, seed }))]
+  // Per engine and scripting mode, the inputs it doesn't compare (--skip-known).
+  const skipped = engines.map((e) => {
+    const known = KNOWN_DEVIATIONS[e.name] ?? []
+    const skip = (scripting: boolean) => new Set(opts['skip-known'] ? inputs.filter((s) => known.some(([, hit]) => hit(s, scripting))) : [])
+    const [on, off] = [skip(true), skip(false)]
+    if (opts['skip-known']) console.log(`--skip-known: ${on.size} (scripting on) and ${off.size} (off) of ${inputs.length} inputs could hit a known ${e.name} deviation`)
+    return (scripting: boolean) => (scripting ? on : off)
+  })
 
-  console.log(`impl=${implName} seed=${seed} inputs=${inputs.length} browsers=${engines.map((e) => e.name).join(',')}`)
+  console.log(`impl=${implName} seed=${seed} inputs=${inputs.length} browsers=${engines.map((e) => `${e.name} ${e.browser.version()}`).join(', ')}`)
   mkdirSync(FINDINGS_DIR, { recursive: true })
 
   let findings = 0
@@ -282,10 +350,12 @@ async function main() {
         }
 
         for (const [k, engine] of engines.entries()) {
-          if (trees[k] === actual) continue
+          if (trees[k] === actual || skipped[k]!(mode.scripting).has(html)) continue
           const diverges = async (cands: string[]) => {
             const got = await engine.dump(cands, mode)
             return cands.map((c, j) => {
+              // Don't drift into a known deviation while minimizing.
+              if (opts['skip-known'] && KNOWN_DEVIATIONS[engine.name]?.some(([, hit]) => hit(c, mode.scripting))) return false
               try {
                 return impl(c, mode) !== got[j]
               } catch {
@@ -297,9 +367,10 @@ async function main() {
           const key = `${engine.name}:${mode.scripting}:${minimal}`
           if (seen.has(key)) continue
           seen.add(key)
-          const knownAs = opts['skip-known'] ? KNOWN_MINIMIZED.find(([, hit]) => hit(minimal)) : undefined
+          const knownAs = opts['skip-known'] ? KNOWN_MINIMIZED[engine.name]?.find(([, hit]) => hit(minimal, mode.scripting)) : undefined
           if (knownAs) {
-            known.set(knownAs[0], (known.get(knownAs[0]) ?? 0) + 1)
+            const label = `${engine.name}: ${knownAs[0]}`
+            known.set(label, (known.get(label) ?? 0) + 1)
             continue
           }
           findings++
@@ -323,7 +394,7 @@ async function main() {
     }
   }
 
-  for (const [label, n] of known) console.log(`known Chromium deviation (${n} minimized input(s)): ${label}`)
+  for (const [label, n] of known) console.log(`known deviation (${n} minimized input(s)), ${label}`)
   console.log(`\n${findings} divergence(s) written to fuzz/findings/; ${engineDisagreements} input(s) where browsers disagreed with each other.`)
   await Promise.all(engines.map((e) => e.browser.close()))
   process.exitCode = findings > 0 ? 1 : 0

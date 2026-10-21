@@ -7,8 +7,8 @@
 // stores (our buffers) live outside the JS heap, in external memory.
 
 import v8 from 'node:v8'
-import { ADVERSARIAL, CORPUS } from './corpus.ts'
-import { implByName } from './memory-impls.ts'
+import { ADVERSARIAL, CORPUS, CSS_ADVERSARIAL, CSS_CORPUS } from './corpus.ts'
+import { implByName, isCss } from './memory-impls.ts'
 
 export type Task =
   | { kind: 'calibrate' }
@@ -238,6 +238,10 @@ function findCase(name: string): string {
   if (c) return c.html
   const a = ADVERSARIAL.find((x) => x.name === name)
   if (a) return a.make()
+  const css = CSS_CORPUS.find((x) => x.name === name)
+  if (css) return css.css
+  const cssA = CSS_ADVERSARIAL.find((x) => x.name === name)
+  if (cssA) return cssA.make()
   throw new Error(`unknown case: ${name}`)
 }
 
@@ -273,10 +277,12 @@ async function leak(task: Extract<Task, { kind: 'leak' }>): Promise<LeakResult> 
   const fn = await loadImpl(task.impl)
   const fc = (await import('fast-check')).default
   const { htmlArbitrary } = await import('../test/support/html-arbitrary.ts')
-  const inputs = [
-    ...CORPUS.filter((c) => c.html.length < 100_000).map((c) => c.html),
-    ...fc.sample(htmlArbitrary, { numRuns: task.generated, seed: task.seed }),
-  ].map(flatten)
+  const { cssArbitrary } = await import('../test/support/css-arbitrary.ts')
+  const inputs = (
+    isCss(implByName(task.impl).kind)
+      ? [...CSS_CORPUS.filter((c) => c.css.length < 100_000).map((c) => c.css), ...fc.sample(cssArbitrary, { numRuns: task.generated, seed: task.seed })]
+      : [...CORPUS.filter((c) => c.html.length < 100_000).map((c) => c.html), ...fc.sample(htmlArbitrary, { numRuns: task.generated, seed: task.seed })]
+  ).map(flatten)
   // Warm-up passes: JIT, lazy tables and caches reach steady state first.
   const tw = performance.now()
   for (let pass = 0; pass < LEAK_WARM_PASSES && performance.now() - tw < LEAK_WARM_MS; pass++) for (const s of inputs) sink = fn(s)
@@ -311,7 +317,8 @@ async function leak(task: Extract<Task, { kind: 'leak' }>): Promise<LeakResult> 
 async function peak(task: Extract<Task, { kind: 'peak' }>): Promise<PeakResult> {
   const fn = await loadImpl(task.impl)
   // Warm up on small inputs so the call measured below runs optimized code.
-  for (const c of CORPUS.filter((c) => c.html.length < 100_000)) warmUp(fn, c.html)
+  const small = isCss(implByName(task.impl).kind) ? CSS_CORPUS.map((c) => c.css) : CORPUS.map((c) => c.html)
+  for (const s of small.filter((s) => s.length < 100_000)) warmUp(fn, s)
   const input = flatten(findCase(task.case))
   sink = undefined
   await settle()

@@ -11,13 +11,13 @@
 // only the implementation under test, under a heap cap and a time limit.
 
 import { fork, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
-import { ADVERSARIAL, CORPUS } from './corpus.ts'
-import { IMPLS, LEAK_CONTROL, LEAK_CONTROL_BYTES_PER_CALL, type Impl, type ImplKind } from './memory-impls.ts'
+import { ADVERSARIAL, CORPUS, CSS_ADVERSARIAL, CSS_CORPUS } from './corpus.ts'
+import { IMPLS, isCss, LEAK_CONTROL, LEAK_CONTROL_BYTES_PER_CALL, type Impl, type ImplKind } from './memory-impls.ts'
 import type { AllocResult, CalibrationResult, FootprintResult, LeakResult, PeakResult, Task } from './memory-probe.ts'
 
 const KB = 1024
@@ -39,6 +39,11 @@ const THRESHOLDS = {
     parse: () => null,
     // TODO: tighten once sanitize lands. Output string: ≤ 2 bytes per UTF-16 unit.
     sanitize: (_inputLength: number, outputLength: number | null) => 2 * (outputLength ?? 0) + 4 * KB,
+    // The CSS tokenizer is allocation-free like the HTML one; the filter
+    // allocates its output string (and a view to decode it from).
+    'css-tokenize': () => 256,
+    'css-parse': () => null,
+    'css-filter': (_inputLength: number, outputLength: number | null) => 2 * (outputLength ?? 0) + 4 * KB,
   } satisfies Record<ImplKind, (inputLength: number, outputLength: number | null) => number | null>,
   /** Heap growth (after GC, excluding JIT code) allowed across the leak run. */
   leakGrowthBytes: 256 * KB,
@@ -46,6 +51,12 @@ const THRESHOLDS = {
   retainLimitBytes: 4 * MB,
   /** Heap retained after a large call may exceed the retain limit by this much. */
   retainSlackBytes: 256 * KB,
+  /**
+   * sanitize also keeps the serializer's output buffer between calls (up to
+   * 1 Mi UTF-16 units, ARCHITECTURE.md "Serializer"), on top of the tree
+   * builders' retain limit.
+   */
+  serializerRetainBytes: 2 * MB,
 }
 
 const LEAK = { maxCalls: 100_000, budgetMs: 20_000, generated: 2_000, seed: 42 }
@@ -195,8 +206,9 @@ if (sections.has('alloc')) {
 
   heading('1. Allocation per call (bytes; × input size)')
   const alloc: Record<string, (AllocResult | { case: string; error: string })[]> = {}
+  const corpusOf = (impl: Impl) => (isCss(impl.kind) ? CSS_CORPUS.map((c) => ({ name: c.name, length: c.css.length })) : CORPUS.map((c) => ({ name: c.name, length: c.html.length })))
   for (const impl of readyImpls) {
-    const cases = CORPUS.map((x) => x.name)
+    const cases = corpusOf(impl).map((x) => x.name)
     const r = await runProbe<AllocResult>({ kind: 'alloc', impl: impl.name, cases }, youngGenArgs(), CHILD_TIMEOUT_MS.alloc)
     alloc[impl.name] = cases.map((name) => {
       const ok = r.results.find((x) => x.case === name)
@@ -205,15 +217,20 @@ if (sections.has('alloc')) {
       return { case: name, error: err?.message ?? 'no result' }
     })
   }
-  table(
-    ['implementation', ...CORPUS.map((c) => `${c.name} (${bytes(c.html.length)})`)],
-    readyImpls.map((impl) => [
-      impl.name,
-      ...alloc[impl.name]!.map((r) =>
-        'error' in r ? r.error : `${r.gcFree ? '' : '≈ '}${bytes(Math.max(0, r.bytesPerCall))} (${(Math.max(0, r.bytesPerCall) / r.inputLength).toFixed(r.bytesPerCall / r.inputLength < 10 ? 2 : 1)}×)`,
-      ),
-    ]),
-  )
+  for (const css of [false, true]) {
+    const impls = readyImpls.filter((i) => isCss(i.kind) === css)
+    if (impls.length === 0) continue
+    if (css) console.log('\nCSS (style attribute values):\n')
+    table(
+      ['implementation', ...corpusOf(impls[0]!).map((c) => `${c.name} (${bytes(c.length)})`)],
+      impls.map((impl) => [
+        impl.name,
+        ...alloc[impl.name]!.map((r) =>
+          'error' in r ? r.error : `${r.gcFree ? '' : '≈ '}${bytes(Math.max(0, r.bytesPerCall))} (${(Math.max(0, r.bytesPerCall) / r.inputLength).toFixed(r.bytesPerCall / r.inputLength < 10 ? 2 : 1)}×)`,
+        ),
+      ]),
+    )
+  }
   note(
     'Median of GC-free windows (heap + external memory delta ÷ calls). "≈": even one call triggers GCs, so the\n' +
       'number adds back what each GC freed (V8 GCProfiler); the raw delta, a lower bound, is in the JSON.',
@@ -260,7 +277,8 @@ if (sections.has('leak')) {
     }),
   )
   note(
-    `Inputs: the corpus under 100 KB plus ${LEAK.generated} generated documents (test/support/html-arbitrary.ts, seed ${LEAK.seed}),\n` +
+    `Inputs: the corpus under 100 KB plus ${LEAK.generated} generated documents (test/support/html-arbitrary.ts, seed ${LEAK.seed};\n` +
+      'CSS implementations: CSS_CORPUS and test/support/css-arbitrary.ts),\n' +
       `round-robin, after up to 5 warm-up passes. Time-boxed at ${LEAK.budgetMs / 1000} s per implementation. Growth is heap +\n` +
       'external memory after a full GC vs. the post-warm-up baseline. "JIT code": code and trusted spaces, which keep\n' +
       'growing a little while V8 optimizes new paths; the check excludes it.',
@@ -290,14 +308,21 @@ if (sections.has('leak')) {
 
 if (sections.has('peak')) {
   heading('3. Peak and retained memory, large and adversarial inputs')
-  const cases = [CORPUS.find((c) => c.name === 'large rich text')!, ...ADVERSARIAL.map((a) => ({ name: a.name, html: null }))]
+  const cases = [
+    { name: 'large rich text', css: false, make: () => CORPUS.find((c) => c.name === 'large rich text')!.html },
+    ...ADVERSARIAL.map((a) => ({ ...a, css: false })),
+    { name: 'large style', css: true, make: () => CSS_CORPUS.find((c) => c.name === 'large style')!.css },
+    ...CSS_ADVERSARIAL.map((a) => ({ ...a, css: true })),
+  ]
   const peak: Record<string, Record<string, PeakResult | { error: string }>> = {}
   for (const c of cases) {
-    const html = c.html ?? ADVERSARIAL.find((a) => a.name === c.name)!.make()
+    const impls = readyImpls.filter((i) => isCss(i.kind) === c.css)
+    if (impls.length === 0) continue
+    const html = c.make()
     peak[c.name] = {}
     console.log(`### ${c.name} (${bytes(html.length)})\n`)
     const rows: string[][] = []
-    for (const impl of readyImpls) {
+    for (const impl of impls) {
       let r: PeakResult | { error: string }
       if (impl.name === 'isomorphic-dompurify' && html.length > DOMPURIFY_MAX_INPUT) {
         r = { error: `skipped: input > ${bytes(DOMPURIFY_MAX_INPUT)} (jsdom exhausts the heap)` }
@@ -324,10 +349,11 @@ if (sections.has('peak')) {
   )
   report.peak = peak
   for (const impl of readyImpls.filter((i) => i.ours)) {
-    const limit = THRESHOLDS.retainLimitBytes + THRESHOLDS.retainSlackBytes
-    if (impl.kind === 'tokenize') {
+    const limit = THRESHOLDS.retainLimitBytes + THRESHOLDS.retainSlackBytes +
+      (impl.kind === 'sanitize' ? THRESHOLDS.serializerRetainBytes : 0)
+    if (impl.kind === 'tokenize' || impl.kind === 'css-tokenize') {
       skippedChecks.push(
-        `retain limit for ${impl.name}: not enforced (the tokenizer alone has no shrink-back; the tree builder owns it). ` +
+        `retain limit for ${impl.name}: not enforced (the tokenizer alone has no shrink-back; the ${impl.kind === 'tokenize' ? 'tree builder' : 'CSS parser'} owns it). ` +
           `Worst retained: ${bytes(Math.max(...Object.values(peak).map((p) => { const r = p[impl.name]; return r && !('error' in r) ? r.retained : 0 })))}`,
       )
       continue
@@ -351,16 +377,18 @@ if (sections.has('footprint')) {
     ['bundle', 'raw', 'minified', 'minified + gzip'],
     bundles.map((b) => [b.name, bytes(b.raw), bytes(b.min), bytes(b.minGzip)]),
   )
-  note('dist/index.js is the published build (tsdown). The tokenizer is not exported yet, so it is bundled separately here.\n')
+  note('dist/ is the published build (tsdown); sizes are each entry bundled alone with rolldown. The tokenizer is not exported, so it is bundled separately here.\n')
   const footprint: Record<string, FootprintResult | { error: string }> = {}
-  for (const impl of readyImpls) {
-    const from = impl.ours ? (impl.kind === 'tokenize' ? bundles[1]!.file : bundles[0]!.file) : undefined
+  // HTML implementations only (the probe's first call is on rich text).
+  const footprintImpls = readyImpls.filter((i) => !isCss(i.kind))
+  for (const impl of footprintImpls) {
+    const from = impl.ours ? bundles[impl.kind === 'tokenize' ? 2 : impl.kind === 'parse' ? 1 : 0]!.file : undefined
     const r = await runProbe<FootprintResult>({ kind: 'footprint', impl: impl.name, ...(from ? { from } : {}) }, [], CHILD_TIMEOUT_MS.footprint)
     footprint[impl.name] = r.results[0] ?? { error: r.errors.map((e) => e.message).join('; ') || 'no result' }
   }
   table(
     ['implementation', 'import time', 'heap after import', 'first call (rich text)', 'mean of next ≤1k calls'],
-    readyImpls.map((impl) => {
+    footprintImpls.map((impl) => {
       const r = footprint[impl.name]!
       if ('error' in r) return [impl.name, r.error, '', '', '']
       return [impl.name, ms(r.importMs), bytes(r.importHeap), ms(r.firstCallMs), ms(r.steadyCallMs)]
@@ -418,7 +446,7 @@ interface Bundle {
   minGzip: number
 }
 
-// Published build plus a separate tokenizer bundle (not exported yet). The
+// Published entries plus a separate tokenizer bundle (not exported). The
 // unminified bundle is what the footprint processes import.
 async function buildBundles(): Promise<Bundle[]> {
   const b = spawnSync('pnpm', ['run', '--silent', 'build'], { cwd: ROOT, encoding: 'utf8' })
@@ -426,13 +454,14 @@ async function buildBundles(): Promise<Bundle[]> {
   const dir = `${RESULTS}footprint/`
   mkdirSync(dir, { recursive: true })
   const entries = [
-    { name: 'dist/index.js', input: `${ROOT}src/index.ts`, file: `${ROOT}dist/index.js` },
+    { name: 'dist/index.js (sanitizer API)', input: `${ROOT}src/index.ts`, file: `${ROOT}dist/index.js` },
+    { name: 'dist/parser.js (pure-sanity/parser)', input: `${ROOT}src/parser-entry.ts`, file: `${ROOT}dist/parser.js` },
     { name: 'tokenizer (src/tokenizer/index.ts)', input: `${ROOT}src/tokenizer/index.ts`, file: `${dir}tokenizer.js` },
   ]
   const out: Bundle[] = []
   for (const e of entries) {
-    if (e.file.startsWith(dir)) await bundle(e.input, false, e.file)
-    const raw = readFileSync(e.file).length
+    // Raw: the entry bundled alone, unminified (a dist/ entry file can import a shared chunk).
+    const raw = Buffer.byteLength(await bundle(e.input, false, e.file.startsWith(dir) ? e.file : undefined))
     const min = await bundle(e.input, true)
     out.push({ name: e.name, file: e.file, raw, min: Buffer.byteLength(min), minGzip: gzipSync(min, { level: 9 }).length })
   }

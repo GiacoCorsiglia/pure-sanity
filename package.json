@@ -8,6 +8,7 @@
   "packageManager": "pnpm@12.14.0",
   "exports": {
     ".": "./dist/index.js",
+    "./parser": "./dist/parser.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -18,11 +19,15 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "baseline": "UPDATE_BASELINE=1 vitest run test/conformance.test.ts test/reference.test.ts",
+    "baseline": "UPDATE_BASELINE=1 vitest run test/conformance.test.ts test/reference.test.ts test/css-parsing-tests.test.ts test/css-wpt.test.ts test/sanitizer-api-wpt.test.ts",
     "fuzz:browser": "node --experimental-strip-types --no-warnings fuzz/browser-oracle.ts",
+    "fuzz:css": "node --experimental-strip-types --no-warnings fuzz/css-oracle.ts",
+    "fuzz:xss": "node --experimental-strip-types --no-warnings fuzz/xss-oracle.ts",
     "update-wpt": "sh scripts/update-wpt.sh",
+    "update-css-parsing-tests": "sh scripts/update-css-parsing-tests.sh",
     "bench": "node --experimental-strip-types --no-warnings bench/run.ts",
-    "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts"
+    "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts",
+    "bench:complexity": "node --experimental-strip-types --no-warnings --expose-gc bench/complexity.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

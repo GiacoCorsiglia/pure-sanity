@@ -54,6 +54,16 @@ export interface SanitizerConfig {
 
   // ---- Extensions ----
   /**
+   * Whether attributes starting with "on" that no list names are allowed.
+   * Default true (the spec's behaviour). false: drop them, unless a list
+   * names them. Only matters without a global `attributes` allowlist, and
+   * only allowed there (TypeError with one, as the spec rejects
+   * `dataAttributes` without one). removeUnsafe() sets it to false, so
+   * sanitize() always drops them; non-standard attributes like `onboarding`
+   * are dropped too unless a list names them.
+   */
+  $onAttributes?: boolean
+  /**
    * Default URL policy for every URL-valued attribute (href, src, action,
    * formaction, cite, poster, xlink:href, srcset candidates, …) and for
    * url() in style values. Unset: the spec's rule only (javascript: removed).
@@ -144,7 +154,7 @@ function compile(c: StoredConfig, safe: boolean, owned = false): EngineOptions {
     if (!owned) c = cloneConfig(c)
     removeUnsafeWithExtensions(c)
   }
-  const sanitizer = new CompiledSanitizer(c, { dropUnlistedEventHandlers: safe, extensions: extensionsOf(c) })
+  const sanitizer = new CompiledSanitizer(c, { extensions: extensionsOf(c) })
   return { sanitizer, context: 'body', safe }
 }
 
@@ -261,12 +271,12 @@ export class Sanitizer {
    * The spec's "remove unsafe", in place, extended to the `$` data: the
    * safe baseline's elements and the event handler attributes are removed
    * (their entries' `$` data with them), javascriptURLs set to false,
+   * `$onAttributes` set to false without a global attributes list,
    * 'javascript' removed from every URL policy's schemes, and the
    * `$setAttributes` entries sanitize() would skip (event handlers,
    * javascript: URL values, href animations) removed. Afterwards
-   * sanitizeUnsafe() with this Sanitizer gives what sanitize() gives
-   * (except that sanitize() also drops `on*` attributes the event handler
-   * list doesn't name). True if anything changed.
+   * sanitizeUnsafe() with this Sanitizer gives what sanitize() gives.
+   * True if anything changed.
    */
   removeUnsafe(): boolean {
     return this.#modify(removeUnsafeWithExtensions)

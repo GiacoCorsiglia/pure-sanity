@@ -2,7 +2,8 @@
 // (./config.ts) with each `$` extension on the entry it belongs to, so the
 // spec's modifier algorithms carry, replace and remove it with its entry:
 // `$value` on attribute entries, `$setAttributes` on element entries, and
-// `$urls` at the top (no modifier touches it). From here, the compiler's
+// `$urls` and `$onAttributes` at the top (no modifier touches them; only
+// "remove unsafe" sets `$onAttributes`). From here, the compiler's
 // view (extensionsOf), "remove unsafe" for the spec and the extensions
 // (removeUnsafe() and sanitize()), and get()'s export.
 
@@ -29,6 +30,8 @@ export interface StoredElement extends CanonicalElement {
 export interface StoredConfig extends CanonicalConfig {
   elements?: StoredElement[]
   attributes?: StoredAttribute[]
+  /** Only without a global `attributes` list (canonical form; see removeUnsafeOnAttributes). */
+  $onAttributes?: boolean
   $urls?: UrlPolicy
 }
 
@@ -54,6 +57,11 @@ export function storeConfig(raw: unknown, permissiveDefaults: boolean): StoredCo
     if (rule !== undefined) c.attributes![i]!.$value = rule
   })
   p.elements?.forEach((x, i) => attachElement(c.elements![i]!, x))
+  if (p.onAttributes !== undefined) {
+    // As the spec rejects `dataAttributes` without `attributes`.
+    if (c.attributes !== undefined) throw new TypeError('Invalid SanitizerConfig: $onAttributes needs remove-list mode (no global attributes list)')
+    c.$onAttributes = p.onAttributes
+  }
   if (p.urls !== undefined) c.$urls = p.urls
   return c
 }
@@ -89,8 +97,22 @@ export const sameEntry = (a: unknown, b: unknown): boolean => stable(a) === stab
 export const cloneConfig = (c: StoredConfig): StoredConfig => structuredClone(c)
 
 /**
+ * The `$onAttributes` part of "remove unsafe": in remove-list mode (no global
+ * `attributes` list), set it to false, so "on*" attributes no list names are
+ * dropped too (event handlers the built-in list doesn't know yet). True if
+ * it changed. A config the spec layer made (no other `$` data) gets it this
+ * way too (parserSanitizer).
+ */
+export function removeUnsafeOnAttributes(c: CanonicalConfig & { $onAttributes?: boolean }): boolean {
+  if (c.attributes !== undefined || c.$onAttributes === false) return false
+  c.$onAttributes = false
+  return true
+}
+
+/**
  * "Remove unsafe" for a configuration with `$` data, in place: the spec's
- * algorithm, then the same for the extensions: 'javascript' dropped from
+ * algorithm, then the same for the extensions: `$onAttributes` set to false
+ * in remove-list mode, 'javascript' dropped from
  * every URL policy's schemes (`$urls`, `url` rules, style rules' `urls`),
  * and the `$setAttributes` entries the spec's part would remove (event
  * handlers, javascript: URL values, href animations). True if anything
@@ -100,6 +122,7 @@ export const cloneConfig = (c: StoredConfig): StoredConfig => structuredClone(c)
  */
 export function removeUnsafeWithExtensions(c: StoredConfig): boolean {
   let changed = removeUnsafe(c)
+  if (removeUnsafeOnAttributes(c)) changed = true
   if (c.$urls !== undefined) {
     const urls = safeUrls(c.$urls)
     if (urls !== c.$urls) {
@@ -172,7 +195,7 @@ const exportPIs = (list: readonly CanonicalPI[]) =>
 /**
  * get(): a fresh copy, lists sorted as the spec's get() sorts them, members
  * in WebIDL order (the dictionary's, lexicographic), the `$` data on its
- * entries and `$urls` last.
+ * entries and `$onAttributes`, `$urls` last.
  */
 export function exportConfig(c: StoredConfig): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -186,6 +209,7 @@ export function exportConfig(c: StoredConfig): Record<string, unknown> {
   if (c.removeElements !== undefined) out.removeElements = sortNames(c.removeElements).map(exportName)
   if (c.removeProcessingInstructions !== undefined) out.removeProcessingInstructions = exportPIs(c.removeProcessingInstructions)
   if (c.replaceWithChildrenElements !== undefined) out.replaceWithChildrenElements = sortNames(c.replaceWithChildrenElements).map(exportName)
+  if (c.$onAttributes !== undefined) out.$onAttributes = c.$onAttributes
   if (c.$urls !== undefined) out.$urls = structuredClone(c.$urls)
   return out
 }

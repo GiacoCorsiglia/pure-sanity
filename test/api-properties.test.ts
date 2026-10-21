@@ -50,6 +50,8 @@ const ATTRS: [name: string, values: string[]][] = [
   ['href', URL_VALUES], ['src', URL_VALUES], ['srcset', SRCSET_VALUES], ['ping', ['/p https://a.example/', '/p javascript:x']],
   ['action', URL_VALUES], ['formaction', URL_VALUES], ['poster', URL_VALUES], ['cite', URL_VALUES], ['data-src', URL_VALUES],
   ['style', STYLE_VALUES], ['class', TOKEN_VALUES], ['title', ['t', 'javascript:x']], ['onclick', ['alert(1)']], ['dir', ['ltr', 'rtl', 'x']],
+  // Not in the event handler list: only `$onAttributes: false` drops them.
+  ['onfoo', ['alert(1)']], ['onnewevent', ['alert(1)']], ['ONNEWEVENT', ['alert(1)']],
 ]
 
 /** Random character references in an attribute value (they decode to the same value). */
@@ -96,7 +98,7 @@ const ruleFor = (name: string): fc.Arbitrary<ValueRule> =>
       patterns.map((allow) => ({ type: 'tokens' as const, allow })),
       urlPolicy.map((p) => ({ type: 'url' as const, ...p })),
     )
-const ATTR_NAMES = ATTRS.map(([n]) => n).filter((n) => n !== 'onclick')
+const ATTR_NAMES = ATTRS.map(([n]) => n).filter((n) => !n.toLowerCase().startsWith('on'))
 const attrEntry = fc.constantFrom(...ATTR_NAMES).chain((name) =>
   fc.oneof(fc.constant(name), ruleFor(name).map(($value) => ({ name, $value }))))
 const attrList = fc.uniqueArray(attrEntry, { maxLength: 6, selector: (a) => (typeof a === 'string' ? a : a.name) })
@@ -117,6 +119,7 @@ const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc.record({
   $urls: fc.option(urlPolicy),
   javascriptURLs: fc.boolean(),
   dataAttributes: fc.option(fc.boolean()),
+  $onAttributes: fc.option(fc.boolean()),
 }).map((r) => {
   const c: Record<string, unknown> = { javascriptURLs: r.javascriptURLs }
   if (r.elements !== null) c.elements = r.elements
@@ -124,7 +127,7 @@ const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc.record({
   if (r.attributes !== null) {
     c.attributes = r.attributes
     if (r.dataAttributes !== null) c.dataAttributes = r.dataAttributes
-  }
+  } else if (r.$onAttributes !== null) c.$onAttributes = r.$onAttributes
   if (r.$urls !== null) c.$urls = r.$urls
   return c as SanitizerConfig
 })
@@ -419,6 +422,8 @@ describe('public API properties', () => {
   }, 120_000)
 
   test('after removeUnsafe(), sanitizeUnsafe() gives what sanitize() gives', () => {
+    // Unlisted on* attributes included ($onAttributes): no exception.
+    let unlistedOn = 0
     fc.assert(fc.property(unsafeConfigArbitrary, fc.array(input, { minLength: 1, maxLength: 4 }), (c, inputs) => {
       let s: Sanitizer
       try {
@@ -427,11 +432,13 @@ describe('public API properties', () => {
         if (e instanceof TypeError) return
         throw e
       }
+      for (const html of inputs) if (/ on(foo|newevent)=/.test(sanitizeUnsafe(html, { sanitizer: s }))) unlistedOn++
       const changed = s.removeUnsafe()
       const after = s.get()
       // Nothing unsafe is left in the stored config, and a second call changes nothing.
       expect(s.removeUnsafe()).toBe(false)
       expect(after.javascriptURLs).toBe(false)
+      expect(after.$onAttributes).toBe(after.attributes === undefined ? false : undefined)
       expect(JSON.stringify(after)).not.toMatch(/"javascript"/)
       for (const e of after.elements ?? []) {
         if (typeof e === 'string') continue
@@ -444,6 +451,7 @@ describe('public API properties', () => {
         expect(sanitizeUnsafe(html, { sanitizer: s }), `${JSON.stringify(c)}\n${JSON.stringify(html)}`).toBe(sanitize(html, { sanitizer: s }))
       }
     }), { numRuns: NUM_RUNS })
+    expect(unlistedOn, 'inputs with unlisted on* attributes that the config kept before removeUnsafe()').toBeGreaterThan(0)
   }, 120_000)
 
   test('the oracle sees what it checks', () => {

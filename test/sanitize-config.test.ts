@@ -19,6 +19,7 @@ import {
 } from '../src/sanitize/index.ts'
 import { ATTR_REMOVED, ATTR_STRIDE, NAMESPACE_URI, NodeKind, TreeBuilder, dumpArena, type Tree } from '../src/tree/index.ts'
 import type { ParserSanitizer } from '../src/tree/builder.ts'
+import { removeUnsafeOnAttributes } from '../src/sanitize/stored.ts'
 import { htmlArbitrary } from './support/html-arbitrary.ts'
 import { configArbitrary } from './support/config-arbitrary.ts'
 
@@ -321,10 +322,12 @@ function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: 
   return true
 }
 
-/** A valid config (or null), as the safe or unsafe methods would get it. */
-function tryConfig(raw: unknown, safe: boolean): CanonicalConfig | null {
+/** A valid config (or null), as the safe or unsafe methods would get it (the safe ones with `$onAttributes: false`, as parserSanitizer does). */
+function tryConfig(raw: unknown, safe: boolean): (CanonicalConfig & { $onAttributes?: boolean }) | null {
   try {
-    return getSanitizerConfig(raw, safe)
+    const c = getSanitizerConfig(raw, safe)
+    if (c !== null && safe) removeUnsafeOnAttributes(c)
+    return c
   } catch (e) {
     if (e instanceof TypeError) return null
     throw e
@@ -357,7 +360,7 @@ describe('compiled config agrees with the spec algorithms', () => {
         const c = tryConfig(raw, safe)
         if (c === null) return
         checked++
-        const san = new CompiledSanitizer(c, { dropUnlistedEventHandlers: safe })
+        const san = new CompiledSanitizer(c)
         // Parse without a sanitizer, then ask the compiled tables about every element and attribute.
         const t = b.parseFragment(html, 'div')
         for (const n of elements(t)) {
@@ -380,7 +383,7 @@ describe('compiled config agrees with the spec algorithms', () => {
 
   test('the safe default config, on its own element names', () => {
     const c = getSanitizerConfig(undefined, true)!
-    const san = new CompiledSanitizer(c, { dropUnlistedEventHandlers: true })
+    const san = new CompiledSanitizer(c)
     const b = new TreeBuilder()
     const t = b.parseFragment('<p title=x id=y dir=rtl><a href="https://x/" hreflang=en onclick=1>a</a><img src=x><svg viewBox="0 0 1 1" viewbox=z><foreignObject width=1><div lang=en></div></foreignObject></svg><math><mo fence=true>x</mo></math></p>')
     const kept: string[] = []
@@ -431,7 +434,7 @@ describe('builder hooks with generated configs', () => {
       fc.property(configArbitrary, fc.boolean(), htmlArbitrary, fc.constantFrom('div', 'body', 'html', 'table', 'template', 'svg path', 'math mi', 'select'), (raw, safe, html, context) => {
         const c = tryConfig(raw, safe)
         if (c === null) return
-        const san = new CompiledSanitizer(c, { dropUnlistedEventHandlers: safe })
+        const san = new CompiledSanitizer(c)
         checkTree(b.parseFragment(html, context, { sanitizer: san }), san)
       }),
       { numRuns: NUM_RUNS * 5 },

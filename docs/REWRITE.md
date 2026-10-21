@@ -61,7 +61,9 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    `allowAttribute`, `removeAttribute`, `allowProcessingInstruction`,
    `removeProcessingInstruction`, `setComments`, `setDataAttributes`,
    `setJavascriptURLs`, `removeUnsafe`, each the spec's algorithm and return
-   value (`removeUnsafe` also removes the unsafe `$` data), arguments in
+   value (`removeUnsafe` also removes the unsafe `$` data and sets
+   `$onAttributes: false` in remove-list mode, so afterwards
+   `sanitizeUnsafe` gives exactly what `sanitize` gives), arguments in
    the config's entry shapes with their `$` members), and
    `sanitize(html, options?)` ≙ `setHTML` / `sanitizeUnsafe(html, options?)`
    ≙ `setHTMLUnsafe`, both running "get a sanitizer instance from options":
@@ -71,6 +73,10 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    `'default'` string included, throws `TypeError`. Safety is per call;
    there is no `isSafe`. Extension data belongs to its entry: modifiers
    replace or remove it with the entry, never touch `$urls` (§7 rule 14).
+   The "drop unlisted `on*` attributes" rule of the safe methods is that
+   config extension (`$onAttributes: false`, set by "remove unsafe"), not an
+   engine flag: the compiled tables read it from the config. It also drops
+   non-standard attributes like `onboarding`; listing them keeps them.
    The only exports of `pure-sanity`, its only entry point, are
    `Sanitizer`, `sanitize`, `sanitizeUnsafe` and the types
    `SanitizerConfig`, `SanitizeOptions` (the parser is internal; no

@@ -31,6 +31,11 @@
 //   sets them. `Sanitizer.removeUnsafe()` removes both from the
 //   configuration, as sanitize() does on its copy (removeUnsafeWithExtensions
 //   in ./stored.ts).
+// - `$onAttributes` only means something without a global `attributes`
+//   list, as `dataAttributes` only means something with one: the spec makes
+//   `dataAttributes` without `attributes` invalid, so `$onAttributes` with
+//   `attributes` throws (storeConfig in ./stored.ts). No modifier switches
+//   between the allow-list and remove-list modes, so it stays consistent.
 
 import { HTML_NS } from './constants.ts'
 
@@ -316,7 +321,7 @@ export interface ElementExtensions {
 export const nameKey = (namespace: string | null, name: string): string => `${namespace === null ? '\u0000' : namespace + '\u0001'}${name}`
 
 const TOP_KEYS = new Set(['attributes', 'comments', 'dataAttributes', 'elements', 'javascriptURLs', 'processingInstructions',
-  'removeAttributes', 'removeElements', 'removeProcessingInstructions', 'replaceWithChildrenElements', '$urls'])
+  'removeAttributes', 'removeElements', 'removeProcessingInstructions', 'replaceWithChildrenElements', '$onAttributes', '$urls'])
 const NAME_KEYS = new Set(['name', 'namespace'])
 const ELEMENT_KEYS = new Set(['name', 'namespace', 'attributes', 'removeAttributes', '$setAttributes'])
 const ATTRIBUTE_KEYS = new Set(['name', 'namespace', '$value'])
@@ -565,6 +570,7 @@ export interface PreparedConfig {
   /** A plain WHATWG SanitizerConfig (for convertSanitizerConfig). */
   config: Record<string, unknown>
   urls: UrlPolicy | undefined
+  onAttributes: boolean | undefined
   /** Aligned with config.attributes; undefined: no list. */
   attributeRules: (ValueRule | undefined)[] | undefined
   /** Aligned with config.elements; undefined: no list. */
@@ -593,6 +599,7 @@ export function prepareConfig(raw: unknown): PreparedConfig {
     if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e, i) => preparePI(e, `${root}.${k}[${i}]`))
   }
   const urls = raw.$urls !== undefined ? urlPolicy(raw.$urls, `${root}.$urls`) : undefined
+  const onAttributes = boolean(raw.$onAttributes, `${root}.$onAttributes`)
   let attributeRules: (ValueRule | undefined)[] | undefined
   if (raw.attributes !== undefined) {
     const list = sequence(raw.attributes, `${root}.attributes`).map((a, i) => prepareAttribute(a, `${root}.attributes[${i}]`))
@@ -604,5 +611,5 @@ export function prepareConfig(raw: unknown): PreparedConfig {
     elements = sequence(raw.elements, `${root}.elements`).map((e, i) => prepareElement(e, `${root}.elements[${i}]`))
     config.elements = elements.map((e) => e.plain)
   }
-  return { config, urls, attributeRules, elements }
+  return { config, urls, onAttributes, attributeRules, elements }
 }

@@ -12,10 +12,12 @@
 // - Navigating URL attributes also include area href, form action and
 //   button/input formaction (as WPT and the earlier Sanitizer API spec do;
 //   the spec at de953a7 only marks a href).
-// - `dropUnlistedEventHandlers` (set for the safe methods): in remove-list
+// - `$onAttributes: false` (an extension; "remove unsafe" sets it in
+//   remove-list mode, so sanitize() always has it there): in remove-list
 //   mode, an attribute allowed only because no list names it is also dropped
 //   when its name starts with "on", so event handlers the built-in list
-//   doesn't know can't get through.
+//   doesn't know can't get through. Non-standard attributes like
+//   `onboarding` are dropped too unless a list names them.
 //
 // The `$` extensions (./extensions.ts) compile into the same tables: a flag
 // per attribute id says whether an allowed attribute needs a value rule or a
@@ -199,11 +201,6 @@ export function containsJavascriptURL(value: string): boolean {
 }
 
 export interface CompileOptions {
-  /**
-   * Drop "on*" attributes that only remove-list mode would allow (no list
-   * names them). Set for the safe methods, after "remove unsafe".
-   */
-  dropUnlistedEventHandlers?: boolean
   /** The config's `$` extensions (prepareConfig); null or absent: none. */
   extensions?: PreparedExtensions | null
 }
@@ -374,12 +371,16 @@ export class CompiledSanitizer implements ParserSanitizer {
 
   private readonly ext: Extensions | null = null
 
-  constructor(config: CanonicalConfig, options: CompileOptions = {}) {
+  /**
+   * `config` may carry `$onAttributes` (false: drop "on*" attributes that
+   * only remove-list mode would allow; ignored with a global attributes list).
+   */
+  constructor(config: CanonicalConfig & { $onAttributes?: boolean }, options: CompileOptions = {}) {
     this.comments = config.comments
     this.javascriptURLs = config.javascriptURLs
     this.dataAttributes = config.dataAttributes === true
     this.allowMode = config.attributes !== undefined
-    this.dropOn = (options.dropUnlistedEventHandlers ?? false) && !this.allowMode
+    this.dropOn = config.$onAttributes === false && !this.allowMode
     this.defaultAction = config.elements !== undefined ? SanitizerAction.REMOVE : SanitizerAction.KEEP
 
     // Elements.

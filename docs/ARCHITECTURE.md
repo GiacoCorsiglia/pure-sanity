@@ -385,7 +385,9 @@ Findings and deviations (sanitizer):
   content attributes + `onabort`/`onwebkit*` + other specs' handlers
   Chromium knows. In the safe methods, an attribute that remove-list mode
   allows only because no list names it is also dropped if it starts with
-  `on` (`CompileOptions.dropUnlistedEventHandlers`).
+  `on`: "remove unsafe" sets the `$onAttributes: false` extension in
+  remove-list mode (section 7, rule 14), and the compiled tables read it
+  from the config.
 - The default config's HTML elements are the 75 the spec marks Default,
   including `sup` (the hand-extracted list this section had missed it; the
   spec defines `sub` and `sup` together).
@@ -606,7 +608,7 @@ Section 7 is the spec; this is how it is built and what it found.
   dictionary, restrictive for `sanitize`'s). Canonicalization maps lists
   one to one, so each `$` member goes back onto its canonical entry
   (`$value` on attribute entries, `$setAttributes` on element entries,
-  `$urls` at the top): the spec's modifier algorithms in `config.ts`
+  `$urls` and `$onAttributes` at the top): the spec's modifier algorithms in `config.ts`
   (`allowElement`, `allowAttribute`, …) are generic over the entry type
   and so carry, replace and drop the data with its entry, taking a
   whole-entry equality (stable JSON) where the spec compares entries.
@@ -614,8 +616,9 @@ Section 7 is the spec; this is how it is built and what it found.
 - **Compiling a config** (per Sanitizer and method, on first use; cached
   until a modifier changes the configuration; a dictionary on every call):
   for `sanitize`, a copy goes through `removeUnsafeWithExtensions` (the
-  spec's "remove unsafe", then no `'javascript'` scheme in URL policies
-  and no unsafe `$setAttributes`; `Sanitizer.removeUnsafe()` runs the same
+  spec's "remove unsafe", then `$onAttributes: false` in remove-list mode,
+  no `'javascript'` scheme in URL policies and no unsafe
+  `$setAttributes`; `Sanitizer.removeUnsafe()` runs the same
   function on the configuration itself); `extensionsOf` collects the `$` data
   into the compiler's maps. `CompiledSanitizer` then compiles the extensions
   next to the spec tables: every attribute name a rule, `$urls` or
@@ -1232,6 +1235,11 @@ export interface SanitizerConfig {
   javascriptURLs?: boolean                     // honored by sanitizeUnsafe() only, as in the spec
 
   // ---- Extensions ----
+  /** Whether attributes starting with "on" that no list names are allowed.
+   *  Default true (the spec's behaviour). false: drop them, unless a list names
+   *  them. Only matters without a global `attributes` allowlist (and only allowed
+   *  there: TypeError with one). removeUnsafe() sets it to false (rule 14). */
+  $onAttributes?: boolean
   /** Default URL policy for every URL-valued attribute (href, src, action, formaction,
    *  cite, poster, xlink:href, srcset candidates, …) and for url() in style values.
    *  Unset: the spec's rule only (javascript: removed). */
@@ -1439,8 +1447,18 @@ Rules:
     (type stripping for the scripts).
 14. **Extensions and the modifiers.** Extension data belongs to its entry:
     `$value` to an attribute entry (global or per element),
-    `$setAttributes` to an element entry; `$urls` is top-level and no
-    modifier touches it. The modifiers run the spec's algorithms on entries
+    `$setAttributes` to an element entry; `$urls` and `$onAttributes` are
+    top-level and no modifier but `removeUnsafe()` touches them.
+    `$onAttributes` mirrors the spec's `dataAttributes` the other way
+    round: it only means something in remove-list mode (no global
+    `attributes` list), so the canonical configuration has it only there,
+    as given, and a config with both `attributes` and `$onAttributes`
+    throws a `TypeError` (as the spec rejects `dataAttributes` without
+    `attributes`); no modifier switches between the two modes, so this
+    stays consistent. Its "on" match is the attribute's local name in the
+    null namespace starting with `on` (parsed HTML names are lowercase),
+    which also catches non-standard attributes like `onboarding` (false
+    positives): list them in an element's `attributes` to keep them. The modifiers run the spec's algorithms on entries
     that carry their data: a modifier that takes an entry replaces the
     existing one wholesale (`allowAttribute('href')` when `href` has a
     `$value` drops it and returns true; the identical entry returns false;
@@ -1453,15 +1471,17 @@ Rules:
     nothing and return false (as the spec's `allowElement` does for
     per-element lists there). `removeUnsafe()` is the spec's algorithm
     (entries it removes take their data with them) extended to the `$`
-    data: `'javascript'` is removed from every `schemes` list (`$urls`,
+    data: `$onAttributes` is set to false in remove-list mode (so event
+    handlers the built-in list does not name yet are dropped too),
+    `'javascript'` is removed from every `schemes` list (`$urls`,
     `url` rules, style rules' `urls`) and the `$setAttributes` entries
     `sanitize` skips ("Resolved in implementation" 6, below) are deleted; it returns true if any of it
     changed the configuration. It is the function `sanitize` applies to
     its copy, so afterwards `sanitizeUnsafe(html, { sanitizer: s })` equals
-    `sanitize(html, { sanitizer: s })`, except that `sanitize` also drops
-    `on*` attributes the event handler list does not name when the
-    configuration has no global attribute allow list (and gives `''` for
-    the `script` context). `setJavascriptURLs(allow)` is the spec's: it
+    `sanitize(html, { sanitizer: s })` (except that `sanitize` gives `''`
+    for the `script` context). `sanitize` gets the `on*` rule only through
+    that copy; `sanitizeUnsafe` without `$onAttributes: false` keeps
+    unlisted `on*` attributes, as the spec does. `setJavascriptURLs(allow)` is the spec's: it
     sets `javascriptURLs` (false if unchanged), which only
     `sanitizeUnsafe` honors. `get()` returns
     the canonical configuration with the `$` members as stored (the

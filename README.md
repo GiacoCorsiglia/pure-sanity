@@ -167,6 +167,8 @@ pnpm build            # tsdown
 pnpm bench            # throughput vs. sanitize-html, DOMPurify, parse5
 pnpm bench:memory     # allocation per call, leaks, peak/retained memory, footprint
 pnpm bench:memory --check   # ours only: fail on memory threshold violations (CI)
+pnpm bench --check          # public API speed vs. bench/speed-baseline.json (CI)
+pnpm bench:complexity --check  # hostile inputs must scale linearly (CI)
 pnpm fuzz:xss               # execution oracle: sanitized output in Chromium never runs script
 pnpm fuzz:css --skip-known  # CSS browser oracle (Chromium)
 ```
@@ -187,6 +189,14 @@ browsers are the final judge.
 | 1 (CSS) | css-parsing-tests (91 cases) and WPT css-syntax (326 ported tests), each with a ratchet baseline of reasoned exceptions | `pnpm test` | Every PR |
 | 2 (CSS) | CSS properties: serialization re-tokenizes identically, filter idempotent, no disallowed URL scheme (checked with the WHATWG `URL` parser), injection regressions | `pnpm test` | Every PR |
 | 3 (CSS) | CSS browser oracle: Chromium's `element.style` == our parse, and our filter output reads back as vetted | `pnpm fuzz:css --skip-known --runs 20000` | Short on PRs, long nightly |
+| — | Memory gate: allocation per call, leaks, retained memory within `THRESHOLDS` | `pnpm bench:memory --check` | Every PR |
+| — | Speed gate: the public API on the bench corpus within 2× its reference score, timed relative to an in-process calibration workload | `pnpm bench --check` | Every PR |
+| — | Complexity gate: ~50 hostile inputs at N, 2N, 4N scale linearly; known super-linear cases in a ratchet list (`bench/complexity-known.json`) | `pnpm bench:complexity --check` | Every PR |
+
+CI (`.github/workflows/ci.yml`) runs all of these on every PR and push (the
+browser oracles in Chromium, short and with fixed seeds) and the oracles
+with long budgets and random seeds nightly. Gate methods:
+[ARCHITECTURE.md, "Speed and complexity gates"](docs/ARCHITECTURE.md#speed-and-complexity-gates).
 
 ### The ratchet baseline
 
@@ -229,6 +239,6 @@ refresh with `pnpm update-css-parsing-tests [sha]`.
 ## Not yet built
 
 - Fast paths beyond the plain-output one (input with no `<` or `&`
-  returned as is, "already clean" input returned without copying), a CI
-  benchmark gate, nightly multi-browser fuzzing
+  returned as is, "already clean" input returned without copying),
+  nightly multi-browser fuzzing (CI runs Chromium only)
 - `<style>` stylesheets (style attributes are supported)

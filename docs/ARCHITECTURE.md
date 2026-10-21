@@ -1436,7 +1436,9 @@ isn't exported, so the benchmark bundles it separately.
    oversized input up front with a `RangeError`, before allocating.
 6. **Adversarial inputs are benchmarked**: deep nesting, attribute floods,
    long runs of `&` references, unclosed formatting elements (the adoption
-   agency's worst case), huge tables (foster parenting).
+   agency's worst case), huge tables (foster parenting). Their time must
+   scale linearly: `pnpm bench:complexity --check` (see "Verification",
+   "Speed and complexity gates"), in CI with `pnpm bench:memory --check`.
 
 ### What `pnpm bench:memory` measures
 
@@ -1523,10 +1525,72 @@ what they return.
 | 0 | CSS: css-parsing-tests and WPT css-syntax (ported), ratchet baselines | `test/css-parsing-tests.test.ts`, `test/css-wpt.test.ts` |
 | 2 | CSS properties: re-tokenization round trip, filter idempotence, URL schemes by the WHATWG parser, injection regressions | `test/css.test.ts` |
 | 3 | CSS browser oracle: `element.style` vs ours, and our filter output read back | `fuzz/css-oracle.ts` |
-| — | Benchmarks, regression-gated in CI (todo) | `bench/` |
-| — | Memory: allocation per call, leaks, retention, footprint | `bench/memory.ts` |
+| — | Speed: public API per corpus case vs. reference scores, gated in CI | `bench/run.ts --check`, `bench/speed-check.ts` |
+| — | Complexity: hostile inputs at N, 2N, 4N scale linearly, ratchet list of known super-linear cases | `bench/complexity.ts`, `bench/complexity-known.json` |
+| — | Memory: allocation per call, leaks, retention, footprint, gated in CI | `bench/memory.ts` |
 
 Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
+
+CI (`.github/workflows/ci.yml`), on every PR and push: `typecheck`, `test`,
+`build`; the three gates (`bench:memory --check`, `bench --check`,
+`bench:complexity --check`); and short Chromium runs of `fuzz:browser`,
+`fuzz:css` (5,000 each, `--skip-known`) and `fuzz:xss` (1,000) with fixed
+seeds. Nightly the same oracles run with random seeds (printed in the log)
+and longer budgets (100,000, 100,000, 10,000); findings are uploaded as an
+artifact. Firefox and WebKit are not in CI yet.
+
+### Speed and complexity gates
+
+Both test the public API, so a rewrite of the internals is measured by
+what users call.
+
+**Speed (`pnpm bench --check`, ~15 s).** `createSanitizer().sanitize`, the
+`extensions` config of `pnpm bench`, and a `style` rule on `<p style>`, on
+every `CORPUS`/`CSS_CORPUS` case (12 cases). Absolute times vary 2–3×
+between CI machines and with load, so each case is scored relative to a
+calibration workload in the same process (`bench/speed-check.ts`): a fixed
+pure-JS scanner (string scanning, typed-array writes, `Map` lookups,
+string building) sharing no code with ours. Nine samples of ~40 ms
+alternate case and calibration; the score is the median of the per-sample
+ratios (time per call ÷ calibration time per call). The limit is 2× the
+reference score in `bench/speed-baseline.json`. The slack is wide on
+purpose: the gate is for regressions in kind (an accidental quadratic
+step, a deopt, a per-node allocation), not for a few percent; CPUs differ
+in more than speed, so the ratio itself moves between machines (± ~30%
+expected). Locally (4 cores), repeated runs and runs with 3 in parallel
+stay within ±15% of the reference except "plain text" (~70 ns per call;
+up to +45%). After an intended change in speed, or to re-anchor on CI's
+machine, `pnpm bench --check --update-baseline` and commit the file.
+
+**Complexity (`pnpm bench:complexity --check`, ~40 s).** About 50 hostile
+inputs (`CASES` in `bench/complexity.ts`), each through
+`createSanitizer().sanitize` and, where the parser does the work, the
+`pure-sanity/parser` `parseFragment` (the CSS cases through a sanitizer
+with a `style` rule): scope checks under deep nesting (`<li>`, `<p>`,
+`</p>`, `<button>`, headings, table scope in a cell, "any other end tag"),
+deep nesting, the adoption agency, `<a>`/`<nobr>`, Noah's Ark, foster
+parenting, deep SVG/MathML and their end tags, attribute floods, long
+comments, character reference floods, raw text, templates, `<select>`,
+and style attributes (declaration floods, deep blocks, `url()`, escapes,
+comments). It is a ratio test: sizes N, 2N and 4N, each time the fastest
+of 5 runs after a full GC, exponent = log2(t(4N) / t(N)) / 2 (1 linear,
+2 quadratic). N doubles from the case's size until a call takes ≥ 4 ms.
+Linear means exponent ≤ 1.4, super-linear ≥ 1.7. Noise only makes a run
+slower, so a case gets up to 3 measurements to land on its expected side.
+Locally the linear cases measure ≤ 1.22 (≤ 1.40 with 4 runs in parallel
+on 4 cores) and the listed ones 1.9–2.1 (≥ 1.72 in parallel).
+
+`bench/complexity-known.json` is a ratchet like the WPT baselines: a
+listed case must still be super-linear (once fixed, remove it), any other
+must be linear. Listed today (not fixed; exponent ≈ 2 for all):
+
+| Case | Cause |
+|---|---|
+| `</h2>` with no open heading under N `<div>` (sanitize, parser) | "has an element in scope" for h1–h6 walks the whole stack |
+| `</x>` under N `<span>` (sanitize, parser) | "any other end tag" walks past non-special elements |
+| N distinct `<b c=i>` (sanitize, parser) | Noah's Ark scans the whole formatting list on every push |
+| `</x>` in SVG under N `<g>` (sanitize, parser) | foreign content's end-tag loop walks the whole stack |
+| N `<option>` in `<select>` (parser only; sanitize is linear) | quadratic in the parser's DOM |
 
 ### Execution oracle (`pnpm fuzz:xss`, Chromium 141)
 

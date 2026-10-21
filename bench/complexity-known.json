@@ -1,0 +1,11 @@
+{
+  "</h2> (no heading) under N <div> / sanitize": "has an element in scope (h1–h6) walks the whole stack; exponent ≈ 2.0",
+  "</h2> (no heading) under N <div> / parseFragment": "has an element in scope (h1–h6) walks the whole stack; exponent ≈ 2.0",
+  "</x> under N <span> / sanitize": "\"any other end tag\" walks past non-special elements to the bottom of the stack; exponent ≈ 2.0",
+  "</x> under N <span> / parseFragment": "\"any other end tag\" walks past non-special elements to the bottom of the stack; exponent ≈ 2.0",
+  "Noah's Ark: N distinct <b> / sanitize": "the Noah's Ark clause scans the whole list of active formatting elements on every push; exponent ≈ 1.9",
+  "Noah's Ark: N distinct <b> / parseFragment": "the Noah's Ark clause scans the whole list of active formatting elements on every push; exponent ≈ 2.0",
+  "</x> in SVG under N <g> / sanitize": "foreign content's end tag loop walks the whole stack; exponent ≈ 2.0",
+  "</x> in SVG under N <g> / parseFragment": "foreign content's end tag loop walks the whole stack; exponent ≈ 2.0",
+  "N <option> in <select> / parseFragment": "quadratic in the parser's DOM (sanitize is linear); exponent ≈ 1.8"
+}

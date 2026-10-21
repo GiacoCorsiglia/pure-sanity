@@ -26,7 +26,8 @@
     "update-wpt": "sh scripts/update-wpt.sh",
     "update-css-parsing-tests": "sh scripts/update-css-parsing-tests.sh",
     "bench": "node --experimental-strip-types --no-warnings bench/run.ts",
-    "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts"
+    "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts",
+    "bench:complexity": "node --experimental-strip-types --no-warnings --expose-gc bench/complexity.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

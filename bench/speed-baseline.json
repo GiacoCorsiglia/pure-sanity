@@ -1,0 +1,14 @@
+{
+  "ours: createSanitizer().sanitize / plain text": 0.00324,
+  "ours: createSanitizer().sanitize / rich text": 0.651,
+  "ours: createSanitizer().sanitize / messy / adversarial": 1.19,
+  "ours: createSanitizer().sanitize / large rich text": 62.7,
+  "ours: createSanitizer(extensions).sanitize / plain text": 0.00431,
+  "ours: createSanitizer(extensions).sanitize / rich text": 0.772,
+  "ours: createSanitizer(extensions).sanitize / messy / adversarial": 0.981,
+  "ours: createSanitizer(extensions).sanitize / large rich text": 81.3,
+  "ours: <p style> via createSanitizer (incl. HTML) / short style": 0.0152,
+  "ours: <p style> via createSanitizer (incl. HTML) / typical style": 0.0565,
+  "ours: <p style> via createSanitizer (incl. HTML) / messy style": 0.179,
+  "ours: <p style> via createSanitizer (incl. HTML) / large style": 45.2
+}

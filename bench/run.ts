@@ -1,10 +1,13 @@
 // Throughput benchmark: our sanitizer vs. the libraries we aim to replace.
 //   pnpm bench                 # everything
 //   pnpm bench --only ours     # substring match on implementation name
+//   pnpm bench --check         # CI: the public API against bench/speed-baseline.json, exit 1 on regression
+//   pnpm bench --check --update-baseline   # re-measure and rewrite the reference scores
 //
 // Each case runs for a fixed time budget after warm-up, with an iteration cap
 // (isomorphic-dompurify exhausted an 8 GB heap in an uncapped loop on 509 KB).
 
+import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { parseArgs } from 'node:util'
 import DOMPurify from 'isomorphic-dompurify'
@@ -19,12 +22,15 @@ import { Tokenizer } from '../src/tokenizer/index.ts'
 import { TreeBuilder } from '../src/tree/index.ts'
 import { CompiledCssPolicy, CssFilter, CssParser, CssTokenizer } from '../src/css/index.ts'
 import { CORPUS, CSS_BENCH_PROPERTIES, CSS_CORPUS } from './corpus.ts'
+import { SLACK, score } from './speed-check.ts'
 
 const { values: opts } = parseArgs({
   options: {
     only: { type: 'string' },
     'budget-ms': { type: 'string', default: '1000' },
     'max-iters': { type: 'string', default: '2000' },
+    check: { type: 'boolean', default: false },
+    'update-baseline': { type: 'boolean', default: false },
   },
 })
 
@@ -150,6 +156,40 @@ function run(cases: { name: string; input: string }[], impls: Record<string, (s:
   }
 }
 
-run(CORPUS.map((c) => ({ name: c.name, input: c.html })), IMPLS)
-console.log('\n# CSS (style attribute values)')
-run(CSS_CORPUS.map((c) => ({ name: c.name, input: c.css })), CSS_IMPLS)
+// The speed gate (bench/speed-check.ts): the public API on every corpus case.
+function check(): void {
+  const path = new URL('speed-baseline.json', import.meta.url)
+  const baseline = JSON.parse(readFileSync(path, 'utf8')) as Record<string, number>
+  const cases: [string, () => unknown][] = []
+  for (const impl of ['ours: createSanitizer().sanitize', 'ours: createSanitizer(extensions).sanitize'])
+    for (const { name, html } of CORPUS) cases.push([`${impl} / ${name}`, () => IMPLS[impl]!(html)])
+  const styleImpl = 'ours: <p style> via createSanitizer (incl. HTML)'
+  for (const { name, css } of CSS_CORPUS) cases.push([`${styleImpl} / ${name}`, () => CSS_IMPLS[styleImpl]!(css)])
+
+  const scores: Record<string, number> = {}
+  const failures: string[] = []
+  console.log(`score = time per call ÷ calibration time per call; limit = reference × ${SLACK}\n`)
+  for (const [key, fn] of cases) {
+    const got = (scores[key] = score(fn))
+    const ref = baseline[key]
+    const limit = ref === undefined ? undefined : ref * SLACK
+    const verdict = limit === undefined ? 'no reference' : got > limit ? 'FAIL' : 'ok'
+    console.log(`${key.padEnd(72)} ${got.toFixed(4).padStart(10)} ${limit?.toFixed(4).padStart(10) ?? ''} ${verdict}`)
+    if (!opts['update-baseline'] && verdict !== 'ok') failures.push(key)
+  }
+  if (opts['update-baseline']) {
+    const rounded = Object.fromEntries(Object.entries(scores).map(([k, v]) => [k, Number(v.toPrecision(3))]))
+    writeFileSync(path, JSON.stringify(rounded, null, 2) + '\n')
+    console.log(`\nWrote ${path.pathname}`)
+  } else if (failures.length) {
+    console.log(`\n${failures.length} speed regression(s) (or cases without a reference score); see bench/speed-check.ts.`)
+    process.exitCode = 1
+  } else console.log('\nSpeed check passed.')
+}
+
+if (opts.check) check()
+else {
+  run(CORPUS.map((c) => ({ name: c.name, input: c.html })), IMPLS)
+  console.log('\n# CSS (style attribute values)')
+  run(CSS_CORPUS.map((c) => ({ name: c.name, input: c.css })), CSS_IMPLS)
+}

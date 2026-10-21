@@ -29,7 +29,8 @@
 //   - raw-text, RCDATA, plaintext and noscript elements keep only their
 //     text children; raw text containing "</" or "<!--" is dropped (it
 //     could end the element early, or start a script escape that swallows
-//     the end tag); noscript text only if it has no < & or CR (it must mean
+//     the end tag) unless the element is the context (no end tag is
+//     emitted, and a fragment parse has no appropriate end tag); noscript text only if it has no < & or CR (it must mean
 //     the same with scripting on and off);
 //   - <plaintext> ends the output: its text, then nothing (no end tags);
 //   - comments that wouldn't reparse as one comment are dropped;
@@ -757,7 +758,8 @@ export class Serializer {
   /**
    * Sanitize mode, text under a text-only element: RCDATA (textarea,
    * title) is escaped as usual; raw text is dropped if it contains "</" or
-   * "<!--"; noscript text if it has < & or CR; plaintext text is literal.
+   * "<!--" (literal directly under a raw-text context: no end tag follows);
+   * noscript text if it has < & or CR; plaintext text is literal.
    */
   private sanitizedRawText(n: number, parent: number): void {
     const tag = this.parentTag(parent)
@@ -769,7 +771,7 @@ export class Serializer {
     const data = this.t.data(n)
     if (tag === T.NOSCRIPT) {
       if (/[<&\r]/.test(data)) return
-    } else if (tag !== T.PLAINTEXT && (data.includes('</') || data.includes('<!--'))) {
+    } else if (tag !== T.PLAINTEXT && parent !== CTX && (data.includes('</') || data.includes('<!--'))) {
       return
     }
     this.logPush(n)

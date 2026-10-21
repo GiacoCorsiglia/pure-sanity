@@ -10,9 +10,9 @@ tree it vetted.
 **Status:** tokenizer, tree builder, serializer, in-parser sanitizing, the
 round-trip guarantee, CSS for style attributes and the public API are done.
 WPT tree construction passes all but the 6 cases that execute scripts; the
-WPT Sanitizer API suite passes through the public API except 27 runs listed
+WPT Sanitizer API suite passes through the public API except 21 runs listed
 with their reasons (trees no markup can produce, processing instructions,
-contexts outside the supported list, one config with an unknown key). Not
+one config with an unknown key). Not
 yet published to npm.
 
 ## Usage
@@ -29,11 +29,14 @@ sanitizer.sanitize('<p onclick="x()">Hi <script>alert(1)</script><b>there</b></p
 is invalid) and returns a frozen object with two methods.
 `sanitize(html, { context })` parses `html` as the children of `context`
 and returns the sanitized markup. `context` is the element the output will
-be inserted into: `'body'` (the default), `'table'`, `'caption'`,
-`'colgroup'`, `'tbody'`, `'thead'`, `'tfoot'`, `'tr'`, `'td'`, `'th'`,
-`'select'`, `'template'`, `'textarea'` or `'title'`; any other element
-(`div`, `p`, `li`, custom elements, …) parses exactly like `'body'`, so use
-`'body'`. Anything else, and unknown option keys, throw a `TypeError`. If
+be inserted into: `'body'` (the default), `'html'`, `'form'`, `'table'`,
+`'caption'`, `'colgroup'`, `'tbody'`, `'thead'`, `'tfoot'`, `'tr'`, `'td'`,
+`'th'`, `'select'`, `'template'`, `'textarea'`, `'title'` or `'script'`;
+any other element (`div`, `p`, `li`, custom elements, …) parses exactly
+like `'body'`, so use `'body'`. With `'script'`, `sanitize` returns `''`
+(like `setHTML`) and `sanitizeUnsafe` returns the input as script text
+(like `setHTMLUnsafe`). Anything else (exact lowercase names only), and
+unknown option keys, throw a `TypeError`. If
 the output can't be made to round-trip (4 passes) or the input exceeds the
 node budget, the result is `''`. Keep the sanitizer and reuse it: there is
 no one-shot `sanitize()` function.

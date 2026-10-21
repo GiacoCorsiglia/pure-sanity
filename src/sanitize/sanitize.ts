@@ -29,8 +29,14 @@ export interface SanitizeOptions {
    * no configuration, only the serializer's sanitize-mode rules.
    */
   sanitizer?: ParserSanitizer | null
-  /** Fragment parsing context, html5lib format. Default "body"; "script" and "svg script" give ''. */
+  /** Fragment parsing context, html5lib format. Default "body". */
   context?: string
+  /**
+   * setHTML's "parse HTML for insertion" step: do nothing (give '') on a
+   * script element ("script", "svg script" contexts). Default true; false
+   * (setHTMLUnsafe) parses them like any other context, as script data.
+   */
+  safe?: boolean
   /** Scripting flag, for parsing and reparsing (noscript). Default true. */
   scripting?: boolean
   /** Drop nodes nested deeper than this below the root. Default 256. */
@@ -94,7 +100,7 @@ export class SanitizeEngine {
     this.plain = false
     this.verified = true
     // "Parse HTML for insertion": the safe methods do nothing on a script element.
-    if (context === 'script' || context === 'svg script') return ''
+    if ((context === 'script' || context === 'svg script') && opts.safe !== false) return ''
     const scripting = opts.scripting ?? true
     const p = this.parseOpts
     p.sanitizer = opts.sanitizer === undefined ? (defaultSanitizer ??= parserSanitizer(undefined, true)!) : opts.sanitizer

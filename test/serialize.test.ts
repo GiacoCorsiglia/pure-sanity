@@ -329,7 +329,10 @@ describe('sanitize mode', () => {
   test('raw text: dropped if it could end the element or start a script escape', () => {
     expect(san('<style>a > b {}</style>')).toBe('<style>a > b {}</style>')
     expect(rt('a</b>', { parseContext: 'style' })).toBe('a</b>')
-    expect(san('a</b>', { parseContext: 'style' })).toBe('')
+    // Directly under a raw-text context no end tag follows, and a fragment
+    // parse has no appropriate end tag: literal.
+    expect(san('a</style><!--b', { parseContext: 'style' })).toBe('a</style><!--b')
+    expect(san('a</script><!--<script>b', { parseContext: 'script' })).toBe('a</script><!--<script>b')
     expect(san('<script>x<!--y</script>')).toBe('<script></script>')
     expect(rt('<script><!--<script>x')).toBe('<script><!--<script>x</script>')
   })

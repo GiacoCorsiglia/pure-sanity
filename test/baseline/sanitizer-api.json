@@ -1,6 +1,4 @@
 {
- "sanitizer-duplicate-html-body.html fragment/0 #0 setHTML": "html context: not a SanitizeOptions.context (TypeError, §7)",
- "sanitizer-duplicate-html-body.html fragment/1 #0 setHTML": "html context: not a SanitizeOptions.context (TypeError, §7)",
  "sanitizer-processing-instructions.html agnostic/0 #0 setHTMLUnsafe": "processing instructions are never output (decided default 2)",
  "sanitizer-processing-instructions.html agnostic/0 #1 setHTML": "processing instructions are never output (decided default 2)",
  "sanitizer-processing-instructions.html agnostic/1 #0 setHTMLUnsafe": "processing instructions are never output (decided default 2)",
@@ -12,8 +10,6 @@
  "sanitizer-processing-instructions.html agnostic/6 #0 setHTMLUnsafe": "processing instructions are never output (decided default 2)",
  "sanitizer-processing-instructions.html agnostic/6 #1 setHTML": "processing instructions are never output (decided default 2)",
  "sanitizer-processing-instructions.html unsafe-only/3 #0 setHTMLUnsafe": "processing instructions are never output (decided default 2)",
- "sethtml-safety.sub.dat#0": "script context: not a SanitizeOptions.context (TypeError, §7)",
- "sethtml-safety.sub.dat#1": "script context: not a SanitizeOptions.context (TypeError, §7)",
  "sethtml-tree-construction.sub.dat#104": "unrepresentable: td directly in tbody (tr replaced); a reparse implies the tr again (output '')",
  "sethtml-tree-construction.sub.dat#105": "unrepresentable: table parts outside a table (output <!-- x -->y)",
  "sethtml-tree-construction.sub.dat#11": "unknown keys throw (rule 4); WebIDL ignores them",
@@ -25,7 +21,5 @@
  "sethtml-tree-construction.sub.dat#88": "unrepresentable: table parts outside a table (output yx)",
  "sethtml-tree-construction.sub.dat#89": "unrepresentable: table parts outside a table (output y<div>x</div>)",
  "sethtml-tree-construction.sub.dat#90": "unrepresentable: table parts outside a table (output aybc)",
- "sethtml-tree-construction.sub.dat#91": "unrepresentable: table parts outside a table (output yx)",
- "sethtml-unsafety.sub.dat#0": "script context: not a SanitizeOptions.context (TypeError, §7)",
- "sethtml-unsafety.sub.dat#1": "script context: not a SanitizeOptions.context (TypeError, §7)"
+ "sethtml-tree-construction.sub.dat#91": "unrepresentable: table parts outside a table (output yx)"
 }

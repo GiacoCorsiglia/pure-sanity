@@ -82,12 +82,18 @@ export type PureAttribute =
 export interface SanitizeOptions {
   /**
    * The element the output will be inserted into (HTML namespace): the
-   * fragment is parsed as its children. Default 'body'. Any other element
-   * (div, p, li, custom elements, …) parses exactly like 'body', so use
-   * 'body'. Other values throw a TypeError.
+   * fragment is parsed as its children (the HTML fragment parsing
+   * algorithm). Default 'body'. Any other element (div, p, li, custom
+   * elements, …) parses exactly like 'body', so use 'body'. 'html': the
+   * content parses into head and body. 'form': nested form start tags are
+   * ignored (the form element pointer is the context). 'script':
+   * sanitize() returns '' (setHTML does nothing on a script element);
+   * sanitizeUnsafe() parses the input as script data and returns it as
+   * raw text, as setHTMLUnsafe would insert it. Other values (exact
+   * lowercase only) throw a TypeError.
    */
-  context?: 'body' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
-    | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title'
+  context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
+    | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
 }
 
 export interface Sanitizer {
@@ -115,7 +121,8 @@ export interface Sanitizer {
 let engine: SanitizeEngine | undefined
 
 const CONTEXTS: ReadonlySet<string> = new Set<NonNullable<SanitizeOptions['context']>>([
-  'body', 'table', 'caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'select', 'template', 'textarea', 'title',
+  'body', 'html', 'form', 'table', 'caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'select', 'template',
+  'textarea', 'title', 'script',
 ])
 
 /** The context of a call's options (TypeError on anything but a listed context or unknown keys). */
@@ -196,7 +203,7 @@ class PureSanitizer implements Sanitizer {
       sanitizer = idl === null ? null : new CompiledSanitizer(configure(idl, true), { dropUnlistedEventHandlers: false, extensions: ext })
     }
     if (this.#safe !== null || this.#unsafe !== null) this.#prepared = null
-    return { sanitizer, context: 'body' }
+    return { sanitizer, context: 'body', safe }
   }
 }
 

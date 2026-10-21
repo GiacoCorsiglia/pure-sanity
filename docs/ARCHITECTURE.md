@@ -451,7 +451,9 @@ Findings and deviations (sanitizer):
    (`MAX_ROUNDS`), else `''`. A round whose output equals its input gives up
    at once (parsing and serializing are deterministic, so every later round
    would repeat it). Context `script` / `svg script` → `''` without parsing
-   (the engine's rule; the public API rejects those contexts, section 7).
+   (setHTML's "parse HTML for insertion"), unless the engine option `safe`
+   is `false` (`sanitizeUnsafe`, section 7): then they parse like any other
+   context, as script data.
 
 **The plain flag** (`Serializer.plain`, sanitize mode only) is true only for
 an HTML `body` or `div` context when every emitted element is an HTML
@@ -504,8 +506,9 @@ table parts, e.g. `<table>x<tr><td>y` with `table` replaced → `xy`; 3 give
 `''` because every reparse re-creates the implied `tbody` / `tr` /
 `colgroup` the config replaces), the `foreignObject`-replaced HTML `div` in
 `svg` (dropped by the serializer, `<svg></svg>`), and the two
-`setHTMLUnsafe` cases on a `script` context (`''` by design; the earlier
-serializer-only test passed one of them by emitting script text). Inline
+`setHTMLUnsafe` cases on a `script` context (then `''` by design; they
+pass since `sanitizeUnsafe` parses a `script` context as script data,
+section 7 rule 10). Inline
 runs: 783 of 794 reparse to the expected tree; the 11 others are the
 processing-instruction cases (decided default 2), unchanged.
 `test/sanitize.test.ts`: properties over `htmlArbitrary` and a rich-text
@@ -661,12 +664,10 @@ Tests:
 - `test/sanitizer-api-wpt.test.ts`: every WPT sanitizer-api `.dat` case
   (222) and every inline html5lib case of the `.html` runners (794 runs)
   through `sanitize` / `sanitizeUnsafe` (`div` and `p` contexts mapped to
-  `body`), output reparsed and compared, and checked idempotent: **989 of
+  `body`), output reparsed and compared, and checked idempotent: **995 of
   1,016 pass**; the ratchet baseline `test/baseline/sanitizer-api.json`
-  (27, each with its reason) holds the 11 unrepresentable trees from step
-  4, 4 `script`-context and 2 `html`-context runs (contexts outside
-  `SanitizeOptions.context` throw, section 7 rule 10), 11
-  processing-instruction runs (decided default 2), and the config with an
+  (21, each with its reason) holds the 11 unrepresentable trees from step
+  4, 11 processing-instruction runs (decided default 2), and the config with an
   unknown key (rule 4). `test/sanitizer-wpt.test.ts` keeps the builder-hook
   tree checks (all pass).
 - `test/sanitizer-api-html.test.ts`: the `.html` tests checkable without a
@@ -676,7 +677,8 @@ Tests:
   parsing, custom elements, shadow roots, form owners, Trusted Types.
   `sethtml-noscript.html` shows the serializer's noscript rule: raw text
   with `<` is dropped (`<noscript></noscript>y`).
-- `test/api.test.ts` (204): the factories, the context option, unknown
+- `test/api.test.ts` (212): the factories, the context option (each
+  listed context; `html`, `form` and `script` behavior), unknown
   keys at every level, every extension's validation and behavior,
   per-element rules beating global ones, JSON round trips, the recipe, and
   the 72 mXSS patterns plus 10 aimed at the extensions under the default
@@ -762,7 +764,9 @@ HTML fragments" at whatwg/html `de953a7`.
     their text children. Raw text containing `</` or `<!--` is dropped (an
     early end tag, or a script escape state that swallows `</script>`;
     neither occurs in a parse of the original, but this keeps the rule
-    local). `noscript` text is kept only without `<`, `&` or CR, emitted
+    local), except directly under a raw-text context: no end tag follows
+    it, and a fragment parse has no appropriate end tag, so it is emitted
+    literally (`sanitizeUnsafe` with a `script` context). `noscript` text is kept only without `<`, `&` or CR, emitted
     literally (it then means the same with scripting on and off); the rule
     is per text node.
   - `<plaintext>`: its text, then the output ends (no end tags, no later
@@ -1159,9 +1163,10 @@ export interface Sanitizer {
 
 export interface SanitizeOptions {
   /** The element the output will be inserted into (default 'body'). Any other
-   *  element (div, p, li, custom elements, …) parses exactly like 'body', so use 'body'. */
-  context?: 'body' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
-          | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title'
+   *  element (div, p, li, custom elements, …) parses exactly like 'body', so use 'body'.
+   *  'script': sanitize() gives '', sanitizeUnsafe() the input as script text. */
+  context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
+          | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
 }
 
 /** WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. */
@@ -1322,13 +1327,21 @@ Rules:
 10. **Calls.** `sanitize` and `sanitizeUnsafe` throw a `TypeError` only for a
     non-string `html` or bad options: an options object with a key other
     than `context`, or a `context` outside the list (exact lowercase
-    strings; `'div'`, `'TR'`, `'script'`, `'style'`, … all throw). `options`
+    strings; `'div'`, `'TR'`, `'SCRIPT'`, `'style'`, … all throw). `options`
     `null` or `undefined` means the defaults. The list holds the contexts
-    whose insertion mode or tokenizer state differs from `body`'s and that
-    sanitizer output can go into; `script`, the raw-text elements (`style`,
-    `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`, `noscript`) and
-    `html`/`head`/`frameset` are left out on purpose (the old `script` →
-    `''` behavior is gone).
+    whose fragment parsing differs from `body`'s (insertion mode, tokenizer
+    state or form element pointer) and that sanitizer output can go into,
+    plus `script`; the other raw-text elements (`style`, `xmp`, `iframe`,
+    `noembed`, `noframes`, `plaintext`, `noscript`) and `head`/`frameset`
+    are left out on purpose. Per the HTML fragment parsing algorithm:
+    `html` parses into `head` and `body` (the output is `<head>…</head>
+    <body>…</body>`); `form` sets the form element pointer to the context,
+    so nested `<form>` start tags are ignored (after a `</form>` the pointer
+    is null and a later `<form>` parses, but its output would not reparse
+    under the context, so the round trip drops it); `script`: `sanitize`
+    returns `''` without parsing (`setHTML` does nothing on a script
+    element), `sanitizeUnsafe` parses the input as script data (all text)
+    and returns it as raw text, as `setHTMLUnsafe` would insert it.
 11. **Failure is `''`, silently.** When the round trip does not converge
     within 4 sanitize passes (section 3, "Round-trip guarantee") or the node
     budget is exceeded (arena nodes > 16 × input length + 1,024, section 8),
@@ -2095,7 +2108,7 @@ target page) levels parses the same in Chromium as per spec; a default
    compiled tables, sanitize-mode serialization, the round-trip guarantee,
    and the public API (step 5: `createSanitizer` with `sanitize` /
    `sanitizeUnsafe` and the section 7 extensions). WPT sanitizer-api
-   through the public API: 989 of 1,016 runs, the other 27 in a reasoned
+   through the public API: 995 of 1,016 runs, the other 21 in a reasoned
    ratchet baseline.
    Compatibility presets for DOMPurify / sanitize-html are not planned
    (superseded by section 7: the same functionality through `$` keys).

@@ -97,13 +97,52 @@ describe('createSanitizer', () => {
     expect(s.sanitize('x', opts({ context: undefined }))).toBe('x')
     expect(s.sanitize('x', opts(null))).toBe('x')
     expect(s.sanitize('x', undefined)).toBe('x')
-    for (const context of ['body', 'table', 'caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'select', 'template', 'textarea', 'title'] as const) {
+    for (const context of [
+      'body', 'html', 'form', 'table', 'caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'select', 'template',
+      'textarea', 'title', 'script',
+    ] as const) {
       expect(() => s.sanitize('<b>x</b>', { context }), context).not.toThrow()
       expect(() => s.sanitizeUnsafe('<b>x</b>', { context }), context).not.toThrow()
     }
-    for (const context of ['div', 'script', 'style', 'TR', 'Body', 'x', 'p', 'html', 'svg script', '', ' body', 1, null]) {
+    for (const context of ['div', 'style', 'TR', 'Body', 'HTML', 'Form', 'SCRIPT', 'x', 'p', 'svg script', '', ' body', 1, null]) {
       expect(() => s.sanitize('x', opts({ context })), JSON.stringify(context)).toThrow(TypeError)
       expect(() => s.sanitizeUnsafe('x', opts({ context })), JSON.stringify(context)).toThrow(TypeError)
+    }
+  })
+
+  test("context 'html': the content parses into head and body", () => {
+    const s = createSanitizer()
+    expect(s.sanitize('a<b>c', { context: 'html' })).toBe('<head></head><body>a<b>c</b></body>')
+    expect(s.sanitize('<title>t</title><body dir=rtl onload=x()><p>x<script>y</script>', { context: 'html' }))
+      .toBe('<head><title>t</title></head><body dir="rtl"><p>x</p></body>')
+    expect(s.sanitizeUnsafe('<title>t</title><body onload=x()><p>x<script>y</script>', { context: 'html' }))
+      .toBe('<head><title>t</title></head><body onload="x()"><p>x<script>y</script></p></body>')
+  })
+
+  test("context 'form': the form element pointer is the context, so no nested form", () => {
+    const s = createSanitizer({ elements: ['form', 'input', 'b'] })
+    const none = createSanitizer()
+    for (const run of [s.sanitize.bind(s), s.sanitizeUnsafe.bind(s), none.sanitizeUnsafe.bind(none)]) {
+      const out = run('<form><input></form>', { context: 'form' })
+      expect(out).toBe('<input>')
+      expect(run(out, { context: 'form' }), 'round trip').toBe(out)
+      // After </form> the pointer is null and a second form parses; it would
+      // not reparse under the form context, so the next round drops it.
+      expect(run('<form><input></form><form><b>x', { context: 'form' })).toBe('<input><b>x</b>')
+    }
+    // In a body context the form is kept.
+    expect(s.sanitize('<form><input></form>')).toBe('<form><input></form>')
+  })
+
+  test("context 'script': sanitize() gives '', sanitizeUnsafe() the script text", () => {
+    const s = createSanitizer()
+    const u = createSanitizer({})
+    for (const html of ['test', '<p>Hello</p>', 'a</script><img src=x onerror=alert(1)>&amp;<!--<script>']) {
+      expect(s.sanitize(html, { context: 'script' })).toBe('')
+      expect(u.sanitize(html, { context: 'script' })).toBe('')
+      // Parsed as script data: all text, returned as raw text (no escaping).
+      expect(s.sanitizeUnsafe(html, { context: 'script' })).toBe(html)
+      expect(u.sanitizeUnsafe(html, { context: 'script' })).toBe(html)
     }
   })
 

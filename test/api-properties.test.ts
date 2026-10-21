@@ -326,7 +326,7 @@ function unsafeContent(t: Tree): string[] {
 
 const b = new TreeBuilder()
 const serializer = new Serializer()
-const CONTEXTS = ['body', 'td', 'template'] as const
+const CONTEXTS = ['body', 'td', 'template', 'html', 'form', 'script'] as const
 
 /** One method of a sanitizer for c (undefined: c is invalid for it). */
 function compile(safe: boolean, c: PureSanitizerConfig): { sanitize(html: string, options?: SanitizeOptions): string } | undefined {
@@ -359,6 +359,9 @@ describe('public API properties', () => {
       if (s === undefined) return
       const out = s.sanitize(html, { context })
       expect(s.sanitize(out, { context }), `idempotent: ${JSON.stringify(html)} -> ${JSON.stringify(out)}`).toBe(out)
+      // An html context always parses head and body; a config that removes
+      // them can't round-trip, and the sanitizer gives '' (not a reparse).
+      if (context === 'html' && out === '') return
       const again = serializer.serialize(b.parseFragment(out, context), { sanitize: true, context })
       expect(again, `re-serialized reparse of ${JSON.stringify(out)}`).toBe(out)
     }), { numRuns: NUM_RUNS })

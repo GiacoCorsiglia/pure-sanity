@@ -11,7 +11,7 @@
 // test/sanitizer-api-wpt.test.ts.)
 
 import { describe, expect, test } from 'vitest'
-import { createSanitizer, type PureSanitizerConfig, type SanitizeOptions } from '../src/index.ts'
+import { createSanitizer, type PureSanitizerConfig } from '../src/index.ts'
 import { sanitizerConfiguration } from '../src/sanitize/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 
@@ -111,14 +111,11 @@ describe('sethtml-context.tentative.html', () => {
     expect(createSanitizer().sanitizeUnsafe('abc', { context: 'body' })).toBe('abc')
   })
   test('script context', () => {
-    // Deviation (decided): SanitizeOptions.context is a closed list without
-    // script (setHTML does nothing there; setHTMLUnsafe would insert "abc"
-    // into the script, and script text is never sanitizer output).
-    const script = { context: 'script' } as unknown as SanitizeOptions
-    expect(() => createSanitizer().sanitize('abc', script)).toThrow(TypeError)
-    expect(() => createSanitizer().sanitizeUnsafe('abc', script)).toThrow(TypeError)
+    // setHTML does nothing on a script element; setHTMLUnsafe inserts "abc".
+    expect(createSanitizer().sanitize('abc', { context: 'script' })).toBe('')
+    expect(createSanitizer().sanitizeUnsafe('abc', { context: 'script' })).toBe('abc')
   })
-  // svg:script and prefixed (x:script) contexts: not in the list either.
+  // svg:script and prefixed (x:script) contexts: not in the list.
 })
 
 describe('sethtml-noscript.html', () => {

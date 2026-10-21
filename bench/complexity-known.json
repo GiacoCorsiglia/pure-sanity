@@ -7,5 +7,15 @@
   "Noah's Ark: N distinct <b> / parseFragment": "the Noah's Ark clause scans the whole list of active formatting elements on every push; exponent ≈ 2.0",
   "</x> in SVG under N <g> / sanitize": "foreign content's end tag loop walks the whole stack; exponent ≈ 2.0",
   "</x> in SVG under N <g> / parseFragment": "foreign content's end tag loop walks the whole stack; exponent ≈ 2.0",
-  "N <option> in <select> / parseFragment": "quadratic in the parser's DOM (sanitize is linear); exponent ≈ 1.8"
+  "N <option> in <select> / parseFragment": "quadratic in the parser's DOM (sanitize is linear); exponent ≈ 1.8",
+  "<p></p> under <p><button> and N <div> / sanitize": "\"has a p in button scope\" walks the N <div>s to the <button> (the p below it is counted, so the count shortcut fails); exponent ≈ 1.95",
+  "<p></p> under <p><button> and N <div> / parseFragment": "\"has a p in button scope\" walks the N <div>s to the <button>; exponent ≈ 1.95",
+  "<li></li> under <li><ul> and N <div> / sanitize": "the <li> start tag's loop walks past <div> (excepted from its stop set) to the <ul>; exponent ≈ 1.9",
+  "<li></li> under <li><ul> and N <div> / parseFragment": "the <li> start tag's loop walks past <div> to the <ul>; exponent ≈ 2.0",
+  "<table></table> under N <div> / sanitize": "\"reset the insertion mode appropriately\" after </table> walks the whole stack; exponent ≈ 1.95",
+  "<table></table> under N <div> / parseFragment": "\"reset the insertion mode appropriately\" after </table> walks the whole stack; exponent ≈ 2.0",
+  "N <option selected> in <select> / parseFragment": "selectedness setting rescans every option and selectedcontent update walks the select's subtree on each insert/pop; exponent ≈ 1.95",
+  "reconstruction: N <b c=i> reopened in N <div>s (inherent) / parseFragment": "inherent to the spec: each <div>x reconstructs all N formatting elements, so the tree itself has N² nodes (browsers too); stays listed; exponent ≈ 2.2",
+  "<option> under <select> and N <div> / parseFragment": "each inserted option walks its ancestors to find its select and rescans every option (selectedness setting); exponent ≈ 1.9",
+  "N <html a_i> (attribute merge) / parseFragment": "each <html> start tag checks every attribute already on the root and copies the merged list to a new range; exponent ≈ 2.0"
 }

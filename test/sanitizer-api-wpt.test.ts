@@ -2,12 +2,12 @@
 // every inline html5lib-format case of the .html runners (see
 // test/support/sanitizer-wpt.ts), with setHTML(html, options) mapped to
 // sanitize(html, options) and setHTMLUnsafe to sanitizeUnsafe, `new
-// Sanitizer(c)` to ours, the 'default' preset to no sanitizer (setHTML) or
-// `new Sanitizer()` (setHTMLUnsafe), and the contexts that parse like body
-// (div, p) to 'body'. The output is reparsed (no sanitizer, same context)
-// and compared with the expected tree: what a browser would build from it.
-// Every output must also be idempotent. Then the testharness tests of the
-// Sanitizer class files, run as written (test/support/wpt-harness.ts).
+// Sanitizer(c)` to ours, the 'default' preset passed through, and the
+// contexts that parse like body (div, p) to 'body'. The output is reparsed
+// (no sanitizer, same context) and compared with the expected tree: what a
+// browser would build from it. Every output must also be idempotent. Then
+// the testharness tests of the Sanitizer class files, run as written
+// (test/support/wpt-harness.ts).
 //
 // Ratchet baseline (test/baseline/sanitizer-api.json, case id -> reason):
 // a case outside it must pass, a case in it must still fail; `pnpm
@@ -68,8 +68,7 @@ const b = new TreeBuilder()
 const LIKE_BODY = new Set(['div', 'p'])
 
 /** A WPT `sanitizer` option (absent, "default", a dictionary or a SanitizerSpec) as ours. */
-function sanitizerOption(sanitizer: unknown, safe: boolean): SanitizeOptions['sanitizer'] {
-  if (sanitizer === 'default') return safe ? undefined : new Sanitizer()
+function sanitizerOption(sanitizer: unknown): SanitizeOptions['sanitizer'] {
   if (!(sanitizer instanceof SanitizerSpec)) return sanitizer as SanitizeOptions['sanitizer']
   const s = new Sanitizer(sanitizer.config as never)
   if (sanitizer.removeUnsafe) s.removeUnsafe()
@@ -82,7 +81,7 @@ function check(id: string, safe: boolean, sanitizer: unknown, html: string, wptC
   const context = LIKE_BODY.has(wptContext) ? 'body' : wptContext
   let options = { context } as SanitizeOptions
   try {
-    options = { context, sanitizer: sanitizerOption(sanitizer, safe) } as SanitizeOptions
+    options = { context, sanitizer: sanitizerOption(sanitizer) } as SanitizeOptions
     run = safe ? sanitize : sanitizeUnsafe
     // An invalid config (a Sanitizer's, or a dictionary's for this method) or an unsupported context throws here.
     run('', options)

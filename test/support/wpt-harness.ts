@@ -1,12 +1,10 @@
 // Runs WPT sanitizer-api .html tests as written (their <script> blocks, and
 // ./support/util.js when they load it) against the public API, with just
 // enough testharness.js and DOM to do it:
-// - `Sanitizer` is our class; `new Sanitizer('default')` is `new Sanitizer()`
-//   (we have no presets);
+// - `Sanitizer` is our class (the 'default' preset included);
 // - `document.createElement(…)` gives an element whose setHTML /
 //   setHTMLUnsafe call sanitize / sanitizeUnsafe (context 'body', which a div
-//   parses like), with `{ sanitizer: 'default' }` mapped to no sanitizer for
-//   setHTML and `new Sanitizer()` for setHTMLUnsafe; innerHTML is the output,
+//   parses like), options passed through; innerHTML is the output,
 //   and querySelector ('tag' or '#id') looks in its parse;
 // - nothing else: tests that need more (Document.parseHTML, appendHTML, …)
 //   fail with a ReferenceError or TypeError, and the runner's baseline says why.
@@ -60,21 +58,12 @@ const HARNESS = {
   },
 }
 
-/** The WPT `Sanitizer`: ours, with the 'default' preset read as no argument. */
-class WptSanitizer extends Sanitizer {
-  constructor(config?: unknown) {
-    super(config === 'default' ? undefined : (config as ConstructorParameters<typeof Sanitizer>[0]))
-  }
-}
-
 /** SetHTMLOptions -> SanitizeOptions. */
-function options(o: unknown, safe: boolean): SanitizeOptions {
+function options(o: unknown): SanitizeOptions {
   const out: SanitizeOptions = {}
   if (o === undefined || o === null) return out
   const sanitizer = (o as { sanitizer?: unknown }).sanitizer
-  if (sanitizer === 'default') {
-    if (!safe) out.sanitizer = new Sanitizer()
-  } else if (sanitizer !== undefined) out.sanitizer = sanitizer as SanitizeOptions['sanitizer']
+  if (sanitizer !== undefined) out.sanitizer = sanitizer as SanitizeOptions['sanitizer']
   return out
 }
 
@@ -96,10 +85,10 @@ class FakeAttributes {
 class FakeElement {
   innerHTML = ''
   setHTML(html: string, o?: unknown): void {
-    this.innerHTML = sanitize(html, options(o, true))
+    this.innerHTML = sanitize(html, options(o))
   }
   setHTMLUnsafe(html: string, o?: unknown): void {
-    this.innerHTML = sanitizeUnsafe(html, options(o, false))
+    this.innerHTML = sanitizeUnsafe(html, options(o))
   }
   /** 'tag' or '#id', in the parse of innerHTML. */
   querySelector(selector: string): FakeAttributes | null {
@@ -151,7 +140,7 @@ export function loadWptTests(file: string): WptTest[] {
       },
     })
   }
-  const globals: Record<string, unknown> = { ...HARNESS, test, Sanitizer: WptSanitizer, document }
+  const globals: Record<string, unknown> = { ...HARNESS, test, Sanitizer, document }
   // Sloppy mode, as a classic script (some files assign undeclared loop variables).
   new Function(...Object.keys(globals), code)(...Object.values(globals))
   return tests

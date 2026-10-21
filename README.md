@@ -41,14 +41,17 @@ unsafe `$setAttributes`) and sets `$onAttributes: false` without a global
 `attributes` list, so `sanitizeUnsafe` with that Sanitizer then gives what
 `sanitize` gives. Options:
 
-- `sanitizer`: a `Sanitizer`, or a config dictionary. A dictionary is
+- `sanitizer`: a `Sanitizer`, a config dictionary, or `'default'`. A dictionary is
   validated and compiled on every call (as the spec processes it), so build
   a `Sanitizer` for a config you reuse: it is validated once (a
   `TypeError` if invalid), compiles its tables on first use, and keeps
   them until a method changes it. Without it, `sanitize` uses the spec's
   safe default config and `sanitizeUnsafe` only parses and re-serializes.
-  There is no `'default'` string: leave the option out, or pass
-  `new Sanitizer()`. Anything else throws a `TypeError`.
+  `'default'` (the spec's only preset) is the built-in safe default
+  config in both methods: the same as leaving it out for `sanitize`, and
+  what `new Sanitizer()` (or `new Sanitizer('default')`) gives for
+  `sanitizeUnsafe`. Anything else, other strings included, throws a
+  `TypeError`.
 - `context`: the element the output will be inserted into, parsed as its
   children: `'body'` (the default), `'html'`, `'form'`, `'table'`,
   `'caption'`, `'colgroup'`, `'tbody'`, `'thead'`, `'tfoot'`, `'tr'`,

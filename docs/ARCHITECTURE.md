@@ -692,8 +692,8 @@ Tests:
 - `test/sanitizer-api-wpt.test.ts`: every WPT sanitizer-api `.dat` case
   (222) and every inline html5lib case of the `.html` runners (794 runs)
   through `sanitize` / `sanitizeUnsafe` (`div` and `p` contexts mapped to
-  `body`; `new Sanitizer(c)` to ours; the `'default'` preset to no
-  sanitizer for `setHTML` and `new Sanitizer()` for `setHTMLUnsafe`),
+  `body`; `new Sanitizer(c)` to ours; the `'default'` preset passed
+  through, rule 7),
   output reparsed and compared, and checked idempotent: **993 of 1,016
   pass**; the ratchet baseline `test/baseline/sanitizer-api.json` holds
   the 11 unrepresentable trees from step 4, 11 processing-instruction runs
@@ -1199,8 +1199,8 @@ contents), we follow it rather than add an option.
 ```ts
 // The package's exports, all of them:
 export class Sanitizer {                          // ≙ the browser's Sanitizer
-  constructor(config?: SanitizerConfig)           // "set a configuration" (permissive defaults; TypeError if invalid);
-                                                  // no argument: the built-in safe default config
+  constructor(config?: SanitizerConfig | 'default') // "set a configuration" (permissive defaults; TypeError if invalid);
+                                                  // no argument or 'default': the built-in safe default config
   get(): SanitizerConfig                          // canonical, lists sorted, `$` data included; a fresh copy
   allowElement(element: PureElementWithAttributes): boolean
   removeElement(element: SanitizerElement): boolean
@@ -1219,10 +1219,11 @@ export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string 
 export type { SanitizerConfig, SanitizeOptions }
 
 export interface SanitizeOptions {
-  /** ≙ SetHTMLOptions.sanitizer, minus the 'default' preset: a Sanitizer, or a config
-   *  dictionary (validated and compiled per call). Absent: sanitize() uses the built-in
-   *  safe default config, sanitizeUnsafe() sanitizes nothing. Anything else throws. */
-  sanitizer?: Sanitizer | SanitizerConfig
+  /** ≙ SetHTMLOptions.sanitizer: a Sanitizer, a config dictionary (validated and
+   *  compiled per call), or the 'default' preset (the built-in safe default config).
+   *  Absent: sanitize() uses the built-in safe default config, sanitizeUnsafe()
+   *  sanitizes nothing. Anything else (other strings too) throws. */
+  sanitizer?: Sanitizer | SanitizerConfig | 'default'
   /** The element the output will be inserted into (default 'body'). Any other
    *  element (div, p, li, custom elements, …) parses exactly like 'body', so use 'body'.
    *  'script': sanitize() gives '', sanitizeUnsafe() the input as script text. */
@@ -1342,6 +1343,7 @@ Rules:
    | absent | the built-in safe default config, then "remove unsafe" | nothing sanitized: parse and serialize only |
    | a dictionary `c` | `c` with the restrictive defaults (no comments, no data attributes, no `javascript:` URLs unless set), then "remove unsafe" | `c` with the permissive defaults (`{}` removes nothing) |
    | a `Sanitizer` `s` | `s`'s configuration, then "remove unsafe" (on a copy: `s` never changes) | `s`'s configuration as is |
+   | `'default'` | the built-in safe default config, then "remove unsafe" (= absent) | the built-in safe default config (= `new Sanitizer()`) |
 
    A Sanitizer's configuration was canonicalized with the permissive
    defaults when it was constructed ("set a configuration", as the
@@ -1357,11 +1359,11 @@ Rules:
    "allow scripts/iframes from these hosts" keys: `sanitizeUnsafe` with an
    allowlist and `type: 'url'` host policies expresses them (recipe below).
    The `sanitizer` value must be one of our Sanitizers (a private-field
-   brand check, not `instanceof`: subclasses work, lookalikes don't) or a
+   brand check, not `instanceof`: subclasses work, lookalikes don't), a
    plain dictionary (prototype `null` or an `Object.prototype`; `null` is
-   `{}`, as WebIDL converts it); anything else (strings, `'default'`
-   included, a browser's `Sanitizer`, arrays, functions, class instances)
-   throws a `TypeError`.
+   `{}`, as WebIDL converts it) or the string `'default'` (rule 7);
+   anything else (other strings, a browser's `Sanitizer`, arrays,
+   functions, class instances, boxed strings) throws a `TypeError`.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
    (the WPT runner checks this), modulo the serializer's decided defaults
@@ -1390,11 +1392,19 @@ Rules:
    most one value rule by construction and new kinds (`'srcset'`,
    `'number'`, `'id'`, …) are new `type`s rather than new `$` keys. CSS URLs
    are set by the style rule's `urls`, falling back to `$urls`.
-7. **Presets:** none. The spec's only preset, `'default'`, is what no
-   config means here (`new Sanitizer()`, or `sanitize` without a
-   `sanitizer`); the string throws, in the constructor and as the
-   `sanitizer` option. No string presets of our own, which could collide
-   with future spec presets.
+7. **Presets: the spec's `'default'`** (`SanitizerPresets`, its only
+   member), the built-in safe default config, wherever the spec takes it:
+   `new Sanitizer('default')` is `new Sanitizer()`; `sanitize(html, {
+   sanitizer: 'default' })` is `sanitize(html)`; `sanitizeUnsafe(html, {
+   sanitizer: 'default' })` is "get a sanitizer instance from options" with
+   safe = false, the built-in default config without "remove unsafe"
+   (which it already satisfies), so it gives what `new Sanitizer()` gives,
+   not the unsanitized output of `sanitizeUnsafe(html)`. All three use the
+   module-wide default tables, compiled once per method. Any other string
+   is a `TypeError`, as WebIDL's conversion of a string to the
+   `SanitizerPresets` enum throws (exact match: no case folding or
+   trimming). No string presets of our own, which could collide with
+   future spec presets.
 8. **Not supported:** callbacks/hooks of any kind, DOM output, parser
    options, stylesheets (`<style>` content), and options considered and
    dropped: unwrapping or escaping unlisted elements (use

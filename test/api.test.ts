@@ -81,8 +81,19 @@ describe('exports and the Sanitizer class', () => {
     expect(config(new Sanitizer({ attributes: ['data-x'], dataAttributes: false })).attributes).toEqual([{ name: 'data-x', namespace: null }])
   })
 
-  test('constructor: strings, presets and non-dictionaries throw', () => {
-    for (const c of ['default', 'other', 42, true, [], () => {}, new Date(), new Sanitizer(), new (class X {})()]) {
+  test("constructor: 'default' is no argument; other strings and non-dictionaries throw", () => {
+    expect(new Sanitizer('default').get()).toEqual(new Sanitizer().get())
+    const d = new Sanitizer('default')
+    expect(sanitize('<p>a<custom-el>b</custom-el><script>x</script></p>', { sanitizer: d })).toBe('<p>a</p>')
+    // A modifiable copy, like new Sanitizer(): changing it leaves the default alone.
+    expect(d.allowElement('custom-el')).toBe(true)
+    expect(sanitize('<custom-el>b</custom-el>', { sanitizer: d })).toBe('<custom-el>b</custom-el>')
+    expect(new Sanitizer('default').get()).toEqual(new Sanitizer().get())
+    // WebIDL enum conversion: any other string is a TypeError (no case folding, no trimming).
+    for (const c of ['other', '', 'Default', 'DEFAULT', ' default', 'default ', 'default\0']) {
+      expect(() => new Sanitizer(c as 'default'), JSON.stringify(c)).toThrow(TypeError)
+    }
+    for (const c of [42, true, [], () => {}, new Date(), new Sanitizer(), new (class X {})(), new String('default')]) {
       expect(() => new Sanitizer(c as unknown as SanitizerConfig), String(c)).toThrow(TypeError)
     }
     expect(() => new Sanitizer(Object.create(null) as SanitizerConfig)).not.toThrow()
@@ -184,7 +195,32 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     expect(sanitizeUnsafe(input, { sanitizer: c })).toBe(unsafeOut)
   })
 
-  test('anything else as the sanitizer throws: strings (the preset too), foreign objects, arrays, functions', () => {
+  test("'default': sanitize() as without a sanitizer; sanitizeUnsafe() the default config, not no sanitizing", () => {
+    expect(sanitize(html, { sanitizer: 'default' })).toBe(sanitize(html))
+    expect(sanitize(html, { sanitizer: 'default', context: 'td' })).toBe(sanitize(html, { context: 'td' }))
+    expect(sanitizeUnsafe(html, { sanitizer: 'default' })).toBe('<p>a<a>b</a></p>')
+    expect(sanitizeUnsafe(html, { sanitizer: 'default' })).not.toBe(sanitizeUnsafe(html))
+    expect(sanitizeUnsafe(html, { sanitizer: 'default' })).toBe(sanitizeUnsafe(html, { sanitizer: new Sanitizer() }))
+    // The built-in default keeps no comments or data attributes in either method (it sets both members).
+    for (const run of [sanitize, sanitizeUnsafe]) {
+      expect(run('<p data-x=1 title=t>a<!--c--></p>', { sanitizer: 'default' })).toBe('<p title="t">a</p>')
+    }
+    // Repeated calls (the shared compiled tables) give the same output, and a modified new Sanitizer() does not leak in.
+    const s = new Sanitizer()
+    s.allowElement('custom-el')
+    expect(sanitize(html, { sanitizer: s })).toContain('custom-el')
+    expect(sanitize(html, { sanitizer: 'default' })).toBe('<p>a<a>b</a></p>')
+    expect(sanitizeUnsafe(html, { sanitizer: 'default' })).toBe('<p>a<a>b</a></p>')
+  })
+
+  test('other strings as the sanitizer throw: WebIDL enum conversion', () => {
+    for (const sanitizer of ['other', '', 'Default', 'DEFAULT', ' default', 'default ']) {
+      expect(() => sanitize('x', opts({ sanitizer })), JSON.stringify(sanitizer)).toThrow(TypeError)
+      expect(() => sanitizeUnsafe('x', opts({ sanitizer })), JSON.stringify(sanitizer)).toThrow(TypeError)
+    }
+  })
+
+  test('anything else as the sanitizer throws: foreign objects, arrays, functions, boxed strings', () => {
     // A browser Sanitizer, or anything that is neither ours nor a plain dictionary.
     class Foreign {
       get() {
@@ -192,7 +228,7 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
       }
     }
     const fake = Object.create(Sanitizer.prototype) as Sanitizer
-    for (const sanitizer of ['default', 'other', '', 42, true, [], () => {}, new Foreign(), fake, new Map(), Symbol('x')]) {
+    for (const sanitizer of [42, true, [], () => {}, new Foreign(), fake, new Map(), Symbol('x'), new String('default')]) {
       expect(() => sanitize('x', opts({ sanitizer })), String(sanitizer.toString())).toThrow(TypeError)
       expect(() => sanitizeUnsafe('x', opts({ sanitizer })), String(sanitizer.toString())).toThrow(TypeError)
     }

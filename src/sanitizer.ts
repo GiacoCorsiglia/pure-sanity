@@ -2,7 +2,8 @@
 // HTML Sanitizer API without a DOM: the `Sanitizer` class (a configuration
 // and the spec's methods on it), sanitize() ≙ Element.setHTML and
 // sanitizeUnsafe() ≙ Element.setHTMLUnsafe, both taking the spec's
-// `sanitizer` option ("get a sanitizer instance from options"). A config is
+// `sanitizer` option ("get a sanitizer instance from options": a Sanitizer,
+// a config dictionary or the 'default' preset). A config is
 // the WHATWG SanitizerConfig plus `$` extensions (./sanitize/extensions.ts),
 // kept with the extensions on their entries (./sanitize/stored.ts). A
 // Sanitizer compiles its tables lazily, once for each method, and drops them
@@ -100,17 +101,21 @@ export type PureAttribute =
 
 export interface SanitizeOptions {
   /**
-   * ≙ SetHTMLOptions.sanitizer, minus the 'default' preset (omit it for
-   * sanitize(), pass `new Sanitizer()` to sanitizeUnsafe()). A Sanitizer:
-   * its configuration (compiled once per Sanitizer and method). A plain
+   * ≙ SetHTMLOptions.sanitizer. A Sanitizer: its configuration (compiled
+   * once per Sanitizer and method). 'default', the spec's only preset: the
+   * built-in safe default config (compiled once per method, shared), so
+   * sanitize() with it is sanitize() without a sanitizer, and
+   * sanitizeUnsafe() with it gives what `new Sanitizer()` does (the
+   * default config, without "remove unsafe", which it never needs). A plain
    * config dictionary: validated and compiled on every call, with the
    * spec's defaults for the method (restrictive for sanitize(), permissive
    * for sanitizeUnsafe()), so build a Sanitizer to reuse one. Absent:
    * sanitize() uses the built-in safe default config, sanitizeUnsafe()
-   * sanitizes nothing (parse and serialize only). Anything else throws a
+   * sanitizes nothing (parse and serialize only). Anything else (other
+   * strings included, as WebIDL's enum conversion rejects them) throws a
    * TypeError.
    */
-  sanitizer?: Sanitizer | SanitizerConfig | undefined
+  sanitizer?: Sanitizer | SanitizerConfig | 'default' | undefined
   /**
    * The element the output will be inserted into (HTML namespace): the
    * fragment is parsed as its children (the HTML fragment parsing
@@ -147,6 +152,10 @@ const builtinDefault = (): StoredConfig => (defaultConfig ??= configure(convertS
  */
 let defaultSafe: EngineOptions | undefined
 let defaultUnsafe: EngineOptions | undefined
+
+/** The default config's tables for a method: `new Sanitizer()`, the 'default' preset, and sanitize() without a sanitizer. */
+const defaultOptions = (safe: boolean): EngineOptions =>
+  safe ? (defaultSafe ??= compile(builtinDefault(), true)) : (defaultUnsafe ??= compile(builtinDefault(), false))
 
 /** Compile a configuration for one method; for sanitize(), "remove unsafe" first (on a copy unless `owned`). */
 function compile(c: StoredConfig, safe: boolean, owned = false): EngineOptions {
@@ -188,14 +197,17 @@ export class Sanitizer {
    * "Set a configuration" with the permissive defaults (TypeError if
    * invalid): `{}` allows everything (comments, data attributes,
    * javascript: URLs), as `new Sanitizer({})` does. No argument: the
-   * built-in safe default config. `null` is `{}`, as WebIDL converts it.
+   * built-in safe default config, as is the spec's only preset, 'default'
+   * (any other string throws a TypeError). `null` is `{}`, as WebIDL
+   * converts it.
    */
-  constructor(config?: SanitizerConfig) {
-    if (config === undefined) {
+  constructor(config?: SanitizerConfig | 'default') {
+    if (config === undefined || config === 'default') {
       this.#config = null
       return
     }
-    if (config !== null && !isPlainObject(config)) throw new TypeError('Sanitizer: expected a SanitizerConfig dictionary (a plain object)')
+    if (typeof config === 'string') throw new TypeError(`Sanitizer: ${JSON.stringify(config)} is not a valid SanitizerPresets value`)
+    if (config !== null && !isPlainObject(config)) throw new TypeError("Sanitizer: expected a SanitizerConfig dictionary (a plain object) or 'default'")
     this.#config = storeConfig(config, true)
   }
 
@@ -295,7 +307,7 @@ export class Sanitizer {
   /** The compiled tables for a method, built on first use. */
   #options(safe: boolean): EngineOptions {
     const c = this.#config
-    if (c === null) return safe ? (defaultSafe ??= compile(builtinDefault(), true)) : (defaultUnsafe ??= compile(builtinDefault(), false))
+    if (c === null) return defaultOptions(safe)
     return safe ? (this.#safe ??= compile(c, true)) : (this.#unsafe ??= compile(c, false))
   }
 
@@ -335,10 +347,12 @@ function run(html: string, options: SanitizeOptions | undefined, safe: boolean):
   }
   // "Get a sanitizer instance from options".
   let opts: EngineOptions
-  if (sanitizer === undefined) opts = safe ? (defaultSafe ??= compile(builtinDefault(), true)) : NO_SANITIZER
+  if (sanitizer === undefined) opts = safe ? defaultOptions(true) : NO_SANITIZER
   else if (isSanitizer(sanitizer)) opts = optionsOf(sanitizer, safe)
+  else if (sanitizer === 'default') opts = defaultOptions(safe)
   else if (sanitizer === null || isPlainObject(sanitizer)) opts = compile(storeConfig(sanitizer, !safe), safe, true)
-  else throw new TypeError('SanitizeOptions.sanitizer: expected a Sanitizer or a SanitizerConfig dictionary (a plain object)')
+  else if (typeof sanitizer === 'string') throw new TypeError(`SanitizeOptions.sanitizer: ${JSON.stringify(sanitizer)} is not a valid SanitizerPresets value`)
+  else throw new TypeError("SanitizeOptions.sanitizer: expected a Sanitizer, a SanitizerConfig dictionary (a plain object) or 'default'")
   opts.context = context
   return (engine ??= new SanitizeEngine()).sanitize(html, opts)
 }

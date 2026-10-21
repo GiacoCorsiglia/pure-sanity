@@ -67,10 +67,12 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    the config's entry shapes with their `$` members), and
    `sanitize(html, options?)` ≙ `setHTML` / `sanitizeUnsafe(html, options?)`
    ≙ `setHTMLUnsafe`, both running "get a sanitizer instance from options":
-   `options.sanitizer` is a Sanitizer (brand-checked) or a plain dictionary
-   (the spec's defaults for the method), absent = the safe default config
-   (`sanitize`) or no sanitizing (`sanitizeUnsafe`); anything else, the
-   `'default'` string included, throws `TypeError`. Safety is per call;
+   `options.sanitizer` is a Sanitizer (brand-checked), a plain dictionary
+   (the spec's defaults for the method) or the spec's `'default'` preset
+   (the built-in safe default config, in both methods; also
+   `new Sanitizer('default')`), absent = the safe default config
+   (`sanitize`) or no sanitizing (`sanitizeUnsafe`); anything else, other
+   strings included, throws `TypeError`. Safety is per call;
    there is no `isSafe`. Extension data belongs to its entry: modifiers
    replace or remove it with the entry, never touch `$urls` (§7 rule 14).
    The "drop unlisted `on*` attributes" rule of the safe methods is that

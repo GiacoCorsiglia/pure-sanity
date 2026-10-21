@@ -8,9 +8,11 @@
 //   pnpm fuzz:css --probe 'color: red; --x: (a'
 //   pnpm fuzz:css --skip-known --runs 20000
 //
-// --skip-known doesn't compare inputs that can hit a documented Chromium
-// deviation from the current spec (KNOWN_CHROMIUM_DEVIATIONS); our filter's
-// output for them is still compared (it must not depend on the deviation).
+// --skip-known doesn't compare, in each engine, inputs that can hit one of
+// that engine's documented deviations from the current spec
+// (KNOWN_DEVIATIONS); our filter's output for them is still compared (it
+// must not depend on the deviation), except where an engine misreports what
+// it parsed (WebKit's lossy re-serialization of values with escapes).
 //
 // The browser validates every standard property against its grammar, which
 // we don't model, so the comparison covers what syntax alone decides:
@@ -39,7 +41,7 @@ const { values: opts } = parseArgs({
   options: {
     runs: { type: 'string', default: '5000' },
     seed: { type: 'string' },
-    browsers: { type: 'string', default: 'chromium' },
+    browsers: { type: 'string', default: 'chromium,firefox,webkit' },
     batch: { type: 'string', default: '500' },
     'max-findings': { type: 'string', default: '25' },
     probe: { type: 'string', multiple: true },
@@ -56,30 +58,60 @@ const POLICY = compileCssPolicy({ properties: ['--x', '--X', '--a-b', '--y', 'co
 
 const parser = new CssParser()
 
-// Where Chromium 141 deviates from css-syntax-3 at 7b4c69e, each confirmed
-// with --probe (docs/ARCHITECTURE.md, "CSS").
-const KNOWN_CHROMIUM_DEVIATIONS: [string, (s: string) => boolean][] = [
-  [
-    "a custom property's value is its source text with whitespace trimmed, then re-tokenized, so a trailing escaped space, backslash-newline or whitespace in an unterminated string changes (`\\ ` reads as U+FFFD)",
-    (s) => trimmedTextDiffers(s),
-  ],
-  [
-    "a custom property's value ending in an escaped backslash (`\\\\`) reads as if it ended in an escaped EOF (U+FFFD appended)",
-    (s) => /\\[ \t\n\r\f]*(?:[;!]|$)/.test(s),
-  ],
-  ['lone surrogates are kept, not replaced with U+FFFD', (s) => /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(s)],
-  [
-    'with var() in a value, a {}-block not separated from the rest by whitespace is accepted (the spec drops the declaration)',
-    (s) => /var\(/i.test(s) && s.includes('{'),
-  ],
-  [
-    'non-ASCII code points outside the ident ranges (e.g. U+0080, U+00A0) are still ident code points',
-    (s) => [...s].some((ch) => {
-      const c = ch.codePointAt(0)!
-      return c >= 0x80 && !isNonAsciiIdent(c) && !(c >= 0xd800 && c <= 0xdfff)
-    }),
-  ],
+/** [label, hit, also skip our filter's output when it hits (a deviation in reading values back, not in parsing)] */
+type Known = [string, (s: string) => boolean, boolean?][]
+
+const NON_ASCII: Known[number] = [
+  'non-ASCII code points outside the ident ranges (e.g. U+0080, U+00A0) are still ident code points',
+  (s) => [...s].some((ch) => {
+    const c = ch.codePointAt(0)!
+    return c >= 0x80 && !isNonAsciiIdent(c) && !(c >= 0xd800 && c <= 0xdfff)
+  }),
 ]
+
+// Where each engine (Playwright 1.56.1: Chromium 141, Firefox 142, WebKit
+// 26) deviates from css-syntax-3 at 7b4c69e, each confirmed with --probe
+// (docs/ARCHITECTURE.md, "CSS").
+const KNOWN_DEVIATIONS: Record<string, Known> = {
+  chromium: [
+    [
+      "a custom property's value is its source text with whitespace trimmed, then re-tokenized, so a trailing escaped space, backslash-newline or whitespace in an unterminated string changes (`\\ ` reads as U+FFFD)",
+      (s) => trimmedTextDiffers(s),
+    ],
+    [
+      "a custom property's value ending in an escaped backslash (`\\\\`) reads as if it ended in an escaped EOF (U+FFFD appended)",
+      (s) => /\\[ \t\n\r\f]*(?:[;!]|$)/.test(s),
+    ],
+    ['lone surrogates are kept, not replaced with U+FFFD', (s) => /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(s)],
+    [
+      'with var() in a value, a {}-block not separated from the rest by whitespace is accepted (the spec drops the declaration)',
+      (s) => /var\(/i.test(s) && s.includes('{'),
+    ],
+    NON_ASCII,
+  ],
+  firefox: [
+    NON_ASCII,
+    [
+      'blocks or a string left open at the end of the input are closed wrongly when a closer or a backslash comes before (`--y:[(()` reads as `[(()]`, `--y:({"}` as `({"}")`, `--y:{(\\)` as `{(\\)}`, `--y:"\\` as `"\\""`)',
+      (s) => (openAtEnd(s) || openStringAtEnd(s) !== null) && /[)\]}\\]/.test(s),
+    ],
+    ['a "}" (closing nothing) at the start of a declaration is dropped alone, not with the declaration', (s) => strayCloseCurly(s)],
+  ],
+  webkit: [
+    NON_ASCII,
+    [
+      '"!important" inside a block left open at the end of the input counts as the importance',
+      (s) => /[([{][^)\]}]*!\s*important\s*$/i.test(s),
+    ],
+    [
+      // Seen on our filter's output too: `-\-` reads back as `--` (so `-\->`
+      // as a <CDC-token>), a unit `\65 3` as `e3` (an exponent), `1e3` as `1000`.
+      'element.style re-serializes a custom property value that has an escape from its tokens, lossily (identifiers unescaped, numbers by value)',
+      (s) => s.includes('\\'),
+      true,
+    ],
+  ],
+}
 
 /** One declaration as compared: [name, value as component-value JSON, important]. */
 type Decl = [string, string, boolean]
@@ -130,6 +162,41 @@ function trimmedTextDiffers(input: string): boolean {
     texts.push([text, JSON.stringify(collapse(componentsJson(parser, a, b)))])
   }
   return texts.some(([text, v]) => valueJson(text.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, '')) !== v)
+}
+
+/** Whether a block or function is left open at the end of the input. */
+function openAtEnd(input: string): boolean {
+  const n = parser.tokenize(input)
+  let depth = 0
+  for (let i = 0; i < n; i++) {
+    const k = parser.kind[i]
+    if (k === K.FUNCTION || k === K.OPEN_PAREN || k === K.OPEN_SQUARE || k === K.OPEN_CURLY) depth++
+    else if (parser.flags[i]! & TF_CLOSES) depth--
+  }
+  return depth > 0
+}
+
+/** The source text of a string token left open at the end of the input, if any. */
+function openStringAtEnd(input: string): string | null {
+  const n = parser.tokenize(input)
+  if (n === 0 || parser.kind[n - 1] !== K.STRING) return null
+  const text = input.slice(parser.start[n - 1]!)
+  const closed = text.length > 1 && text.endsWith(text[0]!) && !/(?:^|[^\\])(?:\\\\)*\\.$/.test(text)
+  return closed ? null : text
+}
+
+/** Whether a declaration starts with a "}" that closes nothing. */
+function strayCloseCurly(input: string): boolean {
+  const n = parser.tokenize(input)
+  let atStart = true
+  for (let i = 0; i < n; i++) {
+    const k = parser.kind[i]
+    if (k === K.SEMICOLON) atStart = true
+    else if (k === K.CLOSE_CURLY && !(parser.flags[i]! & TF_CLOSES)) {
+      if (atStart) return true
+    } else if (k !== K.WHITESPACE) atStart = false
+  }
+  return false
 }
 
 const SUBSTITUTION = /^(var|env|attr|if|inherit)$|^--/i
@@ -296,8 +363,9 @@ async function main() {
   const seed = opts.seed !== undefined ? Number(opts.seed) : Date.now() % 2 ** 31
   const inputs = [...new Set(fc.sample(cssListArbitrary(PROPS), { numRuns: runs, seed }))]
   const known = new Map<string, number>()
-  const knownAs = (s: string) => (opts['skip-known'] ? KNOWN_CHROMIUM_DEVIATIONS.find(([, hit]) => hit(s))?.[0] : undefined)
-  console.log(`seed=${seed} inputs=${inputs.length} browsers=${engines.map((e) => e.name).join(',')}`)
+  const knownAs = (engine: string, s: string, kind: string) =>
+    opts['skip-known'] ? KNOWN_DEVIATIONS[engine]?.find(([, hit, filtered]) => (kind === 'input' || filtered) && hit(s))?.[0] : undefined
+  console.log(`seed=${seed} inputs=${inputs.length} browsers=${engines.map((e) => `${e.name} ${e.browser.version()}`).join(', ')}`)
   mkdirSync(FINDINGS_DIR, { recursive: true })
 
   let findings = 0
@@ -313,9 +381,9 @@ async function main() {
       const [got, gotOut] = await Promise.all([engine.dump(batch), engine.dump(outputs)])
       for (let i = 0; i < batch.length && findings < maxFindings; i++) {
         for (const [kind, s, raw] of [['input', batch[i]!, got[i]!], ['filtered', outputs[i]!, gotOut[i]!]] as const) {
-          const k = kind === 'input' ? knownAs(s) : undefined
+          const k = knownAs(engine.name, s, kind)
           if (k) {
-            known.set(k, (known.get(k) ?? 0) + 1)
+            known.set(`${engine.name}: ${k}`, (known.get(`${engine.name}: ${k}`) ?? 0) + 1)
             continue
           }
           compared++
@@ -325,9 +393,9 @@ async function main() {
             return cands.map((c, j) => compare(c, r[j]!) !== null)
           }
           const minimal = await minimize(s, diverges)
-          const km = kind === 'input' ? knownAs(minimal) : undefined
+          const km = knownAs(engine.name, minimal, kind)
           if (km) {
-            known.set(km, (known.get(km) ?? 0) + 1)
+            known.set(`${engine.name}: ${km}`, (known.get(`${engine.name}: ${km}`) ?? 0) + 1)
             continue
           }
           const key = `${engine.name}:${minimal}`
@@ -344,7 +412,7 @@ async function main() {
       }
     }
   }
-  for (const [label, n] of known) console.log(`not compared, known Chromium deviation (${n} inputs): ${label}`)
+  for (const [label, n] of known) console.log(`not compared, known deviation (${n} inputs), ${label}`)
   console.log(`\n${compared} comparisons, ${findings} divergence(s) written to fuzz/findings/.`)
   await Promise.all(engines.map((e) => e.browser.close()))
   process.exitCode = findings > 0 ? 1 : 0

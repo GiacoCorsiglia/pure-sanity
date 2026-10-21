@@ -138,7 +138,6 @@ function classifyHarness(id: string, e: Error): string {
   if (id in HARNESS_REASONS) return HARNESS_REASONS[id]!
   const m = e.message
   if (m.includes('unknown key')) return 'unknown keys throw (rule 4); WebIDL ignores them'
-  if (m.includes('setJavascriptURLs')) return 'setJavascriptURLs(): not one of the Sanitizer methods we mirror (§7)'
   if (m.includes('Document is not defined')) return 'Document.parseHTML(): no document parsing (§7 rule 8)'
   if (/appendHTML|prependHTML|beforeHTML|afterHTML|replaceWithHTML|replaceChildren/.test(m)) {
     return 'appendHTML() and friends: DOM insertion methods, not mirrored (§7 rule 8)'

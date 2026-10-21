@@ -28,8 +28,9 @@
 //   `javascriptURLs`; `sanitizeUnsafe()` honors it. Likewise `sanitize()`
 //   drops the `$setAttributes` entries "remove unsafe" would remove (event
 //   handlers, javascript: URL values, href animations); `sanitizeUnsafe()`
-//   sets them (removeUnsafeForSanitize in ./stored.ts). The spec's "remove
-//   unsafe" (`Sanitizer.removeUnsafe()`) does not touch either.
+//   sets them. `Sanitizer.removeUnsafe()` removes both from the
+//   configuration, as sanitize() does on its copy (removeUnsafeWithExtensions
+//   in ./stored.ts).
 
 import { HTML_NS } from './constants.ts'
 

@@ -60,7 +60,7 @@ describe('exports and the Sanitizer class', () => {
   test('a Sanitizer has the spec methods and no others', () => {
     expect(Object.getOwnPropertyNames(Sanitizer.prototype).sort()).toEqual([
       'allowAttribute', 'allowElement', 'allowProcessingInstruction', 'constructor', 'get', 'removeAttribute', 'removeElement',
-      'removeProcessingInstruction', 'removeUnsafe', 'replaceElementWithChildren', 'setComments', 'setDataAttributes',
+      'removeProcessingInstruction', 'removeUnsafe', 'replaceElementWithChildren', 'setComments', 'setDataAttributes', 'setJavascriptURLs',
     ])
     expect(Object.keys(new Sanitizer())).toEqual([])
   })
@@ -567,24 +567,70 @@ describe('$ extensions and the modifiers', () => {
     expect(sanitize('<a href="http://x/">a</a>', { sanitizer: s })).toBe('<a>a</a>')
   })
 
-  test("removeUnsafe() is the spec's: other $ data stays, ignored by sanitize() and honored by sanitizeUnsafe()", () => {
+  test('removeUnsafe() also removes the unsafe $ data: javascript schemes and unsafe $setAttributes', () => {
     const s = new Sanitizer({
       elements: [{ name: 'a', attributes: [href({ schemes: ['javascript', 'https'] })], $setAttributes: { onclick: 'x()', rel: 'nofollow' } }],
       $urls: { schemes: ['javascript'] },
     })
     expect(sanitizeUnsafe('<a href="javascript:y()">a</a>', { sanitizer: s })).toBe('<a href="javascript:y()" onclick="x()" rel="nofollow">a</a>')
     expect(sanitize('<a href="javascript:y()">a</a>', { sanitizer: s })).toBe('<a rel="nofollow">a</a>')
-    const before = s.get()
-    // The event handlers go to removeAttributes and javascriptURLs (true by default for a Sanitizer) to false; the $ data stays.
     expect(s.removeUnsafe()).toBe(true)
     const after = config(s)
-    expect(after).toMatchObject({ elements: before.elements, $urls: before.$urls, javascriptURLs: false })
+    expect(after).toMatchObject({
+      elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }], $setAttributes: { rel: 'nofollow' } }],
+      $urls: { schemes: [] },
+      javascriptURLs: false,
+    })
     expect(names(after.removeAttributes)).toContain('onclick')
     expect(s.removeUnsafe()).toBe(false)
-    // The spec's javascript: URL rule now applies to the navigating href; $setAttributes still set onclick.
-    expect(sanitizeUnsafe('<a href="javascript:y()">a</a>', { sanitizer: s })).toBe('<a onclick="x()" rel="nofollow">a</a>')
+    // The compiled tables were rebuilt: sanitizeUnsafe() now gives what sanitize() gives.
+    expect(sanitizeUnsafe('<a href="javascript:y()">a</a>', { sanitizer: s })).toBe('<a rel="nofollow">a</a>')
     expect(sanitize('<a href="javascript:y()">a</a>', { sanitizer: s })).toBe('<a rel="nofollow">a</a>')
   })
+
+  test('removeUnsafe() returns true when only $ data changes', () => {
+    // Each Sanitizer is first made safe for the spec's part, so later calls can only change $ data.
+    const plain = new Sanitizer({ elements: ['p'], attributes: [], javascriptURLs: false })
+    plain.removeUnsafe()
+    expect(plain.removeUnsafe()).toBe(false)
+    const urls = new Sanitizer({ elements: ['a'], attributes: ['href'], javascriptURLs: false, $urls: { schemes: ['javascript', 'https'] } })
+    urls.removeUnsafe()
+    urls.allowAttribute({ name: 'href', $value: { type: 'url', schemes: ['JavaScript'] } })
+    expect(urls.removeUnsafe()).toBe(true)
+    expect(config(urls).attributes).toEqual([{ name: 'href', namespace: null, $value: { type: 'url', schemes: [] } }])
+    expect(urls.removeUnsafe()).toBe(false)
+    const style = new Sanitizer({ elements: ['p'], attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { schemes: ['javascript'] } } }], javascriptURLs: false })
+    style.removeUnsafe()
+    expect(config(style).attributes).toEqual([{ name: 'style', namespace: null, $value: { type: 'style', properties: ['background'], urls: { schemes: [] } } }])
+    const set = new Sanitizer({ elements: ['p'], attributes: [], javascriptURLs: false })
+    set.removeUnsafe()
+    expect(set.allowElement({ name: 'a', $setAttributes: { href: 'javascript:x', title: 't' } })).toBe(true)
+    expect(set.allowElement({ name: 'animate', namespace: 'http://www.w3.org/2000/svg', $setAttributes: { attributeName: 'xlink:href' } })).toBe(true)
+    expect(set.removeUnsafe()).toBe(true)
+    const els = config(set).elements as Record<string, unknown>[]
+    expect(els.find((e) => e.name === 'a')!.$setAttributes).toEqual({ title: 't' })
+    expect(els.find((e) => e.name === 'animate')!.$setAttributes).toBeUndefined()
+    expect(set.removeUnsafe()).toBe(false)
+  })
+
+  test('setJavascriptURLs(): the spec method; only sanitizeUnsafe() honors it', () => {
+    const s = new Sanitizer({ elements: [{ name: 'a', attributes: ['href'] }], attributes: [] })
+    const html = '<a href="javascript:x()">a</a>'
+    expect(sanitizeUnsafe(html, { sanitizer: s })).toBe(html)
+    expect(s.setJavascriptURLs(true)).toBe(false)
+    expect(s.setJavascriptURLs(false)).toBe(true)
+    expect(config(s).javascriptURLs).toBe(false)
+    expect(sanitizeUnsafe(html, { sanitizer: s })).toBe('<a>a</a>')
+    expect(s.setJavascriptURLs(false)).toBe(false)
+    expect(s.setJavascriptURLs(1 as unknown as boolean)).toBe(true)
+    expect(sanitizeUnsafe(html, { sanitizer: s })).toBe(html)
+    expect(sanitize(html, { sanitizer: s })).toBe('<a>a</a>')
+    // The default Sanitizer is not shared state.
+    const d = new Sanitizer()
+    expect(d.setJavascriptURLs(true)).toBe(true)
+    expect(new Sanitizer().get().javascriptURLs).toBe(false)
+  })
+
 })
 
 describe('unknown keys throw, at every level (rule 4)', () => {

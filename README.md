@@ -35,7 +35,10 @@ inserting it; `Sanitizer` is the browser's `Sanitizer`, with the same
 methods (`get()`, `allowElement`, `removeElement`,
 `replaceElementWithChildren`, `allowAttribute`, `removeAttribute`,
 `allowProcessingInstruction`, `removeProcessingInstruction`,
-`setComments`, `setDataAttributes`, `removeUnsafe`). Options:
+`setComments`, `setDataAttributes`, `setJavascriptURLs`, `removeUnsafe`).
+`removeUnsafe()` also removes unsafe `$` data (`'javascript'` schemes,
+unsafe `$setAttributes`), so `sanitizeUnsafe` with that Sanitizer then
+gives what `sanitize` gives. Options:
 
 - `sanitizer`: a `Sanitizer`, or a config dictionary. A dictionary is
   validated and compiled on every call (as the spec processes it), so build

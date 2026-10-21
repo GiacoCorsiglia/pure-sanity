@@ -13,12 +13,12 @@
 import { CompiledSanitizer } from './sanitize/compile.ts'
 import {
   allowAttribute, allowElement, allowProcessingInstruction, configure, convertSanitizerConfig, removeAttribute, removeElement,
-  removeProcessingInstruction, removeUnsafe, replaceElementWithChildren, setComments, setDataAttributes,
+  removeProcessingInstruction, replaceElementWithChildren, setComments, setDataAttributes, setJavascriptURLs,
 } from './sanitize/config.ts'
 import { builtinSafeDefaultConfig } from './sanitize/constants.ts'
 import { SanitizeEngine, type SanitizeOptions as EngineOptions } from './sanitize/sanitize.ts'
 import {
-  type StoredConfig, cloneConfig, exportConfig, extensionsOf, removeUnsafeForSanitize, sameEntry, storeConfig, storedAttribute,
+  type StoredConfig, cloneConfig, exportConfig, extensionsOf, removeUnsafeWithExtensions, sameEntry, storeConfig, storedAttribute,
   storedAttributeName, storedElement, storedElementName, storedPI,
 } from './sanitize/stored.ts'
 
@@ -72,7 +72,8 @@ export type PureElementWithAttributes =
       /**
        * Set after filtering, overwriting parsed values. sanitize() silently
        * skips the ones "remove unsafe" would remove (event handlers,
-       * javascript: URL values, href animations); sanitizeUnsafe() sets them.
+       * javascript: URL values, href animations) and removeUnsafe() deletes
+       * them; sanitizeUnsafe() sets them.
        */
       $setAttributes?: Record<string, string>
     }
@@ -141,7 +142,7 @@ let defaultUnsafe: EngineOptions | undefined
 function compile(c: StoredConfig, safe: boolean, owned = false): EngineOptions {
   if (safe) {
     if (!owned) c = cloneConfig(c)
-    removeUnsafeForSanitize(c)
+    removeUnsafeWithExtensions(c)
   }
   const sanitizer = new CompiledSanitizer(c, { dropUnlistedEventHandlers: safe, extensions: extensionsOf(c) })
   return { sanitizer, context: 'body', safe }
@@ -249,15 +250,26 @@ export class Sanitizer {
   }
 
   /**
-   * The spec's "remove unsafe", in place: the safe baseline's elements and
-   * the event handler attributes are removed (their entries' `$` data with
-   * them), and javascriptURLs set to false. Other `$` data is kept as is:
-   * 'javascript' in a URL policy and unsafe `$setAttributes` entries are
-   * ignored by sanitize() and honored by sanitizeUnsafe(), with or without
-   * removeUnsafe().
+   * The spec's setJavascriptURLs(): sets javascriptURLs, which only
+   * sanitizeUnsafe() honors (sanitize() always removes javascript: URLs).
+   */
+  setJavascriptURLs(allow: boolean): boolean {
+    return this.#modify((c) => setJavascriptURLs(c, !!allow))
+  }
+
+  /**
+   * The spec's "remove unsafe", in place, extended to the `$` data: the
+   * safe baseline's elements and the event handler attributes are removed
+   * (their entries' `$` data with them), javascriptURLs set to false,
+   * 'javascript' removed from every URL policy's schemes, and the
+   * `$setAttributes` entries sanitize() would skip (event handlers,
+   * javascript: URL values, href animations) removed. Afterwards
+   * sanitizeUnsafe() with this Sanitizer gives what sanitize() gives
+   * (except that sanitize() also drops `on*` attributes the event handler
+   * list doesn't name). True if anything changed.
    */
   removeUnsafe(): boolean {
-    return this.#modify(removeUnsafe)
+    return this.#modify(removeUnsafeWithExtensions)
   }
 
   /** Run a modifier on the configuration (a copy of the default first); a change drops the compiled tables. */

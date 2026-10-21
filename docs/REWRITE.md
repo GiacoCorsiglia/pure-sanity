@@ -60,7 +60,8 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    `get()`, `allowElement`, `removeElement`, `replaceElementWithChildren`,
    `allowAttribute`, `removeAttribute`, `allowProcessingInstruction`,
    `removeProcessingInstruction`, `setComments`, `setDataAttributes`,
-   `removeUnsafe`, each the spec's algorithm and return value, arguments in
+   `setJavascriptURLs`, `removeUnsafe`, each the spec's algorithm and return
+   value (`removeUnsafe` also removes the unsafe `$` data), arguments in
    the config's entry shapes with their `$` members), and
    `sanitize(html, options?)` ≙ `setHTML` / `sanitizeUnsafe(html, options?)`
    ≙ `setHTMLUnsafe`, both running "get a sanitizer instance from options":

@@ -548,6 +548,13 @@ export function setDataAttributes(c: CanonicalConfig, allow: boolean): boolean {
   return true
 }
 
+/** setJavascriptURLs(allow). */
+export function setJavascriptURLs(c: CanonicalConfig, allow: boolean): boolean {
+  if (c.javascriptURLs === allow) return false
+  c.javascriptURLs = allow
+  return true
+}
+
 /** The spec's "less than item" order for names: null namespace first, then by namespace, then by name (code units). */
 export function compareNames(a: CanonicalName, b: CanonicalName): number {
   if (a.namespace !== b.namespace) {

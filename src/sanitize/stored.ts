@@ -3,8 +3,8 @@
 // spec's modifier algorithms carry, replace and remove it with its entry:
 // `$value` on attribute entries, `$setAttributes` on element entries, and
 // `$urls` at the top (no modifier touches it). From here, the compiler's
-// view (extensionsOf), sanitize()'s "remove unsafe" (spec + extensions) and
-// get()'s export.
+// view (extensionsOf), "remove unsafe" for the spec and the extensions
+// (removeUnsafe() and sanitize()), and get()'s export.
 
 import {
   type CanonicalConfig, type CanonicalElement, type CanonicalName, type CanonicalPI,
@@ -89,14 +89,16 @@ export const sameEntry = (a: unknown, b: unknown): boolean => stable(a) === stab
 export const cloneConfig = (c: StoredConfig): StoredConfig => structuredClone(c)
 
 /**
- * What sanitize() applies to its copy of a configuration: the spec's
- * "remove unsafe", then the same for the `$` data: 'javascript' dropped
- * from every URL policy's schemes (as javascriptURLs is ignored), and the
- * `$setAttributes` entries the spec's part would remove (event handlers,
- * javascript: URL values, href animations). In place; true if anything
- * changed.
+ * "Remove unsafe" for a configuration with `$` data, in place: the spec's
+ * algorithm, then the same for the extensions: 'javascript' dropped from
+ * every URL policy's schemes (`$urls`, `url` rules, style rules' `urls`),
+ * and the `$setAttributes` entries the spec's part would remove (event
+ * handlers, javascript: URL values, href animations). True if anything
+ * changed. Sanitizer.removeUnsafe() runs it on the configuration, sanitize()
+ * on its copy, so a Sanitizer after removeUnsafe() gives sanitizeUnsafe()
+ * the configuration sanitize() uses.
  */
-export function removeUnsafeForSanitize(c: StoredConfig): boolean {
+export function removeUnsafeWithExtensions(c: StoredConfig): boolean {
   let changed = removeUnsafe(c)
   if (c.$urls !== undefined) {
     const urls = safeUrls(c.$urls)

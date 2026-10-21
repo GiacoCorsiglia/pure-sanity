@@ -129,6 +129,22 @@ const configArbitrary: fc.Arbitrary<PureSanitizerConfig> = fc.record({
   return c as PureSanitizerConfig
 })
 
+/** configArbitrary with 'javascript' added to some `schemes` lists ($urls, url rules, style rules' urls). */
+const unsafeConfigArbitrary: fc.Arbitrary<PureSanitizerConfig> = fc.tuple(configArbitrary, fc.integer({ min: 0, max: 0x3fffffff })).map(([config, mask]) => {
+  const c = structuredClone(config)
+  let i = 0
+  const visit = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(visit)
+    else if (typeof v === 'object' && v !== null) {
+      const o = v as Record<string, unknown>
+      if (Array.isArray(o.schemes) && (mask >> (i++ % 30)) & 1) o.schemes = [...(o.schemes as string[]), 'javascript']
+      Object.values(o).forEach(visit)
+    }
+  }
+  visit(c)
+  return c
+})
+
 // ---- Oracles ----
 
 /** The policy that governs a URL attribute, as section 7 defines it (re-derived from the config). */
@@ -400,6 +416,34 @@ describe('public API properties', () => {
       const found = policyViolations(c, b.parseFragment(out, 'body'))
       expect(found, `${JSON.stringify(c)}\n${JSON.stringify(html)} -> ${JSON.stringify(out)}`).toEqual([])
     }), { numRuns: NUM_RUNS * 2 })
+  }, 120_000)
+
+  test('after removeUnsafe(), sanitizeUnsafe() gives what sanitize() gives', () => {
+    fc.assert(fc.property(unsafeConfigArbitrary, fc.array(input, { minLength: 1, maxLength: 4 }), (c, inputs) => {
+      let s: Sanitizer
+      try {
+        s = new Sanitizer(c)
+      } catch (e) {
+        if (e instanceof TypeError) return
+        throw e
+      }
+      const changed = s.removeUnsafe()
+      const after = s.get()
+      // Nothing unsafe is left in the stored config, and a second call changes nothing.
+      expect(s.removeUnsafe()).toBe(false)
+      expect(after.javascriptURLs).toBe(false)
+      expect(JSON.stringify(after)).not.toMatch(/"javascript"/)
+      for (const e of after.elements ?? []) {
+        if (typeof e === 'string') continue
+        for (const [name, value] of Object.entries(e.$setAttributes ?? {})) {
+          expect(name.startsWith('on') || /^\s*javascript:/i.test(value) || (name === 'attributename' && /href$/.test(value)), `${e.name} ${name}=${value}`).toBe(false)
+        }
+      }
+      if (!changed) expect(after).toEqual(new Sanitizer(c).get())
+      for (const html of inputs) {
+        expect(sanitizeUnsafe(html, { sanitizer: s }), `${JSON.stringify(c)}\n${JSON.stringify(html)}`).toBe(sanitize(html, { sanitizer: s }))
+      }
+    }), { numRuns: NUM_RUNS })
   }, 120_000)
 
   test('the oracle sees what it checks', () => {

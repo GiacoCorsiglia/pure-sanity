@@ -613,9 +613,10 @@ Section 7 is the spec; this is how it is built and what it found.
   `get()` exports a sorted deep copy.
 - **Compiling a config** (per Sanitizer and method, on first use; cached
   until a modifier changes the configuration; a dictionary on every call):
-  for `sanitize`, a copy goes through `removeUnsafeForSanitize` (the
+  for `sanitize`, a copy goes through `removeUnsafeWithExtensions` (the
   spec's "remove unsafe", then no `'javascript'` scheme in URL policies
-  and no unsafe `$setAttributes`); `extensionsOf` collects the `$` data
+  and no unsafe `$setAttributes`; `Sanitizer.removeUnsafe()` runs the same
+  function on the configuration itself); `extensionsOf` collects the `$` data
   into the compiler's maps. `CompiledSanitizer` then compiles the extensions
   next to the spec tables: every attribute name a rule, `$urls` or
   `$setAttributes` mentions gets an attribute id; a per-id flag says
@@ -1197,7 +1198,8 @@ export class Sanitizer {                          // ≙ the browser's Sanitizer
   removeProcessingInstruction(pi: SanitizerPI): boolean
   setComments(allow: boolean): boolean
   setDataAttributes(allow: boolean): boolean
-  removeUnsafe(): boolean
+  setJavascriptURLs(allow: boolean): boolean      // only sanitizeUnsafe() honors javascriptURLs
+  removeUnsafe(): boolean                         // the spec's, plus the unsafe `$` data (rule 14)
 }
 export function sanitize(html: string, options?: SanitizeOptions): string        // ≙ Element.setHTML
 export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // ≙ Element.setHTMLUnsafe
@@ -1377,9 +1379,7 @@ Rules:
    (`sanitize(x, o) === x` costs the same once the "already clean" fast path
    returns the input string), an `isSafe` flag (there is nothing to flag:
    safety is per call). Of the browser API, the DOM methods (`Document.parseHTML`,
-   `appendHTML` and friends) are not mirrored, and neither is
-   `Sanitizer.setJavascriptURLs()` (WPT tests it; the `javascriptURLs` key
-   sets the same member).
+   `appendHTML` and friends) are not mirrored.
 9. **Validation, compilation and caching.** `new Sanitizer(c)` validates
    the config and throws a `TypeError` for anything invalid (unknown keys,
    malformed extensions, the spec's validity rules with the permissive
@@ -1451,10 +1451,19 @@ Rules:
     `allowAttribute` with a `$value` under `removeAttributes`, and
     `allowElement` with `$setAttributes` under `removeElements`, change
     nothing and return false (as the spec's `allowElement` does for
-    per-element lists there). `removeUnsafe()` is the spec's algorithm:
-    entries it removes take their data with them, the rest (`'javascript'`
-    in a URL policy, unsafe `$setAttributes` entries) stays, ignored by
-    `sanitize` and honored by `sanitizeUnsafe` as always. `get()` returns
+    per-element lists there). `removeUnsafe()` is the spec's algorithm
+    (entries it removes take their data with them) extended to the `$`
+    data: `'javascript'` is removed from every `schemes` list (`$urls`,
+    `url` rules, style rules' `urls`) and the `$setAttributes` entries
+    `sanitize` skips ("Resolved in implementation" 6, below) are deleted; it returns true if any of it
+    changed the configuration. It is the function `sanitize` applies to
+    its copy, so afterwards `sanitizeUnsafe(html, { sanitizer: s })` equals
+    `sanitize(html, { sanitizer: s })`, except that `sanitize` also drops
+    `on*` attributes the event handler list does not name when the
+    configuration has no global attribute allow list (and gives `''` for
+    the `script` context). `setJavascriptURLs(allow)` is the spec's: it
+    sets `javascriptURLs` (false if unchanged), which only
+    `sanitizeUnsafe` honors. `get()` returns
     the canonical configuration with the `$` members as stored (the
     validated forms: lowercase `$setAttributes` names and schemes,
     canonical hosts), lists sorted as the spec's `get()` sorts them, as a
@@ -1521,9 +1530,10 @@ reading; see "Public API (step 5): implementation" in section 3):
    host at all (a scheme, port, path, credentials, a `*` other than a leading
    `*.`) or not a scheme (e.g. `'https:'`) throw `TypeError`.
 6. `'javascript'` in `schemes` is treated like `javascriptURLs`: ignored by
-   `sanitize` (the scheme stays disallowed), honored by `sanitizeUnsafe`.
-   The `$setAttributes` entries `sanitize` skips (rule 3) are decided by
-   name and value alone: an `on*` name, a value whose URL scheme is
+   `sanitize` (the scheme stays disallowed), honored by `sanitizeUnsafe`;
+   `Sanitizer.removeUnsafe()` removes it (rule 14). The `$setAttributes`
+   entries `sanitize` skips (rule 3) and `removeUnsafe()` deletes are
+   decided by name and value alone: an `on*` name, a value whose URL scheme is
    `javascript` on *any* attribute, or an `attributeName` value naming an
    `href` (any prefix).
 7. `$setAttributes` names must match `[a-z_:][a-z0-9_:.-]*` (ASCII case

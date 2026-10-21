@@ -1,0 +1,86 @@
+# Every PR and push: tests, build, the memory/speed/complexity gates, and
+# short browser-oracle runs with fixed seeds (reproducible). Nightly: the
+# oracles with random seeds and longer budgets (the seed is in the log).
+# See README "Testing strategy" and docs/ARCHITECTURE.md "Verification".
+name: CI
+
+on:
+  pull_request:
+  push:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  gates:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm bench:memory --check
+      - run: pnpm bench --check
+      - run: pnpm bench:complexity --check
+
+  oracles:
+    runs-on: ubuntu-latest
+    env:
+      NIGHTLY: ${{ github.event_name == 'schedule' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Tree oracle (Chromium)
+        run: |
+          if [ "$NIGHTLY" = true ]; then pnpm fuzz:browser --browsers chromium --skip-known --runs 100000
+          else pnpm fuzz:browser --browsers chromium --skip-known --runs 5000 --seed 1; fi
+      - name: CSS oracle (Chromium)
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$NIGHTLY" = true ]; then pnpm fuzz:css --skip-known --runs 100000
+          else pnpm fuzz:css --skip-known --runs 5000 --seed 1; fi
+      - name: Execution oracle (Chromium)
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$NIGHTLY" = true ]; then pnpm fuzz:xss --runs 10000
+          else pnpm fuzz:xss --runs 1000 --seed 1; fi
+      - name: Upload findings
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: fuzz/findings/
+          if-no-files-found: ignore

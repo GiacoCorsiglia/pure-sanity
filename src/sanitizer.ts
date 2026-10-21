@@ -1,21 +1,29 @@
-// The public API (docs/ARCHITECTURE.md, section 7): one factory, mirroring
-// the spec's `new Sanitizer(config)`: a sanitizer is a config, and which
-// method is called picks the safety. sanitize() ≙ setHTML (the config, then
-// "remove unsafe"; restrictive defaults); sanitizeUnsafe() ≙ setHTMLUnsafe
-// (the config only; permissive defaults). A config is the WHATWG
-// SanitizerConfig plus `$` extensions (./sanitize/extensions.ts); it is
-// validated once, in createSanitizer, and each method compiles its tables on
-// first use. Every call runs the shared engine (src/sanitize/sanitize.ts).
+// The public API (docs/ARCHITECTURE.md, section 7), a clone of the browser's
+// HTML Sanitizer API without a DOM: the `Sanitizer` class (a configuration
+// and the spec's methods on it), sanitize() ≙ Element.setHTML and
+// sanitizeUnsafe() ≙ Element.setHTMLUnsafe, both taking the spec's
+// `sanitizer` option ("get a sanitizer instance from options"). A config is
+// the WHATWG SanitizerConfig plus `$` extensions (./sanitize/extensions.ts),
+// kept with the extensions on their entries (./sanitize/stored.ts). A
+// Sanitizer compiles its tables lazily, once for each method, and drops them
+// when a modifier changes it; a plain dictionary is validated and compiled
+// on every call, as the spec processes it. Every call runs the shared engine
+// (src/sanitize/sanitize.ts).
 
-import type { ParserSanitizer } from './tree/builder.ts'
 import { CompiledSanitizer } from './sanitize/compile.ts'
-import { type CanonicalConfig, type IdlSanitizerConfig, configure, convertSanitizerConfig, removeUnsafe } from './sanitize/config.ts'
+import {
+  allowAttribute, allowElement, allowProcessingInstruction, configure, convertSanitizerConfig, removeAttribute, removeElement,
+  removeProcessingInstruction, removeUnsafe, replaceElementWithChildren, setComments, setDataAttributes,
+} from './sanitize/config.ts'
 import { builtinSafeDefaultConfig } from './sanitize/constants.ts'
-import { type PreparedExtensions, prepareConfig, safeExtensions } from './sanitize/extensions.ts'
 import { SanitizeEngine, type SanitizeOptions as EngineOptions } from './sanitize/sanitize.ts'
+import {
+  type StoredConfig, cloneConfig, exportConfig, extensionsOf, removeUnsafeForSanitize, sameEntry, storeConfig, storedAttribute,
+  storedAttributeName, storedElement, storedElementName, storedPI,
+} from './sanitize/stored.ts'
 
 // Reachable through PureSanitizerConfig; the package entry exports only
-// createSanitizer, PureSanitizerConfig, Sanitizer and SanitizeOptions.
+// Sanitizer, sanitize, sanitizeUnsafe, PureSanitizerConfig and SanitizeOptions.
 export type { Pattern, StylePolicy, UrlPolicy, ValueRule } from './sanitize/extensions.ts'
 import type { UrlPolicy, ValueRule } from './sanitize/extensions.ts'
 
@@ -81,6 +89,18 @@ export type PureAttribute =
 
 export interface SanitizeOptions {
   /**
+   * ≙ SetHTMLOptions.sanitizer, minus the 'default' preset (omit it for
+   * sanitize(), pass `new Sanitizer()` to sanitizeUnsafe()). A Sanitizer:
+   * its configuration (compiled once per Sanitizer and method). A plain
+   * config dictionary: validated and compiled on every call, with the
+   * spec's defaults for the method (restrictive for sanitize(), permissive
+   * for sanitizeUnsafe()), so build a Sanitizer to reuse one. Absent:
+   * sanitize() uses the built-in safe default config, sanitizeUnsafe()
+   * sanitizes nothing (parse and serialize only). Anything else throws a
+   * TypeError.
+   */
+  sanitizer?: Sanitizer | PureSanitizerConfig | undefined
+  /**
    * The element the output will be inserted into (HTML namespace): the
    * fragment is parsed as its children (the HTML fragment parsing
    * algorithm). Default 'body'. Any other element (div, p, li, custom
@@ -96,123 +116,229 @@ export interface SanitizeOptions {
     | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
 }
 
-export interface Sanitizer {
-  /**
-   * ≙ Element.setHTML(html, { sanitizer: config }): the config, then "remove
-   * unsafe", so the output never contains script, event handlers or
-   * javascript: URLs whatever the config says. Without a config: the spec's
-   * safe default config. Returns '' when the output does not converge or
-   * the input exceeds the node budget; throws a TypeError only for a
-   * non-string html or invalid options.
-   */
-  sanitize(html: string, options?: SanitizeOptions): string
-  /**
-   * ≙ Element.setHTMLUnsafe(html, { sanitizer: config }): the config as
-   * written, with the spec's permissive defaults ({} removes nothing; no
-   * config at all: only parsing and re-serializing). Its output can execute
-   * when rendered, scripts included. Failures as for sanitize().
-   */
-  sanitizeUnsafe(html: string, options?: SanitizeOptions): string
+// ---- Shared state ----
+
+/** One engine for every call: its buffers are reused, and calls never nest (no callbacks). */
+let engine: SanitizeEngine | undefined
+
+/** sanitizeUnsafe() without a sanitizer: parse and serialize only. */
+const NO_SANITIZER: EngineOptions = { sanitizer: null, context: 'body', safe: false }
+
+/** `new Sanitizer()`'s configuration: the built-in safe default config, canonicalized once (never modified). */
+let defaultConfig: StoredConfig | undefined
+const builtinDefault = (): StoredConfig => (defaultConfig ??= configure(convertSanitizerConfig(builtinSafeDefaultConfig()), true))
+
+/**
+ * The default config's compiled tables, built once: `safe` for sanitize()
+ * without a sanitizer and with an unmodified `new Sanitizer()` (the same
+ * tables: the built-in config sets every member the two canonicalizations
+ * would default differently), `unsafe` for sanitizeUnsafe() with one.
+ */
+let defaultSafe: EngineOptions | undefined
+let defaultUnsafe: EngineOptions | undefined
+
+/** Compile a configuration for one method; for sanitize(), "remove unsafe" first (on a copy unless `owned`). */
+function compile(c: StoredConfig, safe: boolean, owned = false): EngineOptions {
+  if (safe) {
+    if (!owned) c = cloneConfig(c)
+    removeUnsafeForSanitize(c)
+  }
+  const sanitizer = new CompiledSanitizer(c, { dropUnlistedEventHandlers: safe, extensions: extensionsOf(c) })
+  return { sanitizer, context: 'body', safe }
 }
 
-// ---- Implementation ----
+/** A plain dictionary: a null or Object.prototype (any realm) prototype; not a class instance, array or function. */
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== 'object' || v === null) return false
+  const proto = Object.getPrototypeOf(v) as object | null
+  return proto === null || Object.getPrototypeOf(proto) === null
+}
 
-/** One engine for every sanitizer: its buffers are reused, and calls never nest (no callbacks). */
-let engine: SanitizeEngine | undefined
+// Set in Sanitizer's static block: the brand check and a Sanitizer's tables.
+let isSanitizer: (v: unknown) => v is Sanitizer
+let optionsOf: (s: Sanitizer, safe: boolean) => EngineOptions
+
+// ---- The Sanitizer class ----
+
+/**
+ * ≙ the browser's `Sanitizer`: a configuration, and the spec's methods to
+ * read and modify it. Use it with sanitize() / sanitizeUnsafe() as the
+ * `sanitizer` option; its compiled tables are kept until a modifier changes
+ * it. Arguments take the same entry shapes as the config (with `$`
+ * members) and are validated the same way (TypeError).
+ */
+export class Sanitizer {
+  /** null: the built-in default config, unmodified (shared until the first change). */
+  #config: StoredConfig | null
+  #safe: EngineOptions | null = null
+  #unsafe: EngineOptions | null = null
+
+  /**
+   * "Set a configuration" with the permissive defaults (TypeError if
+   * invalid): `{}` allows everything (comments, data attributes,
+   * javascript: URLs), as `new Sanitizer({})` does. No argument: the
+   * built-in safe default config. `null` is `{}`, as WebIDL converts it.
+   */
+  constructor(config?: PureSanitizerConfig) {
+    if (config === undefined) {
+      this.#config = null
+      return
+    }
+    if (config !== null && !isPlainObject(config)) throw new TypeError('Sanitizer: expected a SanitizerConfig dictionary (a plain object)')
+    this.#config = storeConfig(config, true)
+  }
+
+  /** The configuration: canonical, lists sorted, `$` members included; a fresh copy. */
+  get(): PureSanitizerConfig {
+    return exportConfig(this.#config ?? builtinDefault()) as PureSanitizerConfig
+  }
+
+  /**
+   * Allow an element, replacing its entry (per-element lists and
+   * `$setAttributes` included). With a global removeElements list, an
+   * entry with per-element attribute lists or `$setAttributes` changes
+   * nothing and returns false (the spec's "not supported").
+   */
+  allowElement(element: PureElementWithAttributes): boolean {
+    const e = storedElement(element, 'Sanitizer.allowElement')
+    return this.#modify((c) => (c.elements === undefined && e.$setAttributes !== undefined ? false : allowElement(c, e, sameEntry)))
+  }
+
+  removeElement(element: SanitizerElement): boolean {
+    const e = storedElementName(element, 'Sanitizer.removeElement')
+    return this.#modify((c) => removeElement(c, e))
+  }
+
+  replaceElementWithChildren(element: SanitizerElement): boolean {
+    const e = storedElementName(element, 'Sanitizer.replaceElementWithChildren')
+    return this.#modify((c) => replaceElementWithChildren(c, e))
+  }
+
+  /**
+   * Allow an attribute globally. With a global allow list, an entry with a
+   * different `$value` replaces the existing one. With a global
+   * removeAttributes list there is no entry to hold a `$value`: one with a
+   * `$value` changes nothing and returns false.
+   */
+  allowAttribute(attribute: PureAttribute): boolean {
+    const a = storedAttribute(attribute, 'Sanitizer.allowAttribute')
+    return this.#modify((c) => (c.attributes === undefined && a.$value !== undefined ? false : allowAttribute(c, a, sameEntry)))
+  }
+
+  removeAttribute(attribute: SanitizerAttribute): boolean {
+    const a = storedAttributeName(attribute, 'Sanitizer.removeAttribute')
+    return this.#modify((c) => removeAttribute(c, a))
+  }
+
+  allowProcessingInstruction(pi: SanitizerPI): boolean {
+    const p = storedPI(pi, 'Sanitizer.allowProcessingInstruction')
+    return this.#modify((c) => allowProcessingInstruction(c, p))
+  }
+
+  removeProcessingInstruction(pi: SanitizerPI): boolean {
+    const p = storedPI(pi, 'Sanitizer.removeProcessingInstruction')
+    return this.#modify((c) => removeProcessingInstruction(c, p))
+  }
+
+  setComments(allow: boolean): boolean {
+    return this.#modify((c) => setComments(c, !!allow))
+  }
+
+  setDataAttributes(allow: boolean): boolean {
+    return this.#modify((c) => setDataAttributes(c, !!allow))
+  }
+
+  /**
+   * The spec's "remove unsafe", in place: the safe baseline's elements and
+   * the event handler attributes are removed (their entries' `$` data with
+   * them), and javascriptURLs set to false. Other `$` data is kept as is:
+   * 'javascript' in a URL policy and unsafe `$setAttributes` entries are
+   * ignored by sanitize() and honored by sanitizeUnsafe(), with or without
+   * removeUnsafe().
+   */
+  removeUnsafe(): boolean {
+    return this.#modify(removeUnsafe)
+  }
+
+  /** Run a modifier on the configuration (a copy of the default first); a change drops the compiled tables. */
+  #modify(f: (c: StoredConfig) => boolean): boolean {
+    const c = this.#config ?? cloneConfig(builtinDefault())
+    if (!f(c)) return false
+    this.#config = c
+    this.#safe = null
+    this.#unsafe = null
+    return true
+  }
+
+  /** The compiled tables for a method, built on first use. */
+  #options(safe: boolean): EngineOptions {
+    const c = this.#config
+    if (c === null) return safe ? (defaultSafe ??= compile(builtinDefault(), true)) : (defaultUnsafe ??= compile(builtinDefault(), false))
+    return safe ? (this.#safe ??= compile(c, true)) : (this.#unsafe ??= compile(c, false))
+  }
+
+  static {
+    isSanitizer = (v: unknown): v is Sanitizer => typeof v === 'object' && v !== null && #config in v
+    optionsOf = (s, safe) => s.#options(safe)
+  }
+}
+
+// ---- sanitize() and sanitizeUnsafe() ----
 
 const CONTEXTS: ReadonlySet<string> = new Set<NonNullable<SanitizeOptions['context']>>([
   'body', 'html', 'form', 'table', 'caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'select', 'template',
   'textarea', 'title', 'script',
 ])
 
-/** The context of a call's options (TypeError on anything but a listed context or unknown keys). */
-function contextOf(options: unknown): string {
-  if (options === undefined || options === null) return 'body'
-  if (typeof options !== 'object') throw new TypeError('SanitizeOptions: expected an object')
-  for (const k of Object.keys(options)) if (k !== 'context') throw new TypeError(`SanitizeOptions: unknown key ${JSON.stringify(k)}`)
-  const context = (options as SanitizeOptions).context
-  if (context === undefined) return 'body'
-  if (typeof context !== 'string' || !CONTEXTS.has(context)) {
-    throw new TypeError(`SanitizeOptions.context: ${JSON.stringify(String(context))} is not one of ${[...CONTEXTS].join(', ')}`)
-  }
-  return context
-}
+const OPTION_KEYS: ReadonlySet<string> = new Set(['sanitizer', 'context'])
 
-/** The validated config, before either method's tables are compiled. */
-interface Prepared {
-  /** The converted spec config; null: none given. */
-  idl: IdlSanitizerConfig | null
-  ext: PreparedExtensions | null
-  /** sanitize()'s canonical config ("remove unsafe" applied). */
-  safe: CanonicalConfig
-}
-
-/** Validate a factory argument (TypeError if invalid in both methods). */
-function prepare(config: unknown): Prepared {
-  let idl: IdlSanitizerConfig | null = null
-  let ext: PreparedExtensions | null = null
-  if (config === undefined) {
-    // sanitize(): the safe default; sanitizeUnsafe(): no sanitizer.
-  } else if (typeof config === 'string') {
-    if (config !== 'default') throw new TypeError(`'${config}' is not a valid SanitizerPresets value`)
-    idl = convertSanitizerConfig(builtinSafeDefaultConfig())
-  } else {
-    const prepared = prepareConfig(config)
-    idl = convertSanitizerConfig(prepared.config)
-    ext = prepared.ext
-  }
-  // A config valid with the restrictive defaults (the subset of errors
-  // common to both methods): the permissive ones only add data-attribute
-  // conflicts, which sanitizeUnsafe() reports when called.
-  const safe = configure(idl ?? convertSanitizerConfig(builtinSafeDefaultConfig()), false)
-  removeUnsafe(safe)
-  return { idl, ext, safe }
-}
-
-class PureSanitizer implements Sanitizer {
-  #prepared: Prepared | null
-  #safe: EngineOptions | null = null
-  #unsafe: EngineOptions | null = null
-
-  constructor(prepared: Prepared) {
-    this.#prepared = prepared
-    Object.freeze(this)
-  }
-
-  sanitize(html: string, options?: SanitizeOptions): string {
-    if (typeof html !== 'string') throw new TypeError('sanitize: html must be a string')
-    const opts = (this.#safe ??= this.#compile(true))
-    opts.context = contextOf(options)
-    return (engine ??= new SanitizeEngine()).sanitize(html, opts)
-  }
-
-  sanitizeUnsafe(html: string, options?: SanitizeOptions): string {
-    if (typeof html !== 'string') throw new TypeError('sanitizeUnsafe: html must be a string')
-    const opts = (this.#unsafe ??= this.#compile(false))
-    opts.context = contextOf(options)
-    return (engine ??= new SanitizeEngine()).sanitize(html, opts)
-  }
-
-  /** A method's compiled tables, on its first call (throws if the config is invalid for it). */
-  #compile(safe: boolean): EngineOptions {
-    const { idl, ext, safe: safeConfig } = this.#prepared!
-    let sanitizer: ParserSanitizer | null
-    if (safe) {
-      sanitizer = new CompiledSanitizer(safeConfig, { dropUnlistedEventHandlers: true, extensions: ext && safeExtensions(ext) })
-    } else {
-      sanitizer = idl === null ? null : new CompiledSanitizer(configure(idl, true), { dropUnlistedEventHandlers: false, extensions: ext })
+function run(html: string, options: SanitizeOptions | undefined, safe: boolean): string {
+  const method = safe ? 'sanitize' : 'sanitizeUnsafe'
+  if (typeof html !== 'string') throw new TypeError(`${method}: html must be a string`)
+  let context = 'body'
+  let sanitizer: unknown
+  if (options !== undefined && options !== null) {
+    if (typeof options !== 'object') throw new TypeError('SanitizeOptions: expected an object')
+    for (const k in options) {
+      if (Object.hasOwn(options, k) && !OPTION_KEYS.has(k)) throw new TypeError(`SanitizeOptions: unknown key ${JSON.stringify(k)}`)
     }
-    if (this.#safe !== null || this.#unsafe !== null) this.#prepared = null
-    return { sanitizer, context: 'body', safe }
+    const c: unknown = options.context
+    if (c !== undefined) {
+      if (typeof c !== 'string' || !CONTEXTS.has(c)) {
+        throw new TypeError(`SanitizeOptions.context: ${JSON.stringify(String(c))} is not one of ${[...CONTEXTS].join(', ')}`)
+      }
+      context = c
+    }
+    sanitizer = options.sanitizer
   }
+  // "Get a sanitizer instance from options".
+  let opts: EngineOptions
+  if (sanitizer === undefined) opts = safe ? (defaultSafe ??= compile(builtinDefault(), true)) : NO_SANITIZER
+  else if (isSanitizer(sanitizer)) opts = optionsOf(sanitizer, safe)
+  else if (sanitizer === null || isPlainObject(sanitizer)) opts = compile(storeConfig(sanitizer, !safe), safe, true)
+  else throw new TypeError('SanitizeOptions.sanitizer: expected a Sanitizer or a SanitizerConfig dictionary (a plain object)')
+  opts.context = context
+  return (engine ??= new SanitizeEngine()).sanitize(html, opts)
 }
 
 /**
- * A sanitizer for a config (default: none; 'default': the spec's default
- * config): sanitize() ≙ setHTML, sanitizeUnsafe() ≙ setHTMLUnsafe. Validates
- * the config here (TypeError); each method compiles its tables on its first
- * call.
+ * ≙ Element.setHTML(html, options): the sanitizer's configuration (default:
+ * the built-in safe default config), then "remove unsafe", so the output
+ * never contains script, event handlers or javascript: URLs whatever the
+ * config says. Returns '' when the output does not converge or the input
+ * exceeds the node budget; throws a TypeError only for a non-string html or
+ * invalid options (an invalid config dictionary included).
  */
-export function createSanitizer(config?: PureSanitizerConfig | 'default'): Sanitizer {
-  return new PureSanitizer(prepare(config))
+export function sanitize(html: string, options?: SanitizeOptions): string {
+  return run(html, options, true)
+}
+
+/**
+ * ≙ Element.setHTMLUnsafe(html, options): the sanitizer's configuration as
+ * written (a dictionary with the spec's permissive defaults: `{}` removes
+ * nothing); without one, only parsing and re-serializing. Its output can
+ * execute when rendered, scripts included. Failures as for sanitize().
+ */
+export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string {
+  return run(html, options, false)
 }

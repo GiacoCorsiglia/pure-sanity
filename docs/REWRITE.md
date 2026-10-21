@@ -31,8 +31,11 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    first and unwrapping after gives different trees: not allowed.
 4. **Config compilation** (§3, §7). `SanitizerConfig` (WebIDL conversion,
    canonicalization, validity → `TypeError`, "remove unsafe") plus the `$`
-   extensions, validated once by `createSanitizer` and compiled once per
-   method (on its first call) into typed-array tables:
+   extensions, validated once by `new Sanitizer` (a dictionary passed as
+   the `sanitizer` option: per call, as the spec does) and compiled per
+   Sanitizer and method on first use (cached until a modifier changes the
+   configuration; the default config's tables once, module-wide) into
+   typed-array tables:
    element action by (namespace, `TagId`) and a hashed table for unknown
    names, attribute ids, global and per-element flags, URL policies
    (`UrlChecker`), linear glob patterns, CSS policies. Per call, only table
@@ -51,13 +54,26 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    declarations" over the decoded `style` value; allowlists match the parsed
    form; output is a canonical re-serialization; every `url()`/`image-set()`
    through the URL policy.
-8. **Public API** (§7, exactly): one factory, `createSanitizer(config?)`,
-   returning a frozen `{ sanitize, sanitizeUnsafe }` (≙ `setHTML` /
-   `setHTMLUnsafe` with that config; safety is per call, there is no
-   `isSafe`). The only exports of `pure-sanity`, its only entry point, are
-   `createSanitizer` and the types `PureSanitizerConfig`, `Sanitizer`,
-   `SanitizeOptions` (the parser is internal; no parser subpath).
-   `SanitizeOptions.context` is a closed list (`body`, `html`, `form`,
+8. **Public API** (§7, exactly): a clone of the browser's HTML Sanitizer
+   API. The `Sanitizer` class (constructor = "set a configuration" with the
+   permissive defaults, no argument = the built-in safe default config;
+   `get()`, `allowElement`, `removeElement`, `replaceElementWithChildren`,
+   `allowAttribute`, `removeAttribute`, `allowProcessingInstruction`,
+   `removeProcessingInstruction`, `setComments`, `setDataAttributes`,
+   `removeUnsafe`, each the spec's algorithm and return value, arguments in
+   the config's entry shapes with their `$` members), and
+   `sanitize(html, options?)` ≙ `setHTML` / `sanitizeUnsafe(html, options?)`
+   ≙ `setHTMLUnsafe`, both running "get a sanitizer instance from options":
+   `options.sanitizer` is a Sanitizer (brand-checked) or a plain dictionary
+   (the spec's defaults for the method), absent = the safe default config
+   (`sanitize`) or no sanitizing (`sanitizeUnsafe`); anything else, the
+   `'default'` string included, throws `TypeError`. Safety is per call;
+   there is no `isSafe`. Extension data belongs to its entry: modifiers
+   replace or remove it with the entry, never touch `$urls` (§7 rule 14).
+   The only exports of `pure-sanity`, its only entry point, are
+   `Sanitizer`, `sanitize`, `sanitizeUnsafe` and the types
+   `PureSanitizerConfig`, `SanitizeOptions` (the parser is internal; no
+   parser subpath). `SanitizeOptions.context` is a closed list (`body`, `html`, `form`,
    `table`, `caption`, `colgroup`, `tbody`, `thead`, `tfoot`, `tr`, `td`,
    `th`, `select`, `template`, `textarea`, `title`, `script`; other values
    and unknown option keys throw `TypeError`; `script`: `sanitize` gives

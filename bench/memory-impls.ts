@@ -58,14 +58,13 @@ export const IMPLS: Impl[] = [
   },
   { name: 'ours: parseFragment', ours: true, kind: 'parse', load: (from = SRC_PARSER) => ours(from, 'parseFragment') },
   {
-    // The public API: createSanitizer() (the safe default), compiled once.
+    // The public API: sanitize() (the safe default, compiled once).
     name: 'ours: sanitize',
     ours: true,
     kind: 'sanitize',
     async load(from = SRC_INDEX) {
-      const { createSanitizer } = (await import(from)) as typeof import('../src/index.ts')
-      const s = createSanitizer()
-      return (html) => s.sanitize(html)
+      const { sanitize } = (await import(from)) as typeof import('../src/index.ts')
+      return (html) => sanitize(html)
     },
   },
   {

@@ -12,7 +12,7 @@
 
 import fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
-import { createSanitizer, type PureSanitizerConfig, type SanitizeOptions } from '../src/index.ts'
+import { Sanitizer, sanitize, sanitizeUnsafe, type PureSanitizerConfig, type SanitizeOptions } from '../src/index.ts'
 import type { UrlPolicy, ValueRule } from '../src/sanitizer.ts'
 import { CssParser, CssTokenKind as K, ItemKind, ITEM_STRIDE } from '../src/css/index.ts'
 import { EVENT_HANDLER_ATTRIBUTES, SAFE_BASELINE_REMOVE_ELEMENTS } from '../src/sanitize/constants.ts'
@@ -328,18 +328,29 @@ const b = new TreeBuilder()
 const serializer = new Serializer()
 const CONTEXTS = ['body', 'td', 'template', 'html', 'form', 'script'] as const
 
-/** One method of a sanitizer for c (undefined: c is invalid for it). */
-function compile(safe: boolean, c: PureSanitizerConfig): { sanitize(html: string, options?: SanitizeOptions): string } | undefined {
+type Options = Omit<SanitizeOptions, 'sanitizer'>
+
+/**
+ * One method for c (undefined: c is invalid for it): through a reused
+ * Sanitizer (the permissive defaults, so sanitize() keeps the most), or,
+ * when only the restrictive defaults make c valid, the dictionary path.
+ */
+function compile(safe: boolean, c: PureSanitizerConfig): { sanitize(html: string, options?: Options): string } | undefined {
+  const run = safe ? sanitize : sanitizeUnsafe
+  let sanitizer: Sanitizer | PureSanitizerConfig
   try {
-    const s = createSanitizer(c)
-    const sanitize = safe ? s.sanitize.bind(s) : s.sanitizeUnsafe.bind(s)
-    // Invalid only with the permissive defaults: the unsafe method throws when called.
-    sanitize('')
-    return { sanitize }
+    sanitizer = new Sanitizer(c)
+  } catch (e) {
+    if (!(e instanceof TypeError)) throw e
+    sanitizer = c
+  }
+  try {
+    run('', { sanitizer })
   } catch (e) {
     if (e instanceof TypeError) return undefined
     throw e
   }
+  return { sanitize: (html, options) => run(html, { ...options, sanitizer }) }
 }
 
 describe('public API properties', () => {

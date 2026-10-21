@@ -3,82 +3,105 @@
 A zero-dependency HTML sanitizer in TypeScript, built on its own
 WHATWG-compliant parser. It implements the
 [HTML Sanitizer API](https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#html-sanitization)'s
-semantics (`setHTML` / `setHTMLUnsafe`) for strings, on a server or anywhere
-without a DOM, and returns markup that is guaranteed to parse back to the
-tree it vetted.
+semantics (`setHTML` / `setHTMLUnsafe`, and the `Sanitizer` class) for
+strings, on a server or anywhere without a DOM, and returns markup that is
+guaranteed to parse back to the tree it vetted.
 
 **Status:** tokenizer, tree builder, serializer, in-parser sanitizing, the
 round-trip guarantee, CSS for style attributes and the public API are done.
 WPT tree construction passes all but the 6 cases that execute scripts; the
-WPT Sanitizer API suite passes through the public API except 21 runs listed
-with their reasons (trees no markup can produce, processing instructions,
-one config with an unknown key). Not
-yet published to npm.
+WPT Sanitizer API suite passes through the public API except 23 of 1,016
+runs and 11 of 142 `Sanitizer` class tests, listed with their reasons
+(trees no markup can produce, processing instructions, unknown config keys,
+DOM-only methods). Not yet published to npm.
 
 ## Usage
 
 ```ts
-import { createSanitizer } from 'pure-sanity'
+import { Sanitizer, sanitize, sanitizeUnsafe } from 'pure-sanity'
 
-const sanitizer = createSanitizer()   // the spec's safe default config
-sanitizer.sanitize('<p onclick="x()">Hi <script>alert(1)</script><b>there</b></p>')
-// '<p>Hi <b>there</b></p>'
+sanitize('<p onclick="x()">Hi <script>alert(1)</script><b>there</b></p>')
+// '<p>Hi <b>there</b></p>'  (the spec's safe default config)
+
+const basic = new Sanitizer({ elements: ['p', 'b', 'i', { name: 'a', attributes: ['href'] }] })
+sanitize('<p>Hi <a href="/x" onclick="x()">there</a><img src=x></p>', { sanitizer: basic })
+// '<p>Hi <a href="/x">there</a></p>'
 ```
 
-`createSanitizer(config?)` validates its config once (a `TypeError` if it
-is invalid) and returns a frozen object with two methods.
-`sanitize(html, { context })` parses `html` as the children of `context`
-and returns the sanitized markup. `context` is the element the output will
-be inserted into: `'body'` (the default), `'html'`, `'form'`, `'table'`,
-`'caption'`, `'colgroup'`, `'tbody'`, `'thead'`, `'tfoot'`, `'tr'`, `'td'`,
-`'th'`, `'select'`, `'template'`, `'textarea'`, `'title'` or `'script'`;
-any other element (`div`, `p`, `li`, custom elements, …) parses exactly
-like `'body'`, so use `'body'`. With `'script'`, `sanitize` returns `''`
-(like `setHTML`) and `sanitizeUnsafe` returns the input as script text
-(like `setHTMLUnsafe`). Anything else (exact lowercase names only), and
-unknown option keys, throw a `TypeError`. If
-the output can't be made to round-trip (4 passes) or the input exceeds the
-node budget, the result is `''`. Keep the sanitizer and reuse it: there is
-no one-shot `sanitize()` function.
+The API is the browser's: `sanitize(html, options?)` is
+`element.setHTML(html, options)` and `sanitizeUnsafe(html, options?)` is
+`element.setHTMLUnsafe(html, options)`, returning the markup instead of
+inserting it; `Sanitizer` is the browser's `Sanitizer`, with the same
+methods (`get()`, `allowElement`, `removeElement`,
+`replaceElementWithChildren`, `allowAttribute`, `removeAttribute`,
+`allowProcessingInstruction`, `removeProcessingInstruction`,
+`setComments`, `setDataAttributes`, `removeUnsafe`). Options:
+
+- `sanitizer`: a `Sanitizer`, or a config dictionary. A dictionary is
+  validated and compiled on every call (as the spec processes it), so build
+  a `Sanitizer` for a config you reuse: it is validated once (a
+  `TypeError` if invalid), compiles its tables on first use, and keeps
+  them until a method changes it. Without it, `sanitize` uses the spec's
+  safe default config and `sanitizeUnsafe` only parses and re-serializes.
+  There is no `'default'` string: leave the option out, or pass
+  `new Sanitizer()`. Anything else throws a `TypeError`.
+- `context`: the element the output will be inserted into, parsed as its
+  children: `'body'` (the default), `'html'`, `'form'`, `'table'`,
+  `'caption'`, `'colgroup'`, `'tbody'`, `'thead'`, `'tfoot'`, `'tr'`,
+  `'td'`, `'th'`, `'select'`, `'template'`, `'textarea'`, `'title'` or
+  `'script'`; any other element (`div`, `p`, `li`, custom elements, …)
+  parses exactly like `'body'`, so use `'body'`. With `'script'`,
+  `sanitize` returns `''` (like `setHTML`) and `sanitizeUnsafe` returns
+  the input as script text (like `setHTMLUnsafe`). Anything else (exact
+  lowercase names only), and unknown option keys, throw a `TypeError`.
+
+If the output can't be made to round-trip (4 passes) or the input exceeds
+the node budget, the result is `''`.
 
 The package is ESM only (no default export, ES2022) and needs Node ≥ 22.12,
 which can also `require()` it.
 
-### Two methods, as in the spec
+### Two functions, as in the spec
 
-A sanitizer is just a config, like the spec's `new Sanitizer(config)`; the
-method you call picks the safety:
+The function you call picks the safety:
 
 | | Like | Config | Defaults |
 |---|---|---|---|
-| `sanitizer.sanitize(html, options?)` | `element.setHTML(html, { sanitizer: config })` | the config, then "remove unsafe": never script, event handlers, `javascript:` URLs, `iframe`, `object`, `embed`, … whatever the config says | restrictive: no comments, no data attributes; no config means the spec's default |
-| `sanitizer.sanitizeUnsafe(html, options?)` | `element.setHTMLUnsafe(html, { sanitizer: config })` | the config only | permissive: `createSanitizer({}).sanitizeUnsafe` removes nothing; no config at all only parses and re-serializes |
+| `sanitize(html, options?)` | `element.setHTML(html, options)` | the config, then "remove unsafe": never script, event handlers, `javascript:` URLs, `iframe`, `object`, `embed`, … whatever the config says | no sanitizer: the spec's default config; a dictionary: restrictive (no comments, no data attributes unless set) |
+| `sanitizeUnsafe(html, options?)` | `element.setHTMLUnsafe(html, options)` | the config only | no sanitizer: only parses and re-serializes; a dictionary: permissive (`{}` removes nothing) |
 
+A `Sanitizer` holds its configuration as `new Sanitizer(config)` does in a
+browser: canonicalized with the permissive defaults, so `new Sanitizer({
+elements: ['p'] })` allows comments and data attributes even under
+`sanitize`, where the plain dictionary `{ elements: ['p'] }` removes them.
 Safety is never a config key, so a config means the same here as in a
-browser, and one sanitizer can serve both methods (each compiles its tables
-on first use). Output of `sanitizeUnsafe` is executable when rendered
-(scripts included, if your config allows them).
+browser, and one `Sanitizer` can serve both functions. Output of
+`sanitizeUnsafe` is executable when rendered (scripts included, if your
+config allows them).
 
 ### The config
 
 The config **is** the WHATWG `SanitizerConfig`: `elements` /
 `removeElements`, `replaceWithChildrenElements`, `attributes` /
 `removeAttributes` (globally and per element), `comments`,
-`dataAttributes`, `javascriptURLs`, processing instruction lists, or the
-preset `'default'`. Unlisted elements are removed with their contents, as
+`dataAttributes`, `javascriptURLs` and processing instruction lists. Unlisted elements are removed with their contents, as
 the spec says; list them in `replaceWithChildrenElements` to keep their
 contents instead.
 
 ```ts
-createSanitizer({
+const s = new Sanitizer({
   elements: ['p', 'b', 'i', 'ul', 'li', { name: 'a', attributes: ['href'] }],
   attributes: ['title'],
   replaceWithChildrenElements: ['span'],
 })
+s.allowElement('em')         // true: the spec's modifier algorithms
+s.removeAttribute('title')   // true
+s.get()                      // the canonical config, sorted (a copy)
 ```
 
 Unknown keys throw a `TypeError` at every level (stricter than the browser,
-which ignores them), so a typo can't silently weaken a config.
+which ignores them), in configs and method arguments alike, so a typo can't
+silently weaken a config.
 
 ### Extensions
 
@@ -112,9 +135,13 @@ lowercase without the colon (default: anything but `javascript:`),
 relative and `//host` URLs allowed unless set to `false`, and hosts exact
 or `'*.example.com'` for subdomains, compared after WHATWG URL parsing.
 An attribute's rule under an element entry beats the global one.
+Extension data belongs to its entry: `allowAttribute('href')` replaces an
+`href` entry that had a `$value` (dropping it), `allowElement(entry)`
+replaces the element's entry with its `$setAttributes`, removing an entry
+removes its data, and no method touches `$urls`.
 
 ```ts
-const blog = createSanitizer({
+const blog = new Sanitizer({
   elements: [
     'em', 'strong', 'pre', 'img',
     { name: 'code', attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['language-*'] } }] },
@@ -133,9 +160,9 @@ with an allowlist, which is then the only protection (no `on*` or `srcdoc`
 listed, unlisted elements removed):
 
 ```ts
-import { createSanitizer } from 'pure-sanity'
+import { Sanitizer, sanitizeUnsafe } from 'pure-sanity'
 
-const embeds = createSanitizer({
+const embeds = new Sanitizer({
   elements: [
     'p', 'em', 'strong',
     { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] },
@@ -147,7 +174,7 @@ const embeds = createSanitizer({
   attributes: ['title'],
   javascriptURLs: false,
 })
-embeds.sanitizeUnsafe('<p>Watch: <iframe src="https://www.youtube.com/embed/x" onload="x()"></iframe></p>')
+sanitizeUnsafe('<p>Watch: <iframe src="https://www.youtube.com/embed/x" onload="x()"></iframe></p>', { sanitizer: embeds })
 // '<p>Watch: <iframe src="https://www.youtube.com/embed/x"></iframe></p>'
 ```
 
@@ -193,7 +220,7 @@ browsers are the final judge.
 | Tier | What | Command | When |
 |---|---|---|---|
 | 1 | WPT tree-construction suite (1,870 cases × scripting on/off) with a ratchet baseline | `pnpm test` | Every PR |
-| 1 | WPT Sanitizer API suite (`.dat` cases and the `.html` runners' cases) through the public API, ratchet baseline; the DOM-free `.html` tests ported | `pnpm test` | Every PR |
+| 1 | WPT Sanitizer API suite (`.dat` cases, the `.html` runners' cases, and the `Sanitizer` class tests run as written) through the public API, ratchet baseline; the DOM-free `.html` tests ported | `pnpm test` | Every PR |
 | 2 | Property tests: our tree == parse5's tree on generated inputs; sanitizer output is idempotent and reparses to the vetted tree (generated inputs × configs × contexts); safe output never contains what "remove unsafe" removes; URL and style policies re-checked with the WHATWG `URL` parser; mXSS regressions | `pnpm test` (`FC_RUNS=50000` for more) | Every PR |
 | 3 | Browser oracle: our tree == Chromium/Firefox/WebKit tree; divergences minimized to `fuzz/findings/`; `--skip-known` skips each engine's documented deviations | `pnpm fuzz:browser --skip-known --runs 20000` | Short on PRs, long nightly |
 | 4 | Execution oracle: safe output inserted into Chromium/Firefox/WebKit (innerHTML and page source), events fired, links clicked; nothing may execute | `pnpm fuzz:xss --runs 10000` | Short on PRs, long nightly |

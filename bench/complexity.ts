@@ -15,7 +15,7 @@
 
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { createSanitizer } from '../src/index.ts'
+import { Sanitizer, sanitize } from '../src/index.ts'
 import { parseFragment } from '../src/parser-entry.ts'
 
 const { values: opts } = parseArgs({
@@ -36,14 +36,15 @@ const SUPERLINEAR_MIN = 1.7
 
 // The public API's safe default; an extension-heavy config keeping more
 // (SVG/MathML links, style attributes with a style rule); and the parser.
-const safe = createSanitizer()
-const styled = createSanitizer({
+const styled = new Sanitizer({
   elements: ['p', 'div', 'span', 'b', 'a'],
   attributes: [{ name: 'style', $value: { type: 'style', properties: ['color', 'margin', 'background', 'font-family'] } }],
+  comments: false,
+  dataAttributes: false,
 })
 const TARGETS = {
-  sanitize: (s: string) => safe.sanitize(s),
-  'sanitize (style rule)': (s: string) => styled.sanitize(s),
+  sanitize: (s: string) => sanitize(s),
+  'sanitize (style rule)': (s: string) => sanitize(s, { sanitizer: styled }),
   parseFragment: (s: string) => parseFragment(s),
 }
 type Target = keyof typeof TARGETS

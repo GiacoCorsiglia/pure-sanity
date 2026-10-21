@@ -1,28 +1,25 @@
 // WPT sanitizer-api .html tests that can be checked without a live DOM,
-// ported to the public API: setHTML -> createSanitizer(c).sanitize,
-// setHTMLUnsafe -> createSanitizer(c).sanitizeUnsafe, `new Sanitizer(c)` ->
-// createSanitizer(c) (throws on an invalid config), a div context -> 'body'
-// (it parses the same), and DOM inspection -> the output string or its
-// reparse. Not ported: tests of
-// the Sanitizer class (get(), modifiers, removeUnsafe(), immutability),
-// document parsing (parseHTML, XML documents), custom elements, declarative
-// shadow roots, form owners, Trusted Types, and live animation/loading.
-// (The html5lib-format cases inside .html runners are in
+// ported by hand to the public API: setHTML(html, { sanitizer: c }) ->
+// sanitize(html, { sanitizer: c }), setHTMLUnsafe -> sanitizeUnsafe, a div
+// context -> 'body' (it parses the same), and DOM inspection -> the output
+// string or its reparse. Not ported: document parsing (parseHTML, XML
+// documents), custom elements, declarative shadow roots, form owners,
+// Trusted Types, and live animation/loading. (The html5lib-format cases
+// inside .html runners, and the Sanitizer class files run as written, are in
 // test/sanitizer-api-wpt.test.ts.)
 
 import { describe, expect, test } from 'vitest'
-import { createSanitizer, type PureSanitizerConfig } from '../src/index.ts'
-import { sanitizerConfiguration } from '../src/sanitize/index.ts'
+import { Sanitizer, sanitize, sanitizeUnsafe, type PureSanitizerConfig } from '../src/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 
 const HTML_NS = 'http://www.w3.org/1999/xhtml'
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const MATHML_NS = 'http://www.w3.org/1998/Math/MathML'
 
-const safe = (html: string, config?: unknown) => createSanitizer(config as PureSanitizerConfig).sanitize(html)
-const unsafe = (html: string, config?: unknown) => createSanitizer(config as PureSanitizerConfig).sanitizeUnsafe(html)
-/** `new Sanitizer(c)`'s configuration, as a plain config (the WPT passes Sanitizer objects). */
-const sanitizerObject = (c?: unknown) => sanitizerConfiguration(c) as unknown
+/** setHTML(html, { sanitizer }) (no options when sanitizer is undefined). */
+const safe = (html: string, sanitizer?: unknown) => sanitize(html, sanitizer === undefined ? undefined : { sanitizer: sanitizer as PureSanitizerConfig })
+const unsafe = (html: string, sanitizer?: unknown) => sanitizeUnsafe(html, sanitizer === undefined ? undefined : { sanitizer: sanitizer as PureSanitizerConfig })
+const sanitizerObject = (c?: unknown) => new Sanitizer(c as PureSanitizerConfig)
 
 describe('sanitizer-boolean-defaults.html', () => {
   test('comments', () => {
@@ -107,13 +104,13 @@ describe('sanitizer-svg-animate.html (is attributeName kept?)', () => {
 describe('sethtml-context.tentative.html', () => {
   test('benign context', () => {
     // A div parses like body.
-    expect(createSanitizer().sanitize('abc', { context: 'body' })).toBe('abc')
-    expect(createSanitizer().sanitizeUnsafe('abc', { context: 'body' })).toBe('abc')
+    expect(sanitize('abc', { context: 'body' })).toBe('abc')
+    expect(sanitizeUnsafe('abc', { context: 'body' })).toBe('abc')
   })
   test('script context', () => {
     // setHTML does nothing on a script element; setHTMLUnsafe inserts "abc".
-    expect(createSanitizer().sanitize('abc', { context: 'script' })).toBe('')
-    expect(createSanitizer().sanitizeUnsafe('abc', { context: 'script' })).toBe('abc')
+    expect(sanitize('abc', { context: 'script' })).toBe('')
+    expect(sanitizeUnsafe('abc', { context: 'script' })).toBe('abc')
   })
   // svg:script and prefixed (x:script) contexts: not in the list.
 })
@@ -172,9 +169,11 @@ describe('sanitizer-inert-document.html (as output)', () => {
   })
 })
 
-describe('sanitizer-config.html (validity: createSanitizer throws TypeError)', () => {
+describe('sanitizer-config.html (validity: new Sanitizer() and the dictionary path throw TypeError)', () => {
   const bad = (c: unknown) => {
-    expect(() => createSanitizer(c as PureSanitizerConfig), JSON.stringify(c)).toThrow(TypeError)
+    expect(() => new Sanitizer(c as PureSanitizerConfig), JSON.stringify(c)).toThrow(TypeError)
+    expect(() => sanitize('', { sanitizer: c as PureSanitizerConfig }), JSON.stringify(c)).toThrow(TypeError)
+    expect(() => sanitizeUnsafe('', { sanitizer: c as PureSanitizerConfig }), JSON.stringify(c)).toThrow(TypeError)
   }
   const DUPLICATE_NAMES: [unknown, unknown][] = [
     ['', ''],
@@ -192,9 +191,9 @@ describe('sanitizer-config.html (validity: createSanitizer throws TypeError)', (
   test('constructor', () => {
     // null: WebIDL reads it as an empty dictionary ("Sanitizer constructor with null as config").
     for (const c of [undefined, {}, null as unknown as PureSanitizerConfig]) {
-      const s = createSanitizer(c)
-      expect(s.sanitize('<b>x</b>')).toBe('<b>x</b>')
-      expect(s.sanitizeUnsafe('<b>x</b>')).toBe('<b>x</b>')
+      const sanitizer = new Sanitizer(c)
+      expect(sanitize('<b>x</b>', { sanitizer })).toBe('<b>x</b>')
+      expect(sanitizeUnsafe('<b>x</b>', { sanitizer })).toBe('<b>x</b>')
     }
     // Deviation (rule 4): unknown keys throw.
     bad({ testConfig: [1, 2, 3], attr: ['test', 'i', 'am'] })

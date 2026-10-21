@@ -12,10 +12,11 @@
 //   duplicates and `elements` could never intersect
 //   `replaceWithChildrenElements`; WPT (sanitizer-config.html) expects the
 //   name-and-namespace reading, as browsers implement it.
-// - There is no Sanitizer class (yet): a Sanitizer's configuration is what
-//   `configure()` returns, and its modifier methods are not implemented
-//   beyond the "remove an element / attribute" algorithms "remove unsafe"
-//   needs.
+// - The Sanitizer class (src/sanitizer.ts) holds a configuration as
+//   `configure()` returns it, with the `$` extensions on its entries
+//   (./stored.ts); its methods run the modifier algorithms below. They are
+//   generic over the entry type, so extension data travels with its entry,
+//   and take an `equal` predicate where the spec compares whole entries.
 
 import {
   EVENT_HANDLER_ATTRIBUTES,
@@ -233,6 +234,13 @@ function canonicalElement(e: IdlElement): CanonicalElement {
   return result
 }
 
+// ---- One entry (a method argument): WebIDL conversion, then canonicalization ----
+
+export const canonicalElementWithAttributesOf = (v: unknown): CanonicalElement => canonicalElement(toIdlElementWithAttributes(v))
+export const canonicalElementOf = (v: unknown): CanonicalName => canonicalName(toIdlElement(v), HTML_NS)
+export const canonicalAttributeOf = (v: unknown): CanonicalName => canonicalName(toIdlAttribute(v), null)
+export const canonicalPIOf = (v: unknown): CanonicalPI => canonicalPIs([toIdlPI(v)])[0]!
+
 /** "Canonicalize the configuration" (into a new object; the input is not modified). */
 export function canonicalizeConfig(c: IdlSanitizerConfig, permissiveDefaults: boolean): CanonicalConfig {
   const out: CanonicalConfig = { comments: c.comments ?? permissiveDefaults, javascriptURLs: c.javascriptURLs ?? permissiveDefaults }
@@ -399,6 +407,155 @@ export function removeUnsafe(c: CanonicalConfig): boolean {
     c.javascriptURLs = false
   }
   return result
+}
+
+// ---- The Sanitizer's modifier algorithms (on a valid configuration, in place) ----
+
+/** "Remove duplicates" (the first of each kept). */
+function dedupe<T extends CanonicalName>(list: readonly T[]): T[] {
+  const out: T[] = []
+  for (const x of list) if (!contains(out, x)) out.push(x)
+  return out
+}
+const difference = <T extends CanonicalName>(a: readonly T[], b: readonly CanonicalName[] | undefined): T[] => a.filter((x) => !contains(b, x))
+const intersection = <T extends CanonicalName>(a: readonly T[], b: readonly CanonicalName[]): T[] => a.filter((x) => contains(b, x))
+
+/** Entry equality: name and namespace, plus whatever else an entry carries. */
+export type EntryEquality<T> = (a: T, b: T) => boolean
+
+/**
+ * allowElement(element), given a canonical element (it is modified: its
+ * lists are fixed up against the global ones). `equal` decides whether an
+ * existing entry is the same as the new one (the spec compares the whole
+ * entry, attribute lists included).
+ */
+export function allowElement<E extends CanonicalElement>(c: CanonicalConfig & { elements?: E[] }, element: E, equal: EntryEquality<E>): boolean {
+  if (c.elements !== undefined) {
+    const modified = removeFrom(c.replaceWithChildrenElements, element)
+    if (c.attributes !== undefined) {
+      if (element.attributes !== undefined) {
+        let attributes = difference(dedupe(element.attributes), c.attributes)
+        if (c.dataAttributes === true) attributes = attributes.filter((a) => !isCustomDataAttribute(a))
+        element.attributes = attributes
+      }
+      if (element.removeAttributes !== undefined) element.removeAttributes = intersection(dedupe(element.removeAttributes), c.attributes)
+    } else {
+      if (element.attributes !== undefined) {
+        element.attributes = difference(difference(dedupe(element.attributes), element.removeAttributes), c.removeAttributes)
+        delete element.removeAttributes
+      }
+      if (element.removeAttributes !== undefined) element.removeAttributes = difference(dedupe(element.removeAttributes), c.removeAttributes)
+    }
+    const i = indexOf(c.elements, element)
+    if (i < 0) {
+      c.elements.push(element)
+      return true
+    }
+    if (equal(c.elements[i]!, element)) return modified
+    c.elements.splice(i, 1)
+    c.elements.push(element)
+    return true
+  }
+  // A global remove list has nowhere to put per-element attribute lists ("not supported").
+  if (element.attributes !== undefined || (element.removeAttributes ?? []).length > 0) return false
+  const modified = removeFrom(c.replaceWithChildrenElements, element)
+  if (!contains(c.removeElements, element)) return modified
+  removeFrom(c.removeElements, element)
+  return true
+}
+
+/** replaceElementWithChildren(element), given a canonical element name. */
+export function replaceElementWithChildren(c: CanonicalConfig, element: CanonicalName): boolean {
+  if (NON_REPLACEABLE_ELEMENTS.some(([name, ns]) => element.name === name && element.namespace === ns)) return false
+  if (contains(c.replaceWithChildrenElements, element)) return false
+  removeFrom(c.removeElements, element)
+  removeFrom(c.elements, element)
+  ;(c.replaceWithChildrenElements ??= []).push({ name: element.name, namespace: element.namespace })
+  return true
+}
+
+/**
+ * allowAttribute(attribute), given a canonical attribute. With a global
+ * allow list that already has the attribute, the spec returns false; an
+ * entry that differs by `equal` (extension data) is replaced instead.
+ */
+export function allowAttribute<A extends CanonicalName>(
+  c: CanonicalConfig & { attributes?: A[]; elements?: CanonicalElement[] },
+  attribute: A,
+  equal: EntryEquality<A>,
+): boolean {
+  if (c.attributes !== undefined) {
+    if (c.dataAttributes === true && isCustomDataAttribute(attribute)) return false
+    const i = indexOf(c.attributes, attribute)
+    if (i >= 0) {
+      if (equal(c.attributes[i]!, attribute)) return false
+      c.attributes[i] = attribute
+      return true
+    }
+    for (const e of c.elements ?? []) removeFrom(e.attributes, attribute)
+    c.attributes.push(attribute)
+    return true
+  }
+  if (!contains(c.removeAttributes, attribute)) return false
+  removeFrom(c.removeAttributes, attribute)
+  return true
+}
+
+const piIndex = (list: readonly CanonicalPI[] | undefined, pi: CanonicalPI) => list?.findIndex((p) => p.target === pi.target) ?? -1
+
+/** allowProcessingInstruction(pi). */
+export function allowProcessingInstruction(c: CanonicalConfig, pi: CanonicalPI): boolean {
+  if (c.processingInstructions !== undefined) {
+    if (piIndex(c.processingInstructions, pi) >= 0) return false
+    c.processingInstructions.push({ target: pi.target })
+    return true
+  }
+  const i = piIndex(c.removeProcessingInstructions, pi)
+  if (i < 0) return false
+  c.removeProcessingInstructions!.splice(i, 1)
+  return true
+}
+
+/** removeProcessingInstruction(pi). */
+export function removeProcessingInstruction(c: CanonicalConfig, pi: CanonicalPI): boolean {
+  if (c.processingInstructions !== undefined) {
+    const i = piIndex(c.processingInstructions, pi)
+    if (i < 0) return false
+    c.processingInstructions.splice(i, 1)
+    return true
+  }
+  if (piIndex(c.removeProcessingInstructions, pi) >= 0) return false
+  ;(c.removeProcessingInstructions ??= []).push({ target: pi.target })
+  return true
+}
+
+/** setComments(allow). */
+export function setComments(c: CanonicalConfig, allow: boolean): boolean {
+  if (c.comments === allow) return false
+  c.comments = allow
+  return true
+}
+
+/** setDataAttributes(allow): only with a global allow list. */
+export function setDataAttributes(c: CanonicalConfig, allow: boolean): boolean {
+  if (c.attributes === undefined) return false
+  if (c.dataAttributes === allow) return false
+  if (allow) {
+    c.attributes = c.attributes.filter((a) => !isCustomDataAttribute(a))
+    for (const e of c.elements ?? []) if (e.attributes !== undefined) e.attributes = e.attributes.filter((a) => !isCustomDataAttribute(a))
+  }
+  c.dataAttributes = allow
+  return true
+}
+
+/** The spec's "less than item" order for names: null namespace first, then by namespace, then by name (code units). */
+export function compareNames(a: CanonicalName, b: CanonicalName): number {
+  if (a.namespace !== b.namespace) {
+    if (a.namespace === null) return -1
+    if (b.namespace === null) return 1
+    return a.namespace < b.namespace ? -1 : 1
+  }
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
 }
 
 /**

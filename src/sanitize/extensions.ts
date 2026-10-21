@@ -1,11 +1,13 @@
 // The `$` extensions of PureSanitizerConfig (docs/ARCHITECTURE.md, section 7):
 // their types, validation, and the compiled forms the engine reads.
 //
-// A config goes through prepareConfig() once: unknown keys throw at every
-// level, the `$` members are validated and taken out, and what is left is a
-// plain WHATWG SanitizerConfig for the spec's conversion and validity checks
-// (./config.ts). The extensions are compiled next to the spec tables
-// (./compile.ts) and run while parsing, on the attributes they name only.
+// A config goes through prepareConfig() (a modifier argument through
+// prepareElement() and friends): unknown keys throw at every level, the `$`
+// members are validated and taken out, and what is left is a plain WHATWG
+// SanitizerConfig for the spec's conversion and validity checks
+// (./config.ts). The extensions then go back on their canonical entries
+// (./stored.ts), and are compiled next to the spec tables (./compile.ts) to
+// run while parsing, on the attributes they name only.
 //
 // Resolved where section 7 is silent (each the safe reading; listed there):
 // - An attribute's `$value` lives on its one entry: the spec's validity rules
@@ -26,7 +28,8 @@
 //   `javascriptURLs`; `sanitizeUnsafe()` honors it. Likewise `sanitize()`
 //   drops the `$setAttributes` entries "remove unsafe" would remove (event
 //   handlers, javascript: URL values, href animations); `sanitizeUnsafe()`
-//   sets them. Validation itself is the same for both (safeExtensions()).
+//   sets them (removeUnsafeForSanitize in ./stored.ts). The spec's "remove
+//   unsafe" (`Sanitizer.removeUnsafe()`) does not touch either.
 
 import { HTML_NS } from './constants.ts'
 
@@ -284,9 +287,9 @@ export function srcsetAllowed(url: UrlChecker, value: string): boolean {
   }
 }
 
-// ---- Validation: prepareConfig ----
+// ---- Compiler input, and validation ----
 
-/** What prepareConfig takes out of a config. */
+/** A config's extensions as the compiler reads them (extensionsOf in ./stored.ts). */
 export interface PreparedExtensions {
   urls: UrlPolicy | undefined
   /** Global `attributes` entries' value rules, by nameKey. */
@@ -328,7 +331,7 @@ const RULE_KEYS: Record<string, Set<string>> = {
 const isObject = (v: unknown): v is Record<string, unknown> => (typeof v === 'object' && v !== null) || typeof v === 'function'
 
 function fail(where: string, message: string): never {
-  throw new TypeError(`SanitizerConfig${where}: ${message}`)
+  throw new TypeError(`${where}: ${message}`)
 }
 
 function checkKeys(o: Record<string, unknown>, allowed: Set<string>, where: string): void {
@@ -341,10 +344,10 @@ function sequence(v: unknown, where: string): unknown[] {
   return Array.from(v as unknown as Iterable<unknown>)
 }
 
-/** A plain array of strings (extension values are JSON). */
+/** A plain array of strings (extension values are JSON), copied. */
 function strings(v: unknown, where: string): string[] {
   if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) fail(where, 'expected an array of strings')
-  return v as string[]
+  return [...(v as string[])]
 }
 
 function boolean(v: unknown, where: string): boolean | undefined {
@@ -482,121 +485,123 @@ function setAttributes(v: unknown, where: string): [string, string][] {
 }
 
 /** A `$setAttributes` entry "remove unsafe" would remove: an event handler, a javascript: URL value, or an href animation. */
-function unsafeSet([name, value]: [string, string]): boolean {
+export function unsafeSet([name, value]: [string, string]): boolean {
   return name.startsWith('on') || urlScheme(value) === 'javascript' || (name === 'attributename' && /^(?:[^:]*:)?href$/.test(value))
 }
 
-/** A URL policy without 'javascript' in `schemes` (the safe methods ignore it, like javascriptURLs). */
-function safeUrls<T extends UrlPolicy>(p: T): T {
+/** A URL policy without 'javascript' in `schemes` (the safe methods ignore it, like javascriptURLs); the same object if it has none. */
+export function safeUrls<T extends UrlPolicy>(p: T): T {
   return p.schemes?.includes('javascript') ? { ...p, schemes: p.schemes.filter((s) => s !== 'javascript') } : p
 }
 
-function safeRule(r: ValueRule): ValueRule {
+/** A value rule without the 'javascript' scheme; the same object if it has none. */
+export function safeRule(r: ValueRule): ValueRule {
   if (r.type === 'url') return safeUrls(r)
-  if (r.type === 'style' && r.urls !== undefined) return { ...r, urls: safeUrls(r.urls) }
+  if (r.type === 'style' && r.urls !== undefined) {
+    const urls = safeUrls(r.urls)
+    return urls === r.urls ? r : { ...r, urls }
+  }
   return r
 }
 
-const safeRules = (m: Map<string, AttributeRule>) => new Map([...m].map(([k, a]) => [k, { ...a, rule: safeRule(a.rule) }]))
+/** A validated attribute allow-list entry: the spec part, and its `$value`. */
+export interface PreparedAttribute {
+  /** A string or {name, namespace?}, for the spec's conversion. */
+  plain: unknown
+  rule: ValueRule | undefined
+}
 
-/**
- * The extensions as `sanitize()` uses them: no 'javascript' scheme in any
- * URL policy, and no `$setAttributes` entry that "remove unsafe" would
- * remove (dropped silently, like a listed `onclick`).
- */
-export function safeExtensions(ext: PreparedExtensions): PreparedExtensions {
-  const elements = new Map<string, ElementExtensions>()
-  for (const [k, e] of ext.elements) elements.set(k, { attributes: safeRules(e.attributes), set: e.set.filter((s) => !unsafeSet(s)) })
-  return { urls: ext.urls && safeUrls(ext.urls), attributes: safeRules(ext.attributes), elements }
+/** A validated `elements` entry: the spec part, its attributes' `$value`s (by index) and `$setAttributes`. */
+export interface PreparedElement {
+  plain: unknown
+  /** Aligned with the entry's `attributes` list; undefined: no list. */
+  rules: (ValueRule | undefined)[] | undefined
+  /** `$setAttributes`: [lowercase name, value]. */
+  set: [string, string][]
+}
+
+/** A name list entry (removeElements, removeAttributes, …): no `$` members. */
+export function prepareName(e: unknown, where: string): unknown {
+  return plainName(e, NAME_KEYS, where)
+}
+
+/** A processing instruction entry. */
+export function preparePI(e: unknown, where: string): unknown {
+  if (isObject(e)) checkKeys(e, PI_KEYS, where)
+  return e
+}
+
+/** An attribute allow-list entry, with its optional `$value`. */
+export function prepareAttribute(e: unknown, where: string): PreparedAttribute {
+  const plain = plainName(e, ATTRIBUTE_KEYS, where)
+  const { name, namespace } = entryKey(e, null, where)
+  const rule = isObject(e) && e.$value !== undefined ? valueRule(e.$value, { name, namespace }, `${where}.$value`) : undefined
+  return { plain, rule }
+}
+
+/** An `elements` entry, with its attributes' `$value`s and `$setAttributes`. */
+export function prepareElement(e: unknown, where: string): PreparedElement {
+  if (!isObject(e)) return { plain: e, rules: undefined, set: [] }
+  checkKeys(e, ELEMENT_KEYS, where)
+  entryKey(e, HTML_NS, where)
+  const plain: Record<string, unknown> = { name: e.name }
+  if (e.namespace !== undefined) plain.namespace = e.namespace
+  let rules: (ValueRule | undefined)[] | undefined
+  if (e.attributes !== undefined) {
+    const list = sequence(e.attributes, `${where}.attributes`).map((a, i) => prepareAttribute(a, `${where}.attributes[${i}]`))
+    plain.attributes = list.map((a) => a.plain)
+    rules = list.map((a) => a.rule)
+  }
+  if (e.removeAttributes !== undefined) {
+    plain.removeAttributes = sequence(e.removeAttributes, `${where}.removeAttributes`).map((a, i) => prepareName(a, `${where}.removeAttributes[${i}]`))
+  }
+  const set = e.$setAttributes !== undefined ? setAttributes(e.$setAttributes, `${where}.$setAttributes`) : []
+  return { plain, rules, set }
+}
+
+/** What prepareConfig returns: the spec config, and the extensions by list index. */
+export interface PreparedConfig {
+  /** A plain WHATWG SanitizerConfig (for convertSanitizerConfig). */
+  config: Record<string, unknown>
+  urls: UrlPolicy | undefined
+  /** Aligned with config.attributes; undefined: no list. */
+  attributeRules: (ValueRule | undefined)[] | undefined
+  /** Aligned with config.elements; undefined: no list. */
+  elements: PreparedElement[] | undefined
 }
 
 /**
  * Validate a PureSanitizerConfig object and split it into a plain WHATWG
- * SanitizerConfig (for getSanitizerConfig) and its extensions. Throws a
- * TypeError on unknown keys at any level and on invalid extensions; the
- * spec's own checks run on the returned config.
+ * SanitizerConfig and its extensions (by list index, so they can be put
+ * back on the canonical entries). Throws a TypeError on unknown keys at any
+ * level and on invalid extensions; the spec's own checks run on the
+ * returned config.
  */
-export function prepareConfig(raw: unknown): { config: Record<string, unknown>; ext: PreparedExtensions | null } {
+export function prepareConfig(raw: unknown): PreparedConfig {
   // WebIDL converts null to an empty dictionary.
   if (raw === null) raw = {}
-  if (!isObject(raw) || Array.isArray(raw)) fail('', "expected an object or 'default'")
-  checkKeys(raw, TOP_KEYS, '')
+  const root = 'SanitizerConfig'
+  if (!isObject(raw) || Array.isArray(raw)) fail(root, 'expected an object')
+  checkKeys(raw, TOP_KEYS, root)
   const config: Record<string, unknown> = {}
-  const ext: PreparedExtensions = { urls: undefined, attributes: new Map(), elements: new Map() }
-  let any = false
   for (const k of ['comments', 'dataAttributes', 'javascriptURLs'] as const) if (raw[k] !== undefined) config[k] = raw[k]
-  for (const k of ['removeElements', 'replaceWithChildrenElements'] as const) {
-    if (raw[k] !== undefined) config[k] = sequence(raw[k], `.${k}`).map((e, i) => plainName(e, NAME_KEYS, `.${k}[${i}]`))
+  for (const k of ['removeElements', 'replaceWithChildrenElements', 'removeAttributes'] as const) {
+    if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e, i) => prepareName(e, `${root}.${k}[${i}]`))
   }
   for (const k of ['processingInstructions', 'removeProcessingInstructions'] as const) {
-    if (raw[k] !== undefined) {
-      config[k] = sequence(raw[k], `.${k}`).map((e, i) => {
-        if (isObject(e)) checkKeys(e, PI_KEYS, `.${k}[${i}]`)
-        return e
-      })
-    }
+    if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e, i) => preparePI(e, `${root}.${k}[${i}]`))
   }
-  if (raw.removeAttributes !== undefined) {
-    config.removeAttributes = sequence(raw.removeAttributes, '.removeAttributes').map((e, i) => plainName(e, NAME_KEYS, `.removeAttributes[${i}]`))
+  const urls = raw.$urls !== undefined ? urlPolicy(raw.$urls, `${root}.$urls`) : undefined
+  let attributeRules: (ValueRule | undefined)[] | undefined
+  if (raw.attributes !== undefined) {
+    const list = sequence(raw.attributes, `${root}.attributes`).map((a, i) => prepareAttribute(a, `${root}.attributes[${i}]`))
+    config.attributes = list.map((a) => a.plain)
+    attributeRules = list.map((a) => a.rule)
   }
-  if (raw.$urls !== undefined) {
-    ext.urls = urlPolicy(raw.$urls, '.$urls')
-    any = true
-  }
-
-  // Attribute allow lists: entries with their `$value`, for the duplicate rules below.
-  interface AttrEntry {
-    key: string
-    name: string
-    namespace: string | null
-    plain: unknown
-    rule: ValueRule | undefined
-  }
-  const attributeList = (v: unknown, where: string): AttrEntry[] =>
-    sequence(v, where).map((e, i) => {
-      const w = `${where}[${i}]`
-      const plain = plainName(e, ATTRIBUTE_KEYS, w)
-      const { key, name, namespace } = entryKey(e, null, w)
-      const rule = isObject(e) && e.$value !== undefined ? valueRule(e.$value, { name, namespace }, `${w}.$value`) : undefined
-      return { key, name, namespace, plain, rule }
-    })
-  const allowMode = raw.attributes !== undefined
-  const global = allowMode ? attributeList(raw.attributes, '.attributes') : []
-  if (allowMode) config.attributes = global.map((a) => a.plain)
-  for (const a of global) {
-    if (a.rule !== undefined) {
-      ext.attributes.set(a.key, { name: a.name, namespace: a.namespace, rule: a.rule })
-      any = true
-    }
-  }
-
+  let elements: PreparedElement[] | undefined
   if (raw.elements !== undefined) {
-    config.elements = sequence(raw.elements, '.elements').map((e, i) => {
-      const w = `.elements[${i}]`
-      if (!isObject(e)) return e
-      checkKeys(e, ELEMENT_KEYS, w)
-      const { key } = entryKey(e, HTML_NS, w)
-      const out: Record<string, unknown> = { name: e.name }
-      if (e.namespace !== undefined) out.namespace = e.namespace
-      const el: ElementExtensions = { attributes: new Map(), set: [] }
-      if (e.attributes !== undefined) {
-        // Overlaps with the global list are the spec's validity rules to reject.
-        out.attributes = attributeList(e.attributes, `${w}.attributes`).map((a) => {
-          if (a.rule !== undefined) el.attributes.set(a.key, { name: a.name, namespace: a.namespace, rule: a.rule })
-          return a.plain
-        })
-      }
-      if (e.removeAttributes !== undefined) {
-        out.removeAttributes = sequence(e.removeAttributes, `${w}.removeAttributes`).map((a, j) => plainName(a, NAME_KEYS, `${w}.removeAttributes[${j}]`))
-      }
-      if (e.$setAttributes !== undefined) el.set = setAttributes(e.$setAttributes, `${w}.$setAttributes`)
-      if (el.attributes.size > 0 || el.set.length > 0) {
-        // Duplicate entries are the spec's to reject; the last one's extensions would be moot.
-        ext.elements.set(key, el)
-        any = true
-      }
-      return out
-    })
+    elements = sequence(raw.elements, `${root}.elements`).map((e, i) => prepareElement(e, `${root}.elements[${i}]`))
+    config.elements = elements.map((e) => e.plain)
   }
-  return { config, ext: any ? ext : null }
+  return { config, urls, attributeRules, elements }
 }

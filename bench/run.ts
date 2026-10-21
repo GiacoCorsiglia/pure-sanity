@@ -14,7 +14,7 @@ import DOMPurify from 'isomorphic-dompurify'
 import { Parser } from 'htmlparser2'
 import * as parse5 from 'parse5'
 import sanitizeHtml from 'sanitize-html'
-import { createSanitizer } from '../src/index.ts'
+import { Sanitizer, sanitize } from '../src/index.ts'
 import { NotImplementedError, parseFragment } from '../src/parser-entry.ts'
 import { SanitizeEngine, parserSanitizer } from '../src/sanitize/index.ts'
 import { Serializer } from '../src/serialize/index.ts'
@@ -49,14 +49,17 @@ const builder = new TreeBuilder()
 const serializer = new Serializer()
 const engine = new SanitizeEngine()
 const safeDefault = parserSanitizer(undefined, true)
-// The public API: the safe default, and a rich-text config using the extensions.
-const publicDefault = createSanitizer()
-const publicExtensions = createSanitizer({
+// The public API: the safe default, and a reused Sanitizer for a rich-text
+// config using the extensions (comments and data attributes off, as
+// sanitize() would default them for the same dictionary).
+const publicExtensions = { sanitizer: new Sanitizer({
   elements: ['p', 'b', 'i', 'em', 'strong', 'ul', 'ol', 'li', 'br', 'img', 'div', 'span', 'table', 'tr', 'td', 'tbody',
     { name: 'a', attributes: ['href', 'title'], $setAttributes: { rel: 'noopener nofollow' } }],
   attributes: ['src', { name: 'class', $value: { type: 'tokens', allow: ['lead', 'lang-*'] } }],
   $urls: { schemes: ['https', 'mailto'] },
-})
+  comments: false,
+  dataAttributes: false,
+}) }
 
 const IMPLS: Record<string, (s: string) => unknown> = {
   'floor: indexOf("<") scan': (s) => {
@@ -87,9 +90,9 @@ const IMPLS: Record<string, (s: string) => unknown> = {
     serializer.serialize(builder.parseFragment(s, 'body', { sanitizer: safeDefault }), { context: 'body', sanitize: true }),
   'ours: sanitize (internal engine)': (s) => engine.sanitize(s),
   'ours: sanitize, always verify': (s) => engine.sanitizeChecked(s),
-  // The public API (what users call): createSanitizer(config).sanitize.
-  'ours: createSanitizer().sanitize': (s) => publicDefault.sanitize(s),
-  'ours: createSanitizer(extensions).sanitize': (s) => publicExtensions.sanitize(s),
+  // The public API (what users call): sanitize(html, { sanitizer }).
+  'ours: sanitize()': (s) => sanitize(s),
+  'ours: sanitize(extensions Sanitizer)': (s) => sanitize(s, publicExtensions),
 }
 
 // CSS (style attribute values). postcss is sanitize-html's CSS parser,
@@ -102,7 +105,7 @@ const cssParser = new CssParser()
 const cssFilter = new CssFilter()
 const cssPolicy = new CompiledCssPolicy({ properties: CSS_BENCH_PROPERTIES })
 const allowedStyles = { '*': Object.fromEntries(CSS_BENCH_PROPERTIES.map((p) => [p, [/[\s\S]*/]])) }
-const publicStyle = createSanitizer({ elements: [{ name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: CSS_BENCH_PROPERTIES } }] }] })
+const publicStyle = { sanitizer: new Sanitizer({ elements: [{ name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: CSS_BENCH_PROPERTIES } }] }] }) }
 
 const CSS_IMPLS: Record<string, (s: string) => unknown> = {
   'ours: css tokenize': (s) => {
@@ -114,8 +117,8 @@ const CSS_IMPLS: Record<string, (s: string) => unknown> = {
   'ours: css parse (declaration list)': (s) => cssParser.parseDeclarationList(s),
   'ours: css filter (parse + check + serialize)': (s) => cssFilter.filter(s, cssPolicy),
   // The same through the public API, HTML included (a style rule on <p>).
-  'ours: <p style> via createSanitizer (incl. HTML)': (s) =>
-    publicStyle.sanitize(`<p style="${s.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">x</p>`),
+  'ours: <p style> via sanitize (incl. HTML)': (s) =>
+    sanitize(`<p style="${s.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">x</p>`, publicStyle),
   'postcss parse': (s) => postcss.parse(s),
   'postcss parse + stringify': (s) => postcss.parse(s).toString(),
   // HTML parsing included: sanitize-html filters styles on a parsed attribute.
@@ -161,9 +164,9 @@ function check(): void {
   const path = new URL('speed-baseline.json', import.meta.url)
   const baseline = JSON.parse(readFileSync(path, 'utf8')) as Record<string, number>
   const cases: [string, () => unknown][] = []
-  for (const impl of ['ours: createSanitizer().sanitize', 'ours: createSanitizer(extensions).sanitize'])
+  for (const impl of ['ours: sanitize()', 'ours: sanitize(extensions Sanitizer)'])
     for (const { name, html } of CORPUS) cases.push([`${impl} / ${name}`, () => IMPLS[impl]!(html)])
-  const styleImpl = 'ours: <p style> via createSanitizer (incl. HTML)'
+  const styleImpl = 'ours: <p style> via sanitize (incl. HTML)'
   for (const { name, css } of CSS_CORPUS) cases.push([`${styleImpl} / ${name}`, () => CSS_IMPLS[styleImpl]!(css)])
 
   const scores: Record<string, number> = {}

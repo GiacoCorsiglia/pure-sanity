@@ -5,7 +5,6 @@
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { removeUnsafe, sanitizerConfiguration } from '../../src/sanitize/index.ts'
 import { VENDOR_DIR, type SuiteCase } from './dat.ts'
 
 /** `{{host}}` in the .sub.dat files (WPT substitutes the test server's host). */
@@ -128,18 +127,29 @@ export function inlineGroups(file: string): [id: string, cases: Record<string, s
 
 export interface Run {
   method: 'setHTML' | 'setHTMLUnsafe'
-  /** The `sanitizer` option; by default the case's #config (JSON), or absent. */
+  /**
+   * The `sanitizer` option, as the WPT test passes it: by default the case's
+   * #config (JSON: a dictionary or "default"), or absent; a SanitizerSpec
+   * for a `new Sanitizer(…)`.
+   */
   sanitizer?: unknown
 }
 
-const fromCase = (tc: Record<string, string>) => (tc.config ? JSON.parse(tc.config) : undefined)
-
-/** A Sanitizer({}) after removeUnsafe(), as a configuration dictionary. */
-function afterRemoveUnsafe(): unknown {
-  const c = sanitizerConfiguration({})
-  removeUnsafe(c)
-  return c
+/**
+ * A `new Sanitizer(config)` in a WPT test (then `removeUnsafe()` if set):
+ * each runner builds it its own way (the public API runner as a Sanitizer,
+ * the tree builder runner as the configuration).
+ */
+export class SanitizerSpec {
+  readonly config: unknown
+  readonly removeUnsafe: boolean
+  constructor(config: unknown, removeUnsafe = false) {
+    this.config = config
+    this.removeUnsafe = removeUnsafe
+  }
 }
+
+const fromCase = (tc: Record<string, string>) => (tc.config ? JSON.parse(tc.config) : undefined)
 
 /** Per runner: which groups run, and how. */
 export const INLINE: Record<string, (group: string, tc: Record<string, string>) => Run[]> = {
@@ -161,10 +171,10 @@ export const INLINE: Record<string, (group: string, tc: Record<string, string>) 
     { method: 'setHTML', sanitizer: {} },
     { method: 'setHTML', sanitizer: { javascriptURLs: false } },
     { method: 'setHTML', sanitizer: { javascriptURLs: true } },
-    { method: 'setHTML', sanitizer: sanitizerConfiguration({ javascriptURLs: true }) },
+    { method: 'setHTML', sanitizer: new SanitizerSpec({ javascriptURLs: true }) },
     { method: 'setHTMLUnsafe', sanitizer: { javascriptURLs: false } },
-    { method: 'setHTMLUnsafe', sanitizer: sanitizerConfiguration({ javascriptURLs: false }) },
-    { method: 'setHTMLUnsafe', sanitizer: afterRemoveUnsafe() },
+    { method: 'setHTMLUnsafe', sanitizer: new SanitizerSpec({ javascriptURLs: false }) },
+    { method: 'setHTMLUnsafe', sanitizer: new SanitizerSpec({}, true) },
   ],
 }
 

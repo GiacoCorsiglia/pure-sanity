@@ -1,10 +1,13 @@
 // The WPT Sanitizer API suite through the public API: every .dat case and
 // every inline html5lib-format case of the .html runners (see
-// test/support/sanitizer-wpt.ts), with setHTML mapped to
-// createSanitizer(config).sanitize and setHTMLUnsafe to .sanitizeUnsafe, and
-// the contexts that parse like body (div, p) to 'body'. The output is
-// reparsed (no sanitizer, same context) and compared with the expected tree:
-// what a browser would build from it. Every output must also be idempotent.
+// test/support/sanitizer-wpt.ts), with setHTML(html, options) mapped to
+// sanitize(html, options) and setHTMLUnsafe to sanitizeUnsafe, `new
+// Sanitizer(c)` to ours, the 'default' preset to no sanitizer (setHTML) or
+// `new Sanitizer()` (setHTMLUnsafe), and the contexts that parse like body
+// (div, p) to 'body'. The output is reparsed (no sanitizer, same context)
+// and compared with the expected tree: what a browser would build from it.
+// Every output must also be idempotent. Then the testharness tests of the
+// Sanitizer class files, run as written (test/support/wpt-harness.ts).
 //
 // Ratchet baseline (test/baseline/sanitizer-api.json, case id -> reason):
 // a case outside it must pass, a case in it must still fail; `pnpm
@@ -12,10 +15,11 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { afterAll, describe, expect, test } from 'vitest'
-import { createSanitizer, type SanitizeOptions } from '../src/index.ts'
+import { Sanitizer, sanitize, sanitizeUnsafe, type SanitizeOptions } from '../src/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 import { loadSuite } from './support/dat.ts'
-import { datCase, inlineRuns, normalize } from './support/sanitizer-wpt.ts'
+import { SanitizerSpec, datCase, inlineRuns, normalize } from './support/sanitizer-wpt.ts'
+import { loadWptTests } from './support/wpt-harness.ts'
 
 const UPDATE = process.env.UPDATE_BASELINE === '1'
 const BASELINE = new URL('./baseline/sanitizer-api.json', import.meta.url).pathname
@@ -63,15 +67,24 @@ const b = new TreeBuilder()
 /** WPT contexts that parse exactly like body. */
 const LIKE_BODY = new Set(['div', 'p'])
 
-function check(id: string, safe: boolean, config: unknown, html: string, wptContext: string, expected: string, error?: string): void {
+/** A WPT `sanitizer` option (absent, "default", a dictionary or a SanitizerSpec) as ours. */
+function sanitizerOption(sanitizer: unknown, safe: boolean): SanitizeOptions['sanitizer'] {
+  if (sanitizer === 'default') return safe ? undefined : new Sanitizer()
+  if (!(sanitizer instanceof SanitizerSpec)) return sanitizer as SanitizeOptions['sanitizer']
+  const s = new Sanitizer(sanitizer.config as never)
+  if (sanitizer.removeUnsafe) s.removeUnsafe()
+  return s
+}
+
+function check(id: string, safe: boolean, sanitizer: unknown, html: string, wptContext: string, expected: string, error?: string): void {
   let o: Outcome
   let run: ((html: string, options?: SanitizeOptions) => string) | undefined
   const context = LIKE_BODY.has(wptContext) ? 'body' : wptContext
-  const options = { context } as SanitizeOptions
+  let options = { context } as SanitizeOptions
   try {
-    const s = createSanitizer(config as never)
-    run = safe ? s.sanitize.bind(s) : s.sanitizeUnsafe.bind(s)
-    // A config invalid only with sanitizeUnsafe's permissive defaults, or an unsupported context, throws here.
+    options = { context, sanitizer: sanitizerOption(sanitizer, safe) } as SanitizeOptions
+    run = safe ? sanitize : sanitizeUnsafe
+    // An invalid config (a Sanitizer's, or a dictionary's for this method) or an unsupported context throws here.
     run('', options)
   } catch (e) {
     run = undefined
@@ -105,6 +118,51 @@ describe('WPT sanitizer-api inline testcases, public API', () => {
     test(`${r.id} ${JSON.stringify(r.html)}`, () => {
       check(r.id, r.safe, r.sanitizer, r.html, r.context, r.expected)
     })
+  }
+})
+
+/** The Sanitizer class files, run as written. */
+const HARNESS_FILES = [
+  'sanitizer-base-immutable.html', 'sanitizer-boolean-defaults.html', 'sanitizer-config.html', 'sanitizer-default-config.html',
+  'sanitizer-get.html', 'sanitizer-modifiers.html', 'sanitizer-removeUnsafe.html',
+]
+
+/** Testharness failures with a known cause the error doesn't show. */
+const HARNESS_REASONS: Record<string, string> = {
+  'sanitizer-default-config.html: Get the expected default config':
+    'built-in safe default config: whatwg/html de953a7 lists a MathML a (href, hreflang, type); this WPT copy does not',
+}
+
+/** Why a testharness test fails, for a new baseline entry. */
+function classifyHarness(id: string, e: Error): string {
+  if (id in HARNESS_REASONS) return HARNESS_REASONS[id]!
+  const m = e.message
+  if (m.includes('unknown key')) return 'unknown keys throw (rule 4); WebIDL ignores them'
+  if (m.includes('setJavascriptURLs')) return 'setJavascriptURLs(): not one of the Sanitizer methods we mirror (§7)'
+  if (m.includes('Document is not defined')) return 'Document.parseHTML(): no document parsing (§7 rule 8)'
+  if (/appendHTML|prependHTML|beforeHTML|afterHTML|replaceWithHTML|replaceChildren/.test(m)) {
+    return 'appendHTML() and friends: DOM insertion methods, not mirrored (§7 rule 8)'
+  }
+  return `unclassified: ${e.name}: ${m}`
+}
+
+describe('WPT sanitizer-api testharness tests (Sanitizer class), public API', () => {
+  for (const file of HARNESS_FILES) {
+    for (const t of loadWptTests(file)) {
+      const id = `${file}: ${t.name}`
+      test(id, () => {
+        let threw: Error | undefined
+        try {
+          t.run()
+        } catch (e) {
+          threw = e as Error
+        }
+        if (threw !== undefined) failing[id] = known[id] ?? classifyHarness(id, threw)
+        if (UPDATE) return
+        if (id in known) expect(threw, `${id} now passes: run \`pnpm baseline\` to ratchet`).toBeDefined()
+        else if (threw !== undefined) throw threw
+      })
+    }
   }
 })
 

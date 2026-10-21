@@ -11,10 +11,18 @@
 // output, are test/sanitizer-api-wpt.test.ts (with a ratchet baseline).
 
 import { describe, expect, test } from 'vitest'
-import { parserSanitizer } from '../src/sanitize/index.ts'
+import { parserSanitizer, removeUnsafe, sanitizerConfiguration } from '../src/sanitize/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 import { loadSuite, type SuiteCase } from './support/dat.ts'
-import { datCase, inlineRuns, normalize } from './support/sanitizer-wpt.ts'
+import { SanitizerSpec, datCase, inlineRuns, normalize } from './support/sanitizer-wpt.ts'
+
+/** A WPT `sanitizer` option for the internal API: a `new Sanitizer(…)` as its configuration. */
+function option(sanitizer: unknown): unknown {
+  if (!(sanitizer instanceof SanitizerSpec)) return sanitizer
+  const c = sanitizerConfiguration(sanitizer.config)
+  if (sanitizer.removeUnsafe) removeUnsafe(c)
+  return c
+}
 
 /**
  * Cases this implementation is known to fail, with the reason. A listed case
@@ -62,7 +70,7 @@ describe('WPT sanitizer-api inline testcases', () => {
   const b = new TreeBuilder()
   for (const r of inlineRuns()) {
     test(`${r.id} ${JSON.stringify(r.html)} sanitizer=${(JSON.stringify(r.sanitizer) ?? '-').slice(0, 60)}`, () => {
-      const tree = b.parseFragment(r.html, r.context, { sanitizer: parserSanitizer(r.sanitizer, r.safe) })
+      const tree = b.parseFragment(r.html, r.context, { sanitizer: parserSanitizer(option(r.sanitizer), r.safe) })
       expect(normalize(dumpArena(tree), true)).toBe(r.expected)
     })
   }

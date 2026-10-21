@@ -269,7 +269,7 @@ on the stack make "has X in scope" O(1) when X is absent.
 
 ### 3. Sanitizer during construction (`src/sanitize/`)
 
-- `createSanitizer(config)` compiles config once into typed-array tables
+- A config is compiled once (per Sanitizer and method, on first use) into typed-array tables
   (per-tag allow/drop/unwrap, per-attribute allow, URL-attribute set). Per-call
   setup cost ≈ 0.
 - **Disallowed nodes are still parsed and inserted**, then flagged. A dropped
@@ -412,9 +412,10 @@ Findings and deviations (sanitizer):
   `src/index.ts`), `Serializer.plain` / `Serializer.log`,
   `src/serialize/match.ts` (`TreeMatcher`). See "Round-trip guarantee"
   below for the design, numbers and findings.
-- ✅ Public API (step 5): `createSanitizer` with `sanitize` /
-  `sanitizeUnsafe` (`src/sanitizer.ts`, the only export of `src/index.ts`
-  besides three types), the `$`
+- ✅ Public API (step 5, since reshaped into the browser's own shape: the
+  `Sanitizer` class and `sanitize` / `sanitizeUnsafe`, section 7;
+  `src/sanitizer.ts`, the only exports of `src/index.ts` besides two
+  types), the `$`
   extensions compiled into the engine (`src/sanitize/extensions.ts`,
   `src/sanitize/compile.ts`), the CSS filter wired in for style values, the
   parser moved to `pure-sanity/parser`, the execution oracle. See "Public
@@ -588,21 +589,34 @@ Findings and deviations (round trip):
 
 Section 7 is the spec; this is how it is built and what it found.
 
-- **Entry points.** `src/index.ts` exports `createSanitizer` and the types
-  `PureSanitizerConfig`, `Sanitizer` and `SanitizeOptions`, nothing else;
+- **Entry points.** `src/index.ts` exports `Sanitizer`, `sanitize`,
+  `sanitizeUnsafe` and the types `PureSanitizerConfig` and `SanitizeOptions`,
+  nothing else;
   `src/parser-entry.ts` (`parseFragment`, `parseDocument`, `dumpTree`, the
   arena tree and DOM types, `NotImplementedError`) was the experimental
   `pure-sanity/parser` subpath, a second tsdown entry and package export;
   it has since been removed and is internal (see section 7).
-- **Compiling a config** (validated once, in the factory; compiled once
-  per method, on its first call): `prepareConfig`
-  (`src/sanitize/extensions.ts`) walks the object, throws a `TypeError` on
-  any unknown key at any level, validates and takes out the `$` members,
-  and hands a plain `SanitizerConfig` to the existing conversion,
-  canonicalization, validity check and "remove unsafe" (restrictive
-  defaults for `sanitize`, permissive for `sanitizeUnsafe`);
-  `safeExtensions` derives `sanitize`'s extensions (no `'javascript'`
-  scheme, no unsafe `$setAttributes`). `CompiledSanitizer` then compiles the extensions
+- **Keeping a config** (`src/sanitize/stored.ts`): `prepareConfig`
+  (`src/sanitize/extensions.ts`; `prepareElement` and friends for one
+  modifier argument) walks the object, throws a `TypeError` on any unknown
+  key at any level, validates and takes out the `$` members by list
+  index, and hands a plain `SanitizerConfig` to the spec's conversion,
+  canonicalization and validity check (`src/sanitize/config.ts`;
+  permissive defaults for a Sanitizer and for `sanitizeUnsafe`'s
+  dictionary, restrictive for `sanitize`'s). Canonicalization maps lists
+  one to one, so each `$` member goes back onto its canonical entry
+  (`$value` on attribute entries, `$setAttributes` on element entries,
+  `$urls` at the top): the spec's modifier algorithms in `config.ts`
+  (`allowElement`, `allowAttribute`, …) are generic over the entry type
+  and so carry, replace and drop the data with its entry, taking a
+  whole-entry equality (stable JSON) where the spec compares entries.
+  `get()` exports a sorted deep copy.
+- **Compiling a config** (per Sanitizer and method, on first use; cached
+  until a modifier changes the configuration; a dictionary on every call):
+  for `sanitize`, a copy goes through `removeUnsafeForSanitize` (the
+  spec's "remove unsafe", then no `'javascript'` scheme in URL policies
+  and no unsafe `$setAttributes`); `extensionsOf` collects the `$` data
+  into the compiler's maps. `CompiledSanitizer` then compiles the extensions
   next to the spec tables: every attribute name a rule, `$urls` or
   `$setAttributes` mentions gets an attribute id; a per-id flag says
   whether an allowed value needs a look; rules are an index per attribute
@@ -664,20 +678,34 @@ Tests:
 - `test/sanitizer-api-wpt.test.ts`: every WPT sanitizer-api `.dat` case
   (222) and every inline html5lib case of the `.html` runners (794 runs)
   through `sanitize` / `sanitizeUnsafe` (`div` and `p` contexts mapped to
-  `body`), output reparsed and compared, and checked idempotent: **995 of
-  1,016 pass**; the ratchet baseline `test/baseline/sanitizer-api.json`
-  (21, each with its reason) holds the 11 unrepresentable trees from step
-  4, 11 processing-instruction runs (decided default 2), and the config with an
-  unknown key (rule 4). `test/sanitizer-wpt.test.ts` keeps the builder-hook
-  tree checks (all pass).
+  `body`; `new Sanitizer(c)` to ours; the `'default'` preset to no
+  sanitizer for `setHTML` and `new Sanitizer()` for `setHTMLUnsafe`),
+  output reparsed and compared, and checked idempotent: **993 of 1,016
+  pass**; the ratchet baseline `test/baseline/sanitizer-api.json` holds
+  the 11 unrepresentable trees from step 4, 11 processing-instruction runs
+  (decided default 2), and the config with an unknown key (rule 4). Then
+  the Sanitizer class files run as written (`test/support/wpt-harness.ts`:
+  just enough testharness.js, and a fake `document` whose elements'
+  `setHTML` / `setHTMLUnsafe` call ours): `sanitizer-config`, `-get`,
+  `-modifiers`, `-removeUnsafe`, `-default-config`, `-base-immutable`
+  and `-boolean-defaults.html`, **131 of 142 tests pass**; the other 11
+  are in the same baseline: `setJavascriptURLs()` (2, not mirrored, rule
+  8), `Document.parseHTML` (2) and `appendHTML()` and friends (5) (DOM
+  methods, rule 8), the unknown-key config (rule 4), and the default
+  config, where whatwg/html de953a7 (which `constants.ts` follows) lists a
+  MathML `a` this WPT copy does not. `test/sanitizer-wpt.test.ts` keeps
+  the builder-hook tree checks (all pass).
 - `test/sanitizer-api-html.test.ts`: the `.html` tests checkable without a
-  live DOM (41: boolean defaults, SVG animate, context, noscript,
-  replace-with-children, inert document, config validity). Not ported:
-  the `Sanitizer` class (`get()`, modifiers, `removeUnsafe()`), document
-  parsing, custom elements, shadow roots, form owners, Trusted Types.
+  live DOM, ported by hand (41: boolean defaults, SVG animate, context,
+  noscript, replace-with-children, inert document, config validity). Not
+  ported: document parsing, custom elements, shadow roots, form owners,
+  Trusted Types.
   `sethtml-noscript.html` shows the serializer's noscript rule: raw text
   with `<` is dropped (`<noscript></noscript>y`).
-- `test/api.test.ts` (212): the factories, the context option (each
+- `test/api.test.ts` (236): the class, each modifier's spec behavior and
+  return value, `get()` (sorting, copies, round trips), the `sanitizer`
+  option's kinds and their defaults, brand checks, cache invalidation, the
+  extension-vs-modifier rules, the context option (each
   listed context; `html`, `form` and `script` behavior), unknown
   keys at every level, every extension's validation and behavior,
   per-element rules beating global ones, JSON round trips, the recipe, and
@@ -685,7 +713,7 @@ Tests:
   config and an extension-heavy one.
 - `test/api-properties.test.ts`: generated configs with extensions over
   URL/CSS-heavy inputs (entity-encoded schemes, CSS escapes): idempotent;
-  the reparse re-serialized is the output; `createSanitizer` never emits a
+  the reparse re-serialized is the output; `sanitize` never emits a
   baseline-removed element, an event handler, a `javascript:` navigating
   URL or an `href` animation; every URL and style declaration a policy
   governs passes again under the WHATWG `URL` parser (an oracle
@@ -696,7 +724,7 @@ Numbers (Node 22.22, µs per call, `pnpm bench`, default iteration cap;
 this run was slower than step 4's table overall: the internal engine line
 measured 188 µs on rich text, against 140 there):
 
-| Input | `createSanitizer().sanitize` | extensions config | sanitize-html | isomorphic-dompurify |
+| Input | `createSanitizer().sanitize` (now `sanitize()`) | extensions config | sanitize-html | isomorphic-dompurify |
 |---|---|---|---|---|
 | plain text, 0.1 KB | 1.8 | 1.7 | 6.4 | 12.8 |
 | rich text, 5.1 KB | 191 | 247 | 736 | 5,133 |
@@ -709,7 +737,7 @@ the corpus (`title`, `href`); measured one at a time on rich text, each
 of its extensions costs a few percent at most. `<p style>` with a style rule, HTML included: 12.7 / 20.4 /
 57 / 15,128 µs on the short / typical / messy / large CSS cases
 (sanitize-html: 41 / 63 / 205 / 24,336). `pnpm bench:memory --check` on
-`createSanitizer().sanitize`: allocation per call 186 B / 5.24 KB /
+`createSanitizer().sanitize` (now `sanitize()`): allocation per call 186 B / 5.24 KB /
 8.11 KB / 504 KB (≈ the output), leak run 1.49 KB per 1k calls of data
 growth, retained after the large and adversarial calls ≤ 4.34 MB: all
 thresholds pass. Bundle (rolldown, each entry alone): `pure-sanity` 186 KB
@@ -1135,15 +1163,19 @@ The library's guarantee is "safe by default, and unsafe only when spelled out":
 2. Each one opens exactly what it names and nothing else: allowing scripts by
    host means `<script src>` from those hosts only — no inline script text, no
    event handlers — and parsing, depth limits and every other rule still apply.
-3. `createSanitizer` exposes `isSafe: false` whenever any `dangerously…` option
-   is set, so applications and lint rules can assert it.
+3. A config that sets any `dangerously…` option is marked as such (the
+   step 5 factory's `isSafe: false`), so applications and lint rules can
+   assert it.
 4. The execution oracle covers safe configs only; each `dangerously…` option
    instead has tests proving it allows exactly what is listed and no more.
 
 ### 7. Public API (step 5; design agreed with the project owner; ✅ implemented)
 
-The config **is** the WHATWG `SanitizerConfig` (the dictionary `setHTML`
-takes), extended only with `$`-prefixed keys. WebIDL identifiers match
+The API is a clone of the browser's HTML Sanitizer API without a DOM: the
+`Sanitizer` class, and two functions standing for `Element.setHTML` and
+`Element.setHTMLUnsafe`. The config **is** the WHATWG `SanitizerConfig` (the
+dictionary `setHTML` and `new Sanitizer` take), extended only with
+`$`-prefixed keys. WebIDL identifiers match
 `/[_-]?[A-Za-z][0-9A-Z_a-z-]*/` (WebIDL § "identifier"), so the spec can never
 add a `$` member: extensions cannot collide with upstream. The same object can
 be passed to a browser's `setHTML`, which ignores the `$` keys. Wherever the
@@ -1152,16 +1184,30 @@ contents), we follow it rather than add an option.
 
 ```ts
 // The package's exports, all of them:
-export function createSanitizer(config?: PureSanitizerConfig | 'default'): Sanitizer
-// Validates the config (TypeError if invalid); each method compiles its tables on first use.
-export type { PureSanitizerConfig, Sanitizer, SanitizeOptions }
-
-export interface Sanitizer {
-  sanitize(html: string, options?: SanitizeOptions): string        // ≙ Element.setHTML: config, then "remove unsafe"
-  sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // ≙ Element.setHTMLUnsafe: config as written
+export class Sanitizer {                          // ≙ the browser's Sanitizer
+  constructor(config?: PureSanitizerConfig)       // "set a configuration" (permissive defaults; TypeError if invalid);
+                                                  // no argument: the built-in safe default config
+  get(): PureSanitizerConfig                      // canonical, lists sorted, `$` data included; a fresh copy
+  allowElement(element: PureElementWithAttributes): boolean
+  removeElement(element: SanitizerElement): boolean
+  replaceElementWithChildren(element: SanitizerElement): boolean
+  allowAttribute(attribute: PureAttribute): boolean
+  removeAttribute(attribute: SanitizerAttribute): boolean
+  allowProcessingInstruction(pi: SanitizerPI): boolean
+  removeProcessingInstruction(pi: SanitizerPI): boolean
+  setComments(allow: boolean): boolean
+  setDataAttributes(allow: boolean): boolean
+  removeUnsafe(): boolean
 }
+export function sanitize(html: string, options?: SanitizeOptions): string        // ≙ Element.setHTML
+export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // ≙ Element.setHTMLUnsafe
+export type { PureSanitizerConfig, SanitizeOptions }
 
 export interface SanitizeOptions {
+  /** ≙ SetHTMLOptions.sanitizer, minus the 'default' preset: a Sanitizer, or a config
+   *  dictionary (validated and compiled per call). Absent: sanitize() uses the built-in
+   *  safe default config, sanitizeUnsafe() sanitizes nothing. Anything else throws. */
+  sanitizer?: Sanitizer | PureSanitizerConfig
   /** The element the output will be inserted into (default 'body'). Any other
    *  element (div, p, li, custom elements, …) parses exactly like 'body', so use 'body'.
    *  'script': sanitize() gives '', sanitizeUnsafe() the input as script text. */
@@ -1258,27 +1304,41 @@ interface UrlPolicy {
 
 Rules:
 
-1. **One factory, two methods, mirroring the spec.** `createSanitizer(c)`
-   is `new Sanitizer(c)`: just a config. Safety is chosen by which method
-   is called, never by a config key, so a config means the same thing here
-   as in the browser, and one sanitizer serves both: `s.sanitize(html)` ≙
-   `setHTML(html, {sanitizer: c})` (config, then "remove unsafe";
-   restrictive defaults) and `s.sanitizeUnsafe(html)` ≙ `setHTMLUnsafe(html,
-   {sanitizer: c})` (config only; permissive defaults, so
-   `createSanitizer({}).sanitizeUnsafe` removes nothing; no extra
-   requirements beyond the spec's). Defaults follow the spec too: with no
-   config, `sanitize` uses the built-in safe default config and
-   `sanitizeUnsafe` sanitizes nothing (parse and serialize only, like
-   `setHTMLUnsafe` without a sanitizer); with `'default'`, both use the
-   spec's default config (`sanitizeUnsafe` without "remove unsafe").
-   `javascriptURLs: true` and `'javascript'` in `schemes` are ignored by
-   `sanitize` and honored by `sanitizeUnsafe`. Unsafe output is fully
-   executable when rendered into a page server-side (scripts included,
-   unlike `innerHTML`). There are no "allow scripts/iframes from these
-   hosts" keys: `sanitizeUnsafe` with an allowlist and `type: 'url'` host
-   policies expresses them (recipe below). There is no top-level
-   `sanitize()` shortcut: `createSanitizer()` gives the safe default, and
-   validating a config stays an explicit, once-only step.
+1. **A class and two functions, mirroring the spec.** `new Sanitizer(c)`
+   is the browser's `new Sanitizer(c)`: a configuration and the spec's
+   methods on it. `sanitize(html, options)` ≙ `setHTML(html, options)` and
+   `sanitizeUnsafe(html, options)` ≙ `setHTMLUnsafe(html, options)`: both run
+   the spec's "get a sanitizer instance from options" (safe = true / false)
+   and then "set and filter". Safety is chosen by which function is called,
+   never by a config key, so a config means the same thing here as in the
+   browser, and one Sanitizer serves both. What the `sanitizer` option
+   gives:
+
+   | `sanitizer` | `sanitize` (≙ `setHTML`) | `sanitizeUnsafe` (≙ `setHTMLUnsafe`) |
+   |---|---|---|
+   | absent | the built-in safe default config, then "remove unsafe" | nothing sanitized: parse and serialize only |
+   | a dictionary `c` | `c` with the restrictive defaults (no comments, no data attributes, no `javascript:` URLs unless set), then "remove unsafe" | `c` with the permissive defaults (`{}` removes nothing) |
+   | a `Sanitizer` `s` | `s`'s configuration, then "remove unsafe" (on a copy: `s` never changes) | `s`'s configuration as is |
+
+   A Sanitizer's configuration was canonicalized with the permissive
+   defaults when it was constructed ("set a configuration", as the
+   constructor does), so the two ways of passing the same config differ
+   where the config leaves a default open: `sanitize(html, { sanitizer: new
+   Sanitizer({ elements: ['p'] }) })` keeps comments and data attributes,
+   `sanitize(html, { sanitizer: { elements: ['p'] } })` removes them, as
+   `setHTML` does. `new Sanitizer()` is the built-in safe default config,
+   the same as no sanitizer under `sanitize`. `javascriptURLs: true` and
+   `'javascript'` in `schemes` are ignored by `sanitize` and honored by
+   `sanitizeUnsafe`. Unsafe output is fully executable when rendered into a
+   page server-side (scripts included, unlike `innerHTML`). There are no
+   "allow scripts/iframes from these hosts" keys: `sanitizeUnsafe` with an
+   allowlist and `type: 'url'` host policies expresses them (recipe below).
+   The `sanitizer` value must be one of our Sanitizers (a private-field
+   brand check, not `instanceof`: subclasses work, lookalikes don't) or a
+   plain dictionary (prototype `null` or an `Object.prototype`; `null` is
+   `{}`, as WebIDL converts it); anything else (strings, `'default'`
+   included, a browser's `Sanitizer`, arrays, functions, class instances)
+   throws a `TypeError`.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
    (the WPT runner checks this), modulo the serializer's decided defaults.
@@ -1303,32 +1363,49 @@ Rules:
    most one value rule by construction and new kinds (`'srcset'`,
    `'number'`, `'id'`, …) are new `type`s rather than new `$` keys. CSS URLs
    are set by the style rule's `urls`, falling back to `$urls`.
-7. **Presets:** only the spec's `'default'`. No string presets of our own,
-   which could collide with future spec presets.
+7. **Presets:** none. The spec's only preset, `'default'`, is what no
+   config means here (`new Sanitizer()`, or `sanitize` without a
+   `sanitizer`); the string throws, in the constructor and as the
+   `sanitizer` option. No string presets of our own, which could collide
+   with future spec presets.
 8. **Not supported:** callbacks/hooks of any kind, DOM output, parser
    options, stylesheets (`<style>` content), and options considered and
    dropped: unwrapping or escaping unlisted elements (use
    `replaceWithChildrenElements`), a lower `maxDepth` (256 is always
    enforced), tag renames, RegExp patterns (globs only for now, CSS values
    included; revisit if globs prove too weak there), `isClean()`
-   (`s.sanitize(x) === x` costs the same once the "already clean" fast path
+   (`sanitize(x, o) === x` costs the same once the "already clean" fast path
    returns the input string), an `isSafe` flag (there is nothing to flag:
-   safety is per call).
-9. **Validation and compilation.** `createSanitizer` validates the config
-   and throws a `TypeError` for anything invalid in both methods (unknown
-   keys, malformed extensions, the spec's validity rules with the
-   restrictive defaults). The one mode-dependent case, a listed custom data
-   attribute with `dataAttributes` unset (valid for `setHTML`, a conflict
-   under `setHTMLUnsafe`'s permissive defaults), throws its `TypeError` from
-   `sanitizeUnsafe` calls instead. Each method compiles its tables on its
-   first call, so a `sanitize`-only user pays nothing for the other; the
-   engine and its buffers are shared by every sanitizer. The returned object
-   is frozen.
+   safety is per call). Of the browser API, the DOM methods (`Document.parseHTML`,
+   `appendHTML` and friends) are not mirrored, and neither is
+   `Sanitizer.setJavascriptURLs()` (WPT tests it; the `javascriptURLs` key
+   sets the same member).
+9. **Validation, compilation and caching.** `new Sanitizer(c)` validates
+   the config and throws a `TypeError` for anything invalid (unknown keys,
+   malformed extensions, the spec's validity rules with the permissive
+   defaults: a listed custom data attribute with `dataAttributes` unset
+   conflicts with `dataAttributes` defaulting to true, so
+   `new Sanitizer({ attributes: ['data-x'] })` throws). Modifier arguments
+   take the same entry shapes as the config (`$` members included) and are
+   validated the same way. A dictionary passed as the `sanitizer` option is
+   validated with the method's defaults on every call, as the spec processes
+   it: `{ attributes: ['data-x'] }` is valid for `sanitize` and throws from
+   every `sanitizeUnsafe` call. Compiled tables are cached per Sanitizer,
+   separately for `sanitize` and `sanitizeUnsafe`, built on first use (a
+   `sanitize`-only user pays nothing for the other) and dropped by any
+   modifier call that changes the configuration (returns true). The default
+   config's tables are built once and shared module-wide, by `sanitize`
+   without a sanitizer and by every unmodified `new Sanitizer()` (which
+   copies the default configuration only when first modified). A dictionary
+   is converted and compiled on every call: build a Sanitizer to reuse a
+   config. The engine and its buffers are shared by every call.
 10. **Calls.** `sanitize` and `sanitizeUnsafe` throw a `TypeError` only for a
     non-string `html` or bad options: an options object with a key other
-    than `context`, or a `context` outside the list (exact lowercase
-    strings; `'div'`, `'TR'`, `'SCRIPT'`, `'style'`, … all throw). `options`
-    `null` or `undefined` means the defaults. The list holds the contexts
+    than `sanitizer` and `context`, a `sanitizer` that is neither a
+    Sanitizer nor a valid dictionary (rule 1, rule 9), or a `context`
+    outside the list (exact lowercase strings; `'div'`, `'TR'`,
+    `'SCRIPT'`, `'style'`, … all throw). `options` `null` or `undefined`
+    means the defaults. The list holds the contexts
     whose fragment parsing differs from `body`'s (insertion mode, tokenizer
     state or form element pointer) and that sanitizer output can go into,
     plus `script`; the other raw-text elements (`style`, `xmp`, `iframe`,
@@ -1360,12 +1437,36 @@ Rules:
     end-of-life; 22.12 has unflagged `require(esm)`, so CommonJS callers can
     `require('pure-sanity')`). Developing the package needs Node ≥ 22.18
     (type stripping for the scripts).
+14. **Extensions and the modifiers.** Extension data belongs to its entry:
+    `$value` to an attribute entry (global or per element),
+    `$setAttributes` to an element entry; `$urls` is top-level and no
+    modifier touches it. The modifiers run the spec's algorithms on entries
+    that carry their data: a modifier that takes an entry replaces the
+    existing one wholesale (`allowAttribute('href')` when `href` has a
+    `$value` drops it and returns true; the identical entry returns false;
+    `allowElement({ name: 'a', attributes: […] })` replaces `a`'s lists and
+    `$setAttributes`), the spec's fix-ups of per-element lists move entries
+    with their `$value`, and removing an entry removes its data. With a
+    global remove list there is no entry to hold the data:
+    `allowAttribute` with a `$value` under `removeAttributes`, and
+    `allowElement` with `$setAttributes` under `removeElements`, change
+    nothing and return false (as the spec's `allowElement` does for
+    per-element lists there). `removeUnsafe()` is the spec's algorithm:
+    entries it removes take their data with them, the rest (`'javascript'`
+    in a URL policy, unsafe `$setAttributes` entries) stays, ignored by
+    `sanitize` and honored by `sanitizeUnsafe` as always. `get()` returns
+    the canonical configuration with the `$` members as stored (the
+    validated forms: lowercase `$setAttributes` names and schemes,
+    canonical hosts), lists sorted as the spec's `get()` sorts them, as a
+    fresh deep copy; `new Sanitizer(s.get())` has the same configuration.
+    The constructor copies its argument: changing the object later changes
+    nothing.
 
 Recipe, embeds from one host (the allowlist is the only protection here: no
 `on*` or `srcdoc` listed, unlisted elements removed):
 
 ```ts
-createSanitizer({
+const embeds = new Sanitizer({
   elements: [
     'p', 'em', 'strong',
     { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] },
@@ -1376,19 +1477,23 @@ createSanitizer({
   ],
   attributes: ['title'],
   javascriptURLs: false,
-}).sanitizeUnsafe(html)
+})
+sanitizeUnsafe(html, { sanitizer: embeds })
 ```
 
-Entry points: `pure-sanity` exports only `createSanitizer` and the types
-`PureSanitizerConfig`, `Sanitizer` and `SanitizeOptions`, and is the
-package's only entry point. The parser is internal
+Entry points: `pure-sanity` exports only `Sanitizer`, `sanitize`,
+`sanitizeUnsafe` and the types `PureSanitizerConfig` and `SanitizeOptions`,
+and is the package's only entry point. The parser is internal
 (`src/parser-entry.ts`, used by tests, benchmarks and fuzzers). An
 experimental `pure-sanity/parser` subpath shipped in step 5 and was removed
 before the rewrite so it can redesign the parser's internals freely; a public
 parser, if wanted, gets designed on purpose later. (Step 5 first shipped two
 factories, `createSanitizer` ≙ setHTML and `createUnsafeSanitizer` ≙
-setHTMLUnsafe, with an `isSafe` flag; they were merged into the one factory
-above, with the same per-method semantics.)
+setHTMLUnsafe, with an `isSafe` flag; they were merged into one factory,
+`createSanitizer(config)` returning `{ sanitize, sanitizeUnsafe }`, which
+was then replaced by the browser's own shape above: the `Sanitizer` class
+and the two functions taking it, or a dictionary, as their `sanitizer`
+option.)
 
 **Resolved in implementation** (step 5; where the above is silent, the safe
 reading; see "Public API (step 5): implementation" in section 3):
@@ -1432,7 +1537,8 @@ reading; see "Public API (step 5): implementation" in section 3):
    value.
 10. Extension values must be plain JSON (arrays, objects, strings,
     booleans); spec lists still accept any iterable, as WebIDL does.
-11. `null` as a config is an empty config (`{}`), as WebIDL converts it.
+11. `null` as a config is an empty config (`{}`), as WebIDL converts it,
+    in the constructor and as the `sanitizer` option.
 
 ### Explicitly rejected
 
@@ -1685,9 +1791,9 @@ parse5 differential test exactly.
 Speed on one call is not enough: a busy server feels allocation as GC pauses,
 and grow-only buffers can pin memory forever. `pnpm bench:memory`
 (`bench/memory.ts`) measures it; numbers below are Node 22.22, Linux x64.
-Since step 5, "ours: sanitize" is the public API, `createSanitizer().sanitize`
-(the safe default config, compiled once), and its footprint is measured on
-`dist/index.js`.
+Since step 5, "ours: sanitize" is the public API, now `sanitize()` (the
+safe default config, compiled once; in step 5 `createSanitizer().sanitize`),
+and its footprint is measured on `dist/index.js`.
 
 **Allocated per call** (bytes; × input size):
 
@@ -1887,8 +1993,9 @@ engine's own list of documented deviations.
 Both test the public API, so a rewrite of the internals is measured by
 what users call.
 
-**Speed (`pnpm bench --check`, ~15 s).** `createSanitizer().sanitize`, the
-`extensions` config of `pnpm bench`, and a `style` rule on `<p style>`, on
+**Speed (`pnpm bench --check`, ~15 s).** `sanitize()`, `sanitize` with a
+reused Sanitizer for the `extensions` config of `pnpm bench`, and one with a
+`style` rule on `<p style>`, on
 every `CORPUS`/`CSS_CORPUS` case (12 cases). Absolute times vary 2–3×
 between CI machines and with load, so each case is scored relative to a
 calibration workload in the same process (`bench/speed-check.ts`): a fixed
@@ -1907,7 +2014,7 @@ machine, `pnpm bench --check --update-baseline` and commit the file.
 
 **Complexity (`pnpm bench:complexity --check`, ~1 min).** About 60 hostile
 inputs (`CASES` in `bench/complexity.ts`), each through
-`createSanitizer().sanitize` and, where the parser does the work, the
+`sanitize()` and, where the parser does the work, the
 `pure-sanity/parser` `parseFragment` (the CSS cases through a sanitizer
 with a `style` rule): scope checks under deep nesting (`<li>`, `<p>`,
 `</p>`, `<button>`, headings, table scope in a cell, "any other end tag"),
@@ -1942,10 +2049,11 @@ cause (section 8 has the loops R1–R10 and the fixes D1–D5):
 
 ### Execution oracle (`pnpm fuzz:xss`, Chromium 141, Firefox 142, WebKit 26)
 
-`fuzz/xss-oracle.ts` sanitizes inputs with `createSanitizer` under three
-configs (the default; an extension-heavy one with `$urls` hosts, `tokens`
-and `style` rules, `$setAttributes` and SVG/MathML links; and
-`{ comments: true }`, i.e. everything "remove unsafe" leaves) in a `div`
+`fuzz/xss-oracle.ts` sanitizes inputs with `sanitize()` under three
+`sanitizer` options (none: the default; a Sanitizer with an
+extension-heavy config: `$urls` hosts, `tokens` and `style` rules,
+`$setAttributes` and SVG/MathML links; and `new Sanitizer({})`, i.e.
+everything "remove unsafe" leaves, comments and data attributes included) in a `div`
 context, dedupes the outputs and puts them into a page in batches of 40,
 two ways: `innerHTML` into a loaded page, and as the server-rendered page
 source (scripts would run while parsing). Inputs: 25 classic vectors, the
@@ -2106,10 +2214,10 @@ target page) levels parses the same in Chromium as per spec; a default
    in the experimental `pure-sanity/parser` subpath.
 4. ✅ *done*: parser sanitizer hooks, config conversion/validation and
    compiled tables, sanitize-mode serialization, the round-trip guarantee,
-   and the public API (step 5: `createSanitizer` with `sanitize` /
+   and the public API (step 5, now the `Sanitizer` class with `sanitize` /
    `sanitizeUnsafe` and the section 7 extensions). WPT sanitizer-api
-   through the public API: 995 of 1,016 runs, the other 21 in a reasoned
-   ratchet baseline.
+   through the public API: 993 of 1,016 runs and 131 of 142 Sanitizer
+   class tests, the others in a reasoned ratchet baseline.
    Compatibility presets for DOMPurify / sanitize-html are not planned
    (superseded by section 7: the same functionality through `$` keys).
 5. **Hardening and speed**: execution oracle ✅ (`pnpm fuzz:xss`, step 5),

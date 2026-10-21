@@ -77,7 +77,9 @@ serializer, plus a round-trip check. Output is a string; no node objects.
   end tag O(1)), linked AFE with per-tag and Noah's Ark class tails, name
   interning, growable `html`/`body` attributes, select bookkeeping off in
   sanitize mode and cached in the parser API. Reconstruction amplification
-  is inherent; the node budget is an open decision for the owner.
+  (N² nodes from linear input) is inherent to the spec, so a node budget
+  bounds it: arena nodes ≤ 16 × input length + 1,024, else `sanitize`
+  returns `''` and the parser API throws `RangeError` (decided).
 - **Exactness first**: never trade conformance for speed or brevity. A
   "simplification" that changes any gate result is a bug.
 

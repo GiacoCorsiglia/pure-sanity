@@ -1579,22 +1579,24 @@ never shared (the "records are immutable" rule is about shared ones).
 `</div>` + N × `<div>x</div>`: every `x` reconstructs all N formatting
 elements, so the spec's tree has N² nodes (browsers build the same tree).
 No data structure helps; the work is the output. Noah's Ark bounds only
-identical elements, `maxDepth` only what is serialized. Proposed bound,
-for the owner to decide: a node budget, e.g. arena nodes ≤ 16 × input
-length + 1,024, after which `sanitize` fails closed (returns `''`, like a
-round trip that gives up) and the parser API throws a `RangeError`. Real
-input stays far below it (the bench corpus: ~0.1 nodes per input
-character). Until
-then the case stays in `complexity-known.json` as inherent.
+identical elements, `maxDepth` only what is serialized (measured today:
+N = 2,000 is 44 KB of input, 4M parsed nodes, 3.4 MB of output, ~1 s).
+
+**Decided (owner): a node budget.** Arena nodes ≤ 16 × input length +
+1,024. Past it, `sanitize` fails closed (returns `''`, like a round trip
+that gives up) and the parser API throws a `RangeError`. Real input stays
+far below it (the bench corpus: ~0.1 nodes per input character); the
+ratio may be tuned with the complexity gate. It also bounds output size,
+since output nodes ≤ parsed nodes. The rewrite builds it in; until then
+the case stays in `complexity-known.json`.
 
 #### Gate status
 
 `bench/complexity-known.json` now lists the 5 original classes plus those
 found while writing this design (R1 button scope, R3, R4, R7 variants, R8,
-R10). After the rewrite with D1–D5, every listed case except R10 must
-measure linear and be removed from the list; R10 stays (or leaves the
-list if the node budget is adopted, since the gate then measures the
-fail-closed path). A cheap prototype was not built: the root causes were
+R10). After the rewrite with D1–D5 and the node budget, every listed
+case must measure linear and be removed from the list (R10 included: the
+gate then measures the fail-closed path). A cheap prototype was not built: the root causes were
 confirmed by measurement (a scratch probe over the cases above), and each
 design reduces its loop to O(1) lookups whose correctness argument is the
 "target vs boundary" equivalence above, which the WPT ratchet and the

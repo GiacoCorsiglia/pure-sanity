@@ -10,10 +10,10 @@ guaranteed to parse back to the tree it vetted.
 **Status:** tokenizer, tree builder, serializer, in-parser sanitizing, the
 round-trip guarantee, CSS for style attributes and the public API are done.
 WPT tree construction passes all but the 6 cases that execute scripts; the
-WPT Sanitizer API suite passes through the public API except 23 of 1,016
-runs and 11 of 142 `Sanitizer` class tests, listed with their reasons
-(trees no markup can produce, processing instructions, unknown config keys,
-DOM-only methods). Not yet published to npm.
+WPT Sanitizer API suite passes through the public API except 22 of 1,016
+runs and 8 of 142 `Sanitizer` class tests, listed with their reasons
+(trees no markup can produce, processing instructions, DOM-only methods,
+a default-config difference in the WPT copy). Not yet published to npm.
 
 ## Usage
 
@@ -60,7 +60,8 @@ unsafe `$setAttributes`) and sets `$onAttributes: false` without a global
   parses exactly like `'body'`, so use `'body'`. With `'script'`,
   `sanitize` returns `''` (like `setHTML`) and `sanitizeUnsafe` returns
   the input as script text (like `setHTMLUnsafe`). Anything else (exact
-  lowercase names only), and unknown option keys, throw a `TypeError`.
+  lowercase names only) throws a `TypeError`; unknown option keys are
+  ignored.
 
 If the output can't be made to round-trip (4 passes) or the input exceeds
 the node budget, the result is `''`.
@@ -106,9 +107,13 @@ s.removeAttribute('title')   // true
 s.get()                      // the canonical config, sorted (a copy)
 ```
 
-Unknown keys throw a `TypeError` at every level (stricter than the browser,
-which ignores them), in configs and method arguments alike, so a typo can't
-silently weaken a config.
+Unknown keys are ignored at every level, as the browser ignores unknown
+dictionary members: in configs, `$` extension objects (unknown `$` keys
+too), method arguments and options alike. They never change behavior and
+`get()` doesn't return them; known keys with invalid values still throw a
+`TypeError`. A misspelled key is therefore silently ignored, so lean on
+TypeScript, whose excess-property check flags unknown keys in object
+literals.
 
 ### Extensions
 

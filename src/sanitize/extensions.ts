@@ -2,9 +2,10 @@
 // their types, validation, and the compiled forms the engine reads.
 //
 // A config goes through prepareConfig() (a modifier argument through
-// prepareElement() and friends): unknown keys throw at every level, the `$`
-// members are validated and taken out, and what is left is a plain WHATWG
-// SanitizerConfig for the spec's conversion and validity checks
+// prepareElement() and friends): unknown keys are ignored at every level, as
+// WebIDL ignores unknown dictionary members (`$`-prefixed ones included), the
+// known `$` members are validated and taken out, and what is left is a plain
+// WHATWG SanitizerConfig for the spec's conversion and validity checks
 // (./config.ts). The extensions then go back on their canonical entries
 // (./stored.ts), and are compiled next to the spec tables (./compile.ts) to
 // run while parsing, on the attributes they name only.
@@ -34,7 +35,7 @@
 //   (`allow`, `schemes`, `hosts`, property and pattern lists) from any
 //   iterable object, records (`$setAttributes`, `properties` as a map) from
 //   any object's own enumerable string keys, dictionaries from any object
-//   (null: empty), with unknown own enumerable keys throwing. `properties`
+//   (null: empty), with unknown members ignored. `properties`
 //   is a list if iterable, else a record. Scalars stay strict: list items
 //   and record values must be strings, flags booleans (no ToString or
 //   ToBoolean, so 'false' is not silently true).
@@ -360,19 +361,7 @@ export interface ElementExtensions {
 /** Lookup key of a canonical (namespace, name). */
 export const nameKey = (namespace: string | null, name: string): string => `${namespace === null ? '\u0000' : namespace + '\u0001'}${name}`
 
-const TOP_KEYS = new Set(['attributes', 'comments', 'dataAttributes', 'elements', 'javascriptURLs', 'processingInstructions',
-  'removeAttributes', 'removeElements', 'removeProcessingInstructions', 'replaceWithChildrenElements', '$onAttributes', '$urls'])
-const NAME_KEYS = new Set(['name', 'namespace'])
-const ELEMENT_KEYS = new Set(['name', 'namespace', 'attributes', 'removeAttributes', '$setAttributes'])
-const ATTRIBUTE_KEYS = new Set(['name', 'namespace', '$value'])
-const PI_KEYS = new Set(['target'])
-const URL_POLICY_KEYS = new Set(['schemes', 'relative', 'protocolRelative', 'hosts'])
-const RULE_KEYS: Record<string, Set<string>> = {
-  exact: new Set(['type', 'allow']),
-  tokens: new Set(['type', 'allow']),
-  url: new Set(['type', ...URL_POLICY_KEYS]),
-  style: new Set(['type', 'properties', 'urls', 'important']),
-}
+const RULE_TYPES: ReadonlySet<unknown> = new Set(['exact', 'tokens', 'url', 'style'])
 
 const isObject = (v: unknown): v is Record<string, unknown> => (typeof v === 'object' && v !== null) || typeof v === 'function'
 /** A plain object: a null or Object.prototype (any realm) prototype; not a class instance, array, Map or function. */
@@ -393,10 +382,6 @@ function fail(where: string, message: string): never {
   throw new TypeError(`${where}: ${message}`)
 }
 
-function checkKeys(o: Record<string, unknown>, allowed: Set<string>, where: string): void {
-  for (const k of Object.keys(o)) if (!allowed.has(k)) fail(where, `unknown key ${JSON.stringify(k)}`)
-}
-
 /** A WebIDL sequence (any iterable object), as an array. */
 function sequence(v: unknown, where: string): unknown[] {
   if (!isIterable(v)) fail(where, 'not an iterable object')
@@ -412,12 +397,13 @@ function strings(v: unknown, where: string): string[] {
   })
 }
 
-/** A dictionary: any object (null: empty, as WebIDL converts it), unknown own enumerable keys throwing. */
-function dict(v: unknown, keys: Set<string>, where: string): Record<string, unknown> {
+/**
+ * A dictionary: any object (null: empty, as WebIDL converts it). Callers
+ * read only its known members, so unknown ones are ignored (never copied).
+ */
+function dict(v: unknown, where: string): Record<string, unknown> {
   if (v !== null && !isObject(v)) fail(where, 'expected an object')
-  const d = dictionary(v, where) as Record<string, unknown>
-  checkKeys(d, keys, where)
-  return d
+  return dictionary(v, where) as Record<string, unknown>
 }
 
 function boolean(v: unknown, where: string): boolean | undefined {
@@ -445,17 +431,16 @@ function entryKey(e: unknown, defaultNamespace: string | null, where: string): {
   return { key: nameKey(namespace, name), name, namespace }
 }
 
-/** A name list entry without `$` members ({name, namespace} or a string). */
-function plainName(e: unknown, keys: Set<string>, where: string): unknown {
+/** A name list entry's spec part ({name, namespace} or a string); other members (`$value` included) are left behind. */
+function plainName(e: unknown): unknown {
   if (!isObject(e)) return e
-  checkKeys(e, keys, where)
   const out: Record<string, unknown> = { name: e.name }
   if (e.namespace !== undefined) out.namespace = e.namespace
   return out
 }
 
-function urlPolicy(raw: unknown, where: string, keys = URL_POLICY_KEYS): UrlPolicy {
-  const v = dict(raw, keys, where)
+function urlPolicy(raw: unknown, where: string): UrlPolicy {
+  const v = dict(raw, where)
   const out: UrlPolicy = {}
   if (v.schemes !== undefined) {
     out.schemes = strings(v.schemes, `${where}.schemes`).map((raw) => {
@@ -531,17 +516,18 @@ function stylePolicy(v: Record<string, unknown>, where: string): StylePolicy {
 function valueRule(raw: unknown, attribute: { name: string; namespace: string | null }, where: string): ValueRule {
   if (raw !== null && !isObject(raw)) fail(where, 'expected an object')
   const v = dictionary(raw, where) as Record<string, unknown>
+  // `type` is a required member: missing or not one of the four, it throws. Each
+  // type reads only its own members; any other member (another type's
+  // included) is ignored.
   const type = v.type
-  const keys = typeof type === 'string' && Object.hasOwn(RULE_KEYS, type) ? RULE_KEYS[type]! : undefined
-  if (keys === undefined) fail(`${where}.type`, `expected 'exact', 'tokens', 'url' or 'style', got ${JSON.stringify(type)}`)
-  checkKeys(v, keys, where)
+  if (!RULE_TYPES.has(type)) fail(`${where}.type`, `expected 'exact', 'tokens', 'url' or 'style', got ${JSON.stringify(type)}`)
   switch (type) {
     case 'exact':
     case 'tokens':
       if (v.allow === undefined) fail(where, 'required member allow is undefined')
       return { type: type as 'exact' | 'tokens', allow: strings(v.allow, `${where}.allow`) }
     case 'url':
-      return { type: 'url', ...urlPolicy(v, where, RULE_KEYS.url) }
+      return { type: 'url', ...urlPolicy(v, where) }
     default:
       if (attribute.name !== 'style' || attribute.namespace !== null) fail(where, `type 'style' is only valid on the style attribute`)
       return { type: 'style', ...stylePolicy(v, where) }
@@ -599,20 +585,19 @@ export interface PreparedElement {
   set: [string, string][]
 }
 
-/** A name list entry (removeElements, removeAttributes, …): no `$` members. */
-export function prepareName(e: unknown, where: string): unknown {
-  return plainName(e, NAME_KEYS, where)
+/** A name list entry (removeElements, removeAttributes, …): `$` members are not read there (ignored). */
+export function prepareName(e: unknown): unknown {
+  return plainName(e)
 }
 
-/** A processing instruction entry. */
-export function preparePI(e: unknown, where: string): unknown {
-  if (isObject(e)) checkKeys(e, PI_KEYS, where)
+/** A processing instruction entry, as is: the spec's conversion reads `target` alone. */
+export function preparePI(e: unknown): unknown {
   return e
 }
 
 /** An attribute allow-list entry, with its optional `$value`. */
 export function prepareAttribute(e: unknown, where: string): PreparedAttribute {
-  const plain = plainName(e, ATTRIBUTE_KEYS, where)
+  const plain = plainName(e)
   const { name, namespace } = entryKey(e, null, where)
   const rule = isObject(e) && e.$value !== undefined ? valueRule(e.$value, { name, namespace }, `${where}.$value`) : undefined
   return { plain, rule }
@@ -621,7 +606,6 @@ export function prepareAttribute(e: unknown, where: string): PreparedAttribute {
 /** An `elements` entry, with its attributes' `$value`s and `$setAttributes`. */
 export function prepareElement(e: unknown, where: string): PreparedElement {
   if (!isObject(e)) return { plain: e, rules: undefined, set: [] }
-  checkKeys(e, ELEMENT_KEYS, where)
   entryKey(e, HTML_NS, where)
   const plain: Record<string, unknown> = { name: e.name }
   if (e.namespace !== undefined) plain.namespace = e.namespace
@@ -632,7 +616,7 @@ export function prepareElement(e: unknown, where: string): PreparedElement {
     rules = list.map((a) => a.rule)
   }
   if (e.removeAttributes !== undefined) {
-    plain.removeAttributes = sequence(e.removeAttributes, `${where}.removeAttributes`).map((a, i) => prepareName(a, `${where}.removeAttributes[${i}]`))
+    plain.removeAttributes = sequence(e.removeAttributes, `${where}.removeAttributes`).map((a) => prepareName(a))
   }
   const set = e.$setAttributes !== undefined ? setAttributes(e.$setAttributes, `${where}.$setAttributes`) : []
   return { plain, rules, set }
@@ -653,8 +637,9 @@ export interface PreparedConfig {
 /**
  * Validate a SanitizerConfig object and split it into a plain WHATWG
  * SanitizerConfig and its extensions (by list index, so they can be put
- * back on the canonical entries). Throws a TypeError on unknown keys at any
- * level and on invalid extensions; the spec's own checks run on the
+ * back on the canonical entries). Unknown keys are ignored at every level
+ * (WebIDL dictionary semantics) and never reach the result; invalid values
+ * of known members throw a TypeError. The spec's own checks run on the
  * returned config.
  */
 export function prepareConfig(raw: unknown): PreparedConfig {
@@ -662,14 +647,13 @@ export function prepareConfig(raw: unknown): PreparedConfig {
   if (raw === null) raw = {}
   const root = 'SanitizerConfig'
   if (!isObject(raw) || Array.isArray(raw)) fail(root, 'expected an object')
-  checkKeys(raw, TOP_KEYS, root)
   const config: Record<string, unknown> = {}
   for (const k of ['comments', 'dataAttributes', 'javascriptURLs'] as const) if (raw[k] !== undefined) config[k] = raw[k]
   for (const k of ['removeElements', 'replaceWithChildrenElements', 'removeAttributes'] as const) {
-    if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e, i) => prepareName(e, `${root}.${k}[${i}]`))
+    if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e) => prepareName(e))
   }
   for (const k of ['processingInstructions', 'removeProcessingInstructions'] as const) {
-    if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e, i) => preparePI(e, `${root}.${k}[${i}]`))
+    if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e) => preparePI(e))
   }
   const urls = raw.$urls !== undefined ? urlPolicy(raw.$urls, `${root}.$urls`) : undefined
   const onAttributes = boolean(raw.$onAttributes, `${root}.$onAttributes`)

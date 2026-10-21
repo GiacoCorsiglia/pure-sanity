@@ -305,8 +305,14 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     }
   })
 
-  test('options: unknown keys and non-objects throw', () => {
-    for (const o of [{ contxt: 'body' }, { context: 'body', scripting: false }, { sanitizer: {}, safe: true }, 'body', 1]) {
+  test('options: unknown keys are ignored (a WebIDL dictionary); non-objects throw', () => {
+    const html = '<table><td><b onclick=x()>x</b><script>y()</script>'
+    for (const [o, clean] of [[{ contxt: 'td' }, {}], [{ context: 'td', scripting: false }, { context: 'td' }],
+      [{ sanitizer: {}, safe: true }, { sanitizer: {} }], [{ $sanitizer: 'x', sanitizer: { elements: ['b'] } }, { sanitizer: { elements: ['b'] } }]] as const) {
+      expect(sanitize(html, opts(o)), JSON.stringify(o)).toBe(sanitize(html, opts(clean)))
+      expect(sanitizeUnsafe(html, opts(o)), JSON.stringify(o)).toBe(sanitizeUnsafe(html, opts(clean)))
+    }
+    for (const o of ['body', 1, true]) {
       expect(() => sanitize('x', opts(o)), JSON.stringify(o)).toThrow(TypeError)
       expect(() => sanitizeUnsafe('x', opts(o)), JSON.stringify(o)).toThrow(TypeError)
     }
@@ -424,17 +430,11 @@ describe('Sanitizer modifiers: the spec algorithms and return values', () => {
   test('arguments are converted and validated like config entries (TypeError)', () => {
     const s = new Sanitizer({ elements: [], attributes: [] })
     for (const f of [
-      () => s.allowElement({ name: 'p', attribute: [] } as never),
       () => s.allowElement({ namespace: HTML_NS } as never),
       () => s.allowElement(null as never),
       () => s.allowElement({ name: 'p', $setAttributes: { 'a b': 'x' } }),
-      () => s.removeElement({ name: 'p', attributes: [] } as never),
-      () => s.replaceElementWithChildren({ name: 'p', $setAttributes: {} } as never),
-      () => s.allowAttribute({ name: 'href', ns: null } as never),
       () => s.allowAttribute({ name: 'title', $value: { type: 'style', properties: [] } }),
       () => s.allowAttribute({ name: 'href', $value: { type: 'url', schemes: ['https:'] } }),
-      () => s.removeAttribute({ name: 'href', $value: { type: 'url' } } as never),
-      () => s.allowProcessingInstruction({ target: 'x', data: 'y' } as never),
       () => s.removeProcessingInstruction({ name: 'x' } as never),
       () => s.allowAttribute(Symbol('x') as never),
     ]) {
@@ -446,6 +446,27 @@ describe('Sanitizer modifiers: the spec algorithms and return values', () => {
     expect(names(config(s).elements)).toEqual(['42'])
     expect(s.setComments('' as never)).toBe(true)
     expect(config(s).comments).toBe(false)
+  })
+
+  test('arguments: unknown keys are ignored, as in configs', () => {
+    const calls: [(s: Sanitizer) => boolean, (s: Sanitizer) => boolean][] = [
+      [(s) => s.allowElement({ name: 'p', attribute: [], $value: 1 } as never), (s) => s.allowElement({ name: 'p' })],
+      [(s) => s.allowElement({ name: 'a', attributes: [{ name: 'href', ns: null, $value: { type: 'url', schemes: ['https'], allow: [] } }] } as never),
+        (s) => s.allowElement({ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] })],
+      [(s) => s.removeElement({ name: 'p', attributes: [] } as never), (s) => s.removeElement('p')],
+      [(s) => s.replaceElementWithChildren({ name: 'p', $setAttributes: { a: 'b' } } as never), (s) => s.replaceElementWithChildren('p')],
+      [(s) => s.allowAttribute({ name: 'href', ns: null } as never), (s) => s.allowAttribute('href')],
+      [(s) => s.removeAttribute({ name: 'href', $value: { type: 'url' } } as never), (s) => s.removeAttribute('href')],
+      [(s) => s.allowProcessingInstruction({ target: 'x', data: 'y' } as never), (s) => s.allowProcessingInstruction('x')],
+    ]
+    for (const [withUnknown, clean] of calls) {
+      for (const c of [{ elements: [], attributes: [] }, {}]) {
+        const a = new Sanitizer(c)
+        const b = new Sanitizer(c)
+        expect(withUnknown(a), withUnknown.toString()).toBe(clean(b))
+        expect(config(a), withUnknown.toString()).toEqual(config(b))
+      }
+    }
   })
 })
 
@@ -698,31 +719,71 @@ describe('$ extensions and the modifiers', () => {
 
 })
 
-describe('unknown keys throw, at every level (rule 4)', () => {
+/** A config with unknown keys: no error, and get() and both methods' output as for `clean` (the keys are ignored). */
+function ignored(withUnknown: unknown, clean: SanitizerConfig) {
+  const where = JSON.stringify(withUnknown)
+  const c = withUnknown as SanitizerConfig
+  expect(config(new Sanitizer(c)), where).toEqual(config(new Sanitizer(clean)))
+  for (const html of IGNORED_INPUTS) {
+    expect(sanitize(html, { sanitizer: new Sanitizer(c) }), where).toBe(sanitize(html, { sanitizer: new Sanitizer(clean) }))
+    expect(sanitizeUnsafe(html, { sanitizer: new Sanitizer(c) }), where).toBe(sanitizeUnsafe(html, { sanitizer: new Sanitizer(clean) }))
+    expect(sanitize(html, { sanitizer: c }), where).toBe(sanitize(html, { sanitizer: clean }))
+    expect(sanitizeUnsafe(html, { sanitizer: c }), where).toBe(sanitizeUnsafe(html, { sanitizer: clean }))
+  }
+}
+const IGNORED_INPUTS = [
+  '<p title="ltr" class="a b" style="color:red;background:url(https://x/)" id=i><a href="javascript:x()" rel=r>a</a><a href="//h/" ping="https://a.com/">b</a><b onclick=y()>c</b><?pi x?><!--c--></p>',
+  '<div data-x=1 lang=en><img src="https://a.com/i" srcset="data:x 1x"><svg><a href="https://b.com/"><text>t</text></a></svg></div>',
+]
+
+describe('unknown keys are ignored, at every level (rule 4)', () => {
   test('spec levels', () => {
-    bad({ elementz: [] })
-    bad({ elements: [{ name: 'a', attribute: [] }] })
-    bad({ elements: [{ name: 'a', attributes: [{ name: 'href', ns: null }] }] })
-    bad({ elements: [{ name: 'a', removeAttributes: [{ name: 'href', $value: { type: 'url' } }] }] })
-    bad({ removeElements: [{ name: 'a', attributes: [] }] })
-    bad({ removeElements: [{ name: 'a', $setAttributes: {} }] })
-    bad({ replaceWithChildrenElements: [{ name: 'a', x: 1 }] })
-    bad({ attributes: [{ name: 'a', value: 1 }] })
-    bad({ removeAttributes: [{ name: 'a', $value: { type: 'exact', allow: [] } }] })
-    bad({ processingInstructions: [{ target: 'x', data: 'y' }] })
-    bad({ removeProcessingInstructions: [{ name: 'x' }] })
-    bad({ $url: {} })
-    bad({ $value: {} })
-    bad({ $setAttributes: {} })
+    ignored({ elementz: [] }, {})
+    ignored({ elements: [{ name: 'a', attribute: [] }] }, { elements: [{ name: 'a' }] })
+    ignored({ elements: [{ name: 'a', attributes: [{ name: 'href', ns: null }] }] }, { elements: [{ name: 'a', attributes: ['href'] }] })
+    ignored({ elements: [{ name: 'a', removeAttributes: [{ name: 'href', $value: { type: 'url' } }] }] }, { elements: [{ name: 'a', removeAttributes: ['href'] }] })
+    ignored({ removeElements: [{ name: 'a', attributes: [] }] }, { removeElements: ['a'] })
+    ignored({ removeElements: [{ name: 'a', $setAttributes: { rel: 'x' } }] }, { removeElements: ['a'] })
+    ignored({ replaceWithChildrenElements: [{ name: 'a', x: 1 }] }, { replaceWithChildrenElements: ['a'] })
+    ignored({ attributes: [{ name: 'a', value: 1 }] }, { attributes: ['a'] })
+    ignored({ removeAttributes: [{ name: 'title', $value: { type: 'exact', allow: [] } }] }, { removeAttributes: ['title'] })
+    ignored({ processingInstructions: [{ target: 'x', data: 'y' }] }, { processingInstructions: ['x'] })
+    ignored({ removeProcessingInstructions: [{ target: 'x', name: 'y' }] }, { removeProcessingInstructions: ['x'] })
+    ignored({ testConfig: [1, 2, 3], attr: ['test', 'i', 'am'] }, {})
   })
 
-  test('extension levels', () => {
-    bad({ $urls: { scheme: ['https'] } })
-    bad({ attributes: [{ name: 'href', $value: { type: 'url', host: ['a.com'] } }] })
-    bad({ attributes: [{ name: 'class', $value: { type: 'tokens', allow: [], deny: [] } }] })
-    bad({ attributes: [{ name: 'title', $value: { type: 'exact', allow: [], schemes: [] } }] })
-    bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: [], url: {} } }] })
-    bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: [], urls: { host: [] } } }] })
+  test('unknown $ keys, at the top and on entries', () => {
+    ignored({ $url: { schemes: ['javascript'] } }, {})
+    ignored({ $value: { type: 'exact', allow: [] } }, {})
+    ignored({ $setAttributes: { onclick: 'x()' } }, {})
+    ignored({ $future: 1, elements: ['a', 'p'] }, { elements: ['a', 'p'] })
+    ignored({ elements: [{ name: 'a', $urls: { schemes: [] }, $set: { rel: 'x' } }] }, { elements: ['a'] })
+    ignored({ elements: [{ name: 'p', attributes: [{ name: 'title', $values: { type: 'exact', allow: [] } }] }] }, { elements: [{ name: 'p', attributes: ['title'] }] })
+  })
+
+  test('extension levels: only known members are read, never echoed by get()', () => {
+    ignored({ $urls: { scheme: ['https'] } }, { $urls: {} })
+    ignored({ $urls: { schemes: ['https'], host: ['a.com'], $x: 1 } }, { $urls: { schemes: ['https'] } })
+    ignored({ attributes: [{ name: 'href', $value: { type: 'url', host: ['a.com'] } }] }, { attributes: [{ name: 'href', $value: { type: 'url' } }] })
+    ignored({ attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['a'], deny: ['a'] } }] }, { attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['a'] } }] })
+    ignored({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['color'], url: { schemes: [] } } }] },
+      { attributes: [{ name: 'style', $value: { type: 'style', properties: ['color'] } }] })
+    ignored({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { host: ['x.com'] } } }] },
+      { attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: {} } }] })
+    // Another type's members don't apply: an exact rule with `schemes`, a url rule with `allow`.
+    ignored({ attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ltr'], schemes: ['javascript'], properties: [] } }] },
+      { attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ltr'] } }] })
+    ignored({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'], allow: ['javascript:*'], important: true } }] }] },
+      { elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] }] })
+  })
+
+  test('known keys keep their validation: an unknown key never excuses an invalid known one', () => {
+    bad({ $value: 1, $urls: { schemes: 'https', extra: 1 } })
+    bad({ attributes: [{ name: 'href', $value: { type: 'regex', allow: [] } }] })
+    bad({ attributes: [{ name: 'href', $value: { kind: 'url' } }] })
+    bad({ attributes: [{ name: 'title', $value: { type: 'exact', extra: true } }] })
+    bad({ elements: [{ name: 'a', $setAttributes: { rel: 1 }, $x: 1 }] })
+    bad({ elements: [], removeElements: [], unknown: 1 })
   })
 
   test('a known key with undefined is absent', () => {
@@ -1253,7 +1314,7 @@ describe('extension values convert as WebIDL types do', () => {
     }
     bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Props() } }] })
   })
-  test('dictionaries: any object, reading known members; unknown own enumerable keys still throw', () => {
+  test('dictionaries: any object, reading known members only', () => {
     class Policy {
       schemes = ['https']
       get hosts() {
@@ -1270,9 +1331,10 @@ describe('extension values convert as WebIDL types do', () => {
     expect(config(s.sanitizer).$urls).toEqual({ schemes: ['https'], hosts: ['a.example'] })
     // null is an empty dictionary.
     expect(config(use({ $urls: null } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({})
-    // Unknown own enumerable keys throw; non-enumerable and inherited ones are not looked at.
-    bad({ $urls: Object.assign(new Policy(), { host: ['x'] }) })
-    expect(() => use({ $urls: Object.defineProperty({}, 'host', { value: 1, enumerable: false }) } as unknown as SanitizerConfig)).not.toThrow()
+    // Unknown members are ignored, enumerable or not, own or inherited.
+    expect(config(use({ $urls: Object.assign(new Policy(), { host: ['x'] }) } as unknown as SanitizerConfig).sanitizer).$urls)
+      .toEqual({ schemes: ['https'], hosts: ['a.example'] })
+    expect(config(use({ $urls: Object.defineProperty({}, 'host', { value: 1, enumerable: false }) } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({})
     for (const v of ['https', 1, true]) bad({ $urls: v })
   })
   test('scalars stay strict: no ToString or ToBoolean', () => {

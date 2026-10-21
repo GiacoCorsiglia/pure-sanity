@@ -609,9 +609,9 @@ Section 7 is the spec; this is how it is built and what it found.
   it has since been removed and is internal (see section 7).
 - **Keeping a config** (`src/sanitize/stored.ts`): `prepareConfig`
   (`src/sanitize/extensions.ts`; `prepareElement` and friends for one
-  modifier argument) walks the object, throws a `TypeError` on any unknown
-  key at any level, validates and takes out the `$` members by list
-  index, and hands a plain `SanitizerConfig` to the spec's conversion,
+  modifier argument) walks the object, reading known keys only (unknown
+  keys are ignored at every level, rule 4), validates and takes out the
+  `$` members by list index, and hands a plain `SanitizerConfig` to the spec's conversion,
   canonicalization and validity check (`src/sanitize/config.ts`;
   permissive defaults for a Sanitizer and for `sanitizeUnsafe`'s
   dictionary, restrictive for `sanitize`'s). Canonicalization maps lists
@@ -694,19 +694,17 @@ Tests:
   through `sanitize` / `sanitizeUnsafe` (`div` and `p` contexts mapped to
   `body`; `new Sanitizer(c)` to ours; the `'default'` preset passed
   through, rule 7),
-  output reparsed and compared, and checked idempotent: **993 of 1,016
+  output reparsed and compared, and checked idempotent: **994 of 1,016
   pass**; the ratchet baseline `test/baseline/sanitizer-api.json` holds
-  the 11 unrepresentable trees from step 4, 11 processing-instruction runs
-  (decided default 2), and the config with an unknown key (rule 4). Then
+  the 11 unrepresentable trees from step 4 and 11 processing-instruction
+  runs (decided default 2). Then
   the Sanitizer class files run as written (`test/support/wpt-harness.ts`:
   just enough testharness.js, and a fake `document` whose elements'
   `setHTML` / `setHTMLUnsafe` call ours): `sanitizer-config`, `-get`,
   `-modifiers`, `-removeUnsafe`, `-default-config`, `-base-immutable`
-  and `-boolean-defaults.html`, **131 of 142 tests pass**; the other 11
-  are in the same baseline: `setJavascriptURLs()` (2, not mirrored, rule
-  8), `Document.parseHTML` (2) and `appendHTML()` and friends (5) (DOM
-  methods, rule 8), the unknown-key config (rule 4), and the default
-  config, where whatwg/html de953a7 (which `constants.ts` follows) lists a
+  and `-boolean-defaults.html`, **134 of 142 tests pass**; the other 8
+  are in the same baseline: `Document.parseHTML` (2) and `appendHTML()`
+  and friends (5) (DOM methods, rule 8), and the default config, where whatwg/html de953a7 (which `constants.ts` follows) lists a
   MathML `a` this WPT copy does not. `test/sanitizer-wpt.test.ts` keeps
   the builder-hook tree checks (all pass).
 - `test/sanitizer-api-html.test.ts`: the `.html` tests checkable without a
@@ -1377,11 +1375,19 @@ Rules:
    entries "remove unsafe" would remove (event handlers, `javascript:` URL
    values on any attribute, `attributeName` values naming an `href`), as it
    silently drops a listed `onclick`; `sanitizeUnsafe` sets them.
-4. **Unknown keys throw**, `$` or not, at every level. Stricter than WebIDL
-   (which ignores unknown members) on purpose: a spec key we don't support yet
-   might be one that removes more, and a misspelled `$` key must not fail
-   silently. Supporting a new spec key is a deliberate change, prompted by the
-   WPT ratchet when `vendor/wpt` is updated.
+4. **Unknown keys are ignored**, `$` or not, at every level, as WebIDL
+   ignores unknown dictionary members: the top-level config, element,
+   attribute and processing-instruction entries (config lists and modifier
+   arguments), every `$` extension object (`$urls`, `$value` rules, style
+   policies and their `urls`), and `SanitizeOptions`. Only known members are
+   read, so an ignored key never changes behavior and `get()` never echoes
+   one; a `$value` rule reads only its own `type`'s members (`schemes` on an
+   `exact` rule is ignored). Known keys keep their validation: a wrong type,
+   a missing or unknown `type` on `$value`, or any other invalid value still
+   throws a `TypeError`. The cost: a misspelled key (`$url`, `scheme`) fails
+   silently, and a spec key we don't support yet is dropped; TypeScript's
+   excess-property check still flags unknown keys in object literals, and the
+   WPT ratchet flags new spec keys when `vendor/wpt` is updated.
 5. **One entry per attribute, as in the spec.** The spec's validity rules
    (an attribute not both global and under an element; no custom data
    attribute listed with `dataAttributes: true`) apply with or without
@@ -1416,8 +1422,8 @@ Rules:
    safety is per call). Of the browser API, the DOM methods (`Document.parseHTML`,
    `appendHTML` and friends) are not mirrored.
 9. **Validation, compilation and caching.** `new Sanitizer(c)` validates
-   the config and throws a `TypeError` for anything invalid (unknown keys,
-   malformed extensions, the spec's validity rules with the permissive
+   the config and throws a `TypeError` for anything invalid (malformed
+   extensions, the spec's validity rules with the permissive
    defaults: a listed custom data attribute with `dataAttributes` unset
    conflicts with `dataAttributes` defaulting to true, so
    `new Sanitizer({ attributes: ['data-x'] })` throws). Modifier arguments
@@ -1608,8 +1614,8 @@ reading; see "Public API (step 5): implementation" in section 3):
     map) are our own fields and take plain objects only (a `Map`, array or
     class instance throws `TypeError` rather than reading as empty);
     dictionaries (`$urls`, `$value`, style policies) take any object
-    (`null` is empty), reading known members, and unknown own enumerable
-    keys still throw. `properties` is the list form if it is iterable, else
+    (`null` is empty), reading known members and ignoring the rest (rule
+    4). `properties` is the list form if it is iterable, else
     the record form. Scalars stay strict (list items and record values must
     be strings, flags booleans; no `ToString`/`ToBoolean`, so
     `relative: 'false'` throws rather than meaning `true`). `get()` returns
@@ -2293,7 +2299,7 @@ target page) levels parses the same in Chromium as per spec; a default
    compiled tables, sanitize-mode serialization, the round-trip guarantee,
    and the public API (step 5, now the `Sanitizer` class with `sanitize` /
    `sanitizeUnsafe` and the section 7 extensions). WPT sanitizer-api
-   through the public API: 993 of 1,016 runs and 131 of 142 Sanitizer
+   through the public API: 994 of 1,016 runs and 134 of 142 Sanitizer
    class tests, the others in a reasoned ratchet baseline.
    Compatibility presets for DOMPurify / sanitize-html are not planned
    (superseded by section 7: the same functionality through `$` keys).

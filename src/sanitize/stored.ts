@@ -72,15 +72,15 @@ export const storedElement = (v: unknown, where: string): StoredElement => {
   const p = prepareElement(v, where)
   return attachElement(canonicalElementWithAttributesOf(p.plain), p)
 }
-export const storedElementName = (v: unknown, where: string): CanonicalName => canonicalElementOf(prepareName(v, where))
+export const storedElementName = (v: unknown): CanonicalName => canonicalElementOf(prepareName(v))
 export const storedAttribute = (v: unknown, where: string): StoredAttribute => {
   const p = prepareAttribute(v, where)
   const a: StoredAttribute = canonicalAttributeOf(p.plain)
   if (p.rule !== undefined) a.$value = p.rule
   return a
 }
-export const storedAttributeName = (v: unknown, where: string): CanonicalName => canonicalAttributeOf(prepareName(v, where))
-export const storedPI = (v: unknown, where: string): CanonicalPI => canonicalPIOf(preparePI(v, where))
+export const storedAttributeName = (v: unknown): CanonicalName => canonicalAttributeOf(prepareName(v))
+export const storedPI = (v: unknown): CanonicalPI => canonicalPIOf(preparePI(v))
 
 /** JSON with object keys sorted. */
 function stable(v: unknown): string {

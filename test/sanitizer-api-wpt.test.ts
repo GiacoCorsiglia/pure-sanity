@@ -56,7 +56,6 @@ interface Outcome {
 
 /** Why a failing case fails, for a new baseline entry. */
 function classify(id: string, safe: boolean, context: string, expected: string, o: Outcome): string {
-  if (o.threw?.message.includes('unknown key')) return 'unknown keys throw (rule 4); WebIDL ignores them'
   if (/^\| *<\?/m.test(expected)) return 'processing instructions are never output (decided default 2)'
   if (o.threw?.message.includes('SanitizeOptions.context')) return `${context} context: not a SanitizeOptions.context (TypeError, §7)`
   return UNREPRESENTABLE[id] ?? `unclassified: output ${JSON.stringify(o.out)}`
@@ -136,7 +135,6 @@ const HARNESS_REASONS: Record<string, string> = {
 function classifyHarness(id: string, e: Error): string {
   if (id in HARNESS_REASONS) return HARNESS_REASONS[id]!
   const m = e.message
-  if (m.includes('unknown key')) return 'unknown keys throw (rule 4); WebIDL ignores them'
   if (m.includes('Document is not defined')) return 'Document.parseHTML(): no document parsing (§7 rule 8)'
   if (/appendHTML|prependHTML|beforeHTML|afterHTML|replaceWithHTML|replaceChildren/.test(m)) {
     return 'appendHTML() and friends: DOM insertion methods, not mirrored (§7 rule 8)'

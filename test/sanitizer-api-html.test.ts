@@ -195,8 +195,8 @@ describe('sanitizer-config.html (validity: new Sanitizer() and the dictionary pa
       expect(sanitize('<b>x</b>', { sanitizer })).toBe('<b>x</b>')
       expect(sanitizeUnsafe('<b>x</b>', { sanitizer })).toBe('<b>x</b>')
     }
-    // Deviation (rule 4): unknown keys throw.
-    bad({ testConfig: [1, 2, 3], attr: ['test', 'i', 'am'] })
+    // "Sanitizer constructor with config ignore unknown values.": unknown keys are ignored (rule 4).
+    expect(new Sanitizer({ testConfig: [1, 2, 3], attr: ['test', 'i', 'am'] } as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({}).get())
   })
   test('exclusive lists', () => {
     bad({ elements: [], removeElements: [] })

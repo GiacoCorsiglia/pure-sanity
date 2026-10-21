@@ -37,7 +37,13 @@ export type SanitizerAttribute = string | { name: string; namespace?: string | n
 /** A processing instruction target. */
 export type SanitizerPI = string | { target: string }
 
-/** WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. */
+/**
+ * WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. As a
+ * WebIDL dictionary, unknown keys are ignored at every level (entries and
+ * `$` extension objects included, unknown `$` keys too) and never appear in
+ * get(); known keys with invalid values throw a TypeError. TypeScript's
+ * excess-property check still flags unknown keys in object literals.
+ */
 export interface SanitizerConfig {
   // ---- WHATWG SanitizerConfig ----
   elements?: PureElementWithAttributes[]
@@ -99,6 +105,10 @@ export type PureAttribute =
       $value?: ValueRule
     }
 
+/**
+ * ≙ SetHTMLOptions: a dictionary, so unknown keys are ignored (TypeScript's
+ * excess-property check still flags them in object literals).
+ */
 export interface SanitizeOptions {
   /**
    * ≙ SetHTMLOptions.sanitizer. A Sanitizer: its configuration (compiled
@@ -228,12 +238,12 @@ export class Sanitizer {
   }
 
   removeElement(element: SanitizerElement): boolean {
-    const e = storedElementName(element, 'Sanitizer.removeElement')
+    const e = storedElementName(element)
     return this.#modify((c) => removeElement(c, e))
   }
 
   replaceElementWithChildren(element: SanitizerElement): boolean {
-    const e = storedElementName(element, 'Sanitizer.replaceElementWithChildren')
+    const e = storedElementName(element)
     return this.#modify((c) => replaceElementWithChildren(c, e))
   }
 
@@ -249,17 +259,17 @@ export class Sanitizer {
   }
 
   removeAttribute(attribute: SanitizerAttribute): boolean {
-    const a = storedAttributeName(attribute, 'Sanitizer.removeAttribute')
+    const a = storedAttributeName(attribute)
     return this.#modify((c) => removeAttribute(c, a))
   }
 
   allowProcessingInstruction(pi: SanitizerPI): boolean {
-    const p = storedPI(pi, 'Sanitizer.allowProcessingInstruction')
+    const p = storedPI(pi)
     return this.#modify((c) => allowProcessingInstruction(c, p))
   }
 
   removeProcessingInstruction(pi: SanitizerPI): boolean {
-    const p = storedPI(pi, 'Sanitizer.removeProcessingInstruction')
+    const p = storedPI(pi)
     return this.#modify((c) => removeProcessingInstruction(c, p))
   }
 
@@ -324,8 +334,6 @@ const CONTEXTS: ReadonlySet<string> = new Set<NonNullable<SanitizeOptions['conte
   'textarea', 'title', 'script',
 ])
 
-const OPTION_KEYS: ReadonlySet<string> = new Set(['sanitizer', 'context'])
-
 function run(html: string, options: SanitizeOptions | undefined, safe: boolean): string {
   const method = safe ? 'sanitize' : 'sanitizeUnsafe'
   if (typeof html !== 'string') throw new TypeError(`${method}: html must be a string`)
@@ -333,9 +341,7 @@ function run(html: string, options: SanitizeOptions | undefined, safe: boolean):
   let sanitizer: unknown
   if (options !== undefined && options !== null) {
     if (typeof options !== 'object') throw new TypeError('SanitizeOptions: expected an object')
-    for (const k in options) {
-      if (Object.hasOwn(options, k) && !OPTION_KEYS.has(k)) throw new TypeError(`SanitizeOptions: unknown key ${JSON.stringify(k)}`)
-    }
+    // A dictionary: only `context` and `sanitizer` are read; other keys are ignored.
     const c: unknown = options.context
     if (c !== undefined) {
       if (typeof c !== 'string' || !CONTEXTS.has(c)) {

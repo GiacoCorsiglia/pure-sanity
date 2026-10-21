@@ -85,9 +85,10 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    parser subpath). `SanitizeOptions.context` is a closed list (`body`, `html`, `form`,
    `table`, `caption`, `colgroup`, `tbody`, `thead`, `tfoot`, `tr`, `td`,
    `th`, `select`, `template`, `textarea`, `title`, `script`; other values
-   and unknown option keys throw `TypeError`; `script`: `sanitize` gives
+   throw `TypeError`, and unknown option keys are ignored; `script`: `sanitize` gives
    `''`, `sanitizeUnsafe` the script text); non-convergence and the node budget give
-   `''` silently. Unknown config keys throw at every level; section 7's
+   `''` silently. Unknown config keys are ignored at every level (WebIDL
+   dictionary semantics, §7 rule 4); section 7's
    rules (platform: ESM, ES2022, Node ≥ 22.12) and its "Resolved in
    implementation" list are part of the contract.
 
@@ -141,7 +142,7 @@ PR; the oracles with fixed seeds, nightly with random ones).
 | (test) `test/differential.test.ts`, `tokenizer-differential.test.ts` | parse5 differential over generated input (filters: §"parse5 as an oracle") |
 | (test) `test/tree.test.ts`, `serialize.test.ts` | arena dump = DOM dump on all WPT inputs; serializer rules, WPT round trips |
 | (test) `test/sanitizer-wpt.test.ts` | every WPT sanitizer-api case through the builder hooks: all pass |
-| (test) `test/sanitizer-api-wpt.test.ts`, `sanitizer-api-html.test.ts` | the same through the public API, ratchet: 995 / 1,016 |
+| (test) `test/sanitizer-api-wpt.test.ts`, `sanitizer-api-html.test.ts` | the same through the public API, ratchet: 994 / 1,016 runs, 134 / 142 class tests |
 | (test) `test/sanitize*.test.ts`, `api*.test.ts` | config conversion, round-trip properties, 72 mXSS patterns, extensions, idempotence |
 | (test) `test/css*.test.ts` | css-parsing-tests and WPT css-syntax ratchets, CSS properties |
 | `pnpm bench:memory --check` | allocation per call ≈ output, no leak, retention ≤ limits |
@@ -164,7 +165,7 @@ drop one silently. Changing one needs a reason in the same commit.
 |---|---|---|
 | `test/baseline/pure-sanity.tree-construction.json` | 6 | `scripted_*.dat` with scripting on: they run JavaScript during parsing |
 | `test/baseline/parse5.tree-construction.json` | 267 | where parse5 lags the spec (the reference harness, not ours) |
-| `test/baseline/sanitizer-api.json` | 21 | 11 processing-instruction runs (PIs never output, decided default 2); 11 unrepresentable expected trees (no markup reparses to them: 10 table-structure cases, an HTML element directly in `svg`; outputs pinned); 1 config with an unknown key (throws, §7 rule 4) |
+| `test/baseline/sanitizer-api.json` | 30 | 11 processing-instruction runs (PIs never output, decided default 2); 11 unrepresentable expected trees (no markup reparses to them: 10 table-structure cases, an HTML element directly in `svg`; outputs pinned); 8 `Sanitizer` class tests: `Document.parseHTML` (2) and `appendHTML()` and friends (5) (DOM methods, §7 rule 8), and the default config (whatwg/html lists a MathML `a` this WPT copy does not) |
 | `test/baseline/css-parsing-tests.json` | 20 | the suite predates the current draft (unicode-range tokens, match tokens, U+0080/81, trimming, "consume a declaration") |
 | `test/baseline/css-wpt.json` | 6 | unicode-range values split by comments in the current draft |
 | `test/tokenizer.test.ts` `EXCLUDED_FILES` | 1 file | `xmlViolation.test`: XML infoset coercion, not HTML tokenization |

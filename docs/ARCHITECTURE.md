@@ -1,5 +1,8 @@
 # Architecture and plan
 
+Rewriting the code? Start with [`REWRITE.md`](REWRITE.md): the brief, the
+constraints and the gate checklist. This file is the full record.
+
 ## Goal
 
 A zero-dependency TypeScript HTML sanitizer that is **exactly** WHATWG
@@ -298,8 +301,9 @@ is documented as unsafe where it is.
    children, and browsers repopulate it themselves. Avoids a spec-vs-Chromium
    difference (Chromium doesn't clone for `innerHTML`).
 4. **Depth-proportional work under hostile nesting** (e.g. scope checks for
-   `<li>` under 100k `<div>`s) is a slow-input DoS risk, fixed in phase 5 with a
-   per-scope index and verified with the adversarial benchmarks.
+   `<li>` under 100k `<div>`s) is a slow-input DoS risk: every token must cost
+   O(1) amortized (O(log n) at worst) while the tree stays spec-exact. Design:
+   section 8; verified by `pnpm bench:complexity --check`.
 
 #### Status of phases 3–4 (steps 1–5 done)
 
@@ -1359,6 +1363,243 @@ reading; see "Public API (step 5): implementation" in section 3):
 - **Skipping tree construction** (tokenizer-only sanitizing, as sanitize-html
   does): fast, but cannot match browser parsing, so it's unsafe by design.
 
+### 8. Hostile-input complexity: design for the rewrite
+
+Decided default 4 asks for every token to cost O(1) amortized (O(log n) at
+worst) under hostile nesting, with the tree still exactly the spec's. This
+section is the design; the rewrite builds it in from the start
+([`REWRITE.md`](REWRITE.md)). Nothing here is implemented yet.
+
+#### Root causes (measured by `pnpm bench:complexity`)
+
+Every super-linear case in `bench/complexity-known.json` is one of these
+loops in `src/tree/builder.ts`; "D" is the stack depth, "A" the length of
+the list of active formatting elements (AFE).
+
+| # | Loop | Cost per token | Gate cases |
+|---|---|---|---|
+| R1 | `inScope` / `headingInScope` walk the stack to the target or a scope boundary; `tagCount` only short-cuts "target absent" | O(D) | `</h2>` under N `<div>`; `<p></p>` under `<p><button>` + N `<div>` |
+| R2 | `anyOtherEndTag` walks down to a same-name element or a special one | O(D) | `</x>` under N `<span>` |
+| R3 | `<li>` / `<dd>` / `<dt>` start tag loop: walks past `address div p` to an `li` or another special element | O(D) | `<li></li>` under `<li><ul>` + N `<div>` |
+| R4 | `resetInsertionMode` walks the stack to the first mode-defining element | O(D) | `<table></table>` under N `<div>` |
+| R5 | foreign content's "any other end tag" walks foreign elements to a name match or an HTML element | O(D) | `</x>` in SVG under N `<g>` |
+| R6 | Noah's Ark (`pushFormatting`) compares the new element with every AFE entry after the last marker | O(A · attrs) | N distinct `<b c=i>` |
+| R7 | option insertion: `nearestSelect` walks ancestors, `selectednessSetting` and `updateSelectedcontent` rescan all options, `updateSelectedcontents` walks the whole select, `isConnected` walks to the root | O(depth + options) | N `<option>`, N `<option selected>`, `<option>` under `<select>` + N `<div>` (parser only) |
+| R8 | `mergeAttrs` (`<html>`/`<body>` start tag in body) checks every existing attribute and copies the list to a new range | O(attrs) | N `<html a_i>` (parser only; sanitize drops them) |
+| R9 | stack edits in the middle shift the array (`removeFromStackAt`, adoption agency insert) | O(D) | not gated (see below) |
+| R10 | formatting reconstruction re-creates every open formatting element per token | O(A), output-sized | reconstruction amplification (inherent) |
+
+R9 is real but not in the gate (the shift is a fast `copyWithin`, so the
+exponent only shows at N ≥ 5,000, too slow for CI): `<b>` + N `<div>` +
+N `</b>` (each `</b>` runs 8 outer adoption-agency iterations, each
+removing the formatting element and inserting a clone one level down) and
+`<a>` + N `<div>` + N `</a>x` measure exponent 1.99 at N = 5,000. Also
+measured but not gated: N `<div>` + N `<option>` with no `select`
+(`nearestSelect` walks to the root; 1.87 at 5,000), fixed by D5.
+
+#### D1. Stack of open elements: indexed, ordered list
+
+**Structure.** The stack is a doubly linked list of entries (an entry pool
+in typed arrays, reused; `ent[node]` gives a node's entry while it is on
+the stack). Each entry has an **order label** `pos` (stack order; push
+gives top + gap) and membership in these chains, each a doubly linked
+list of the stack entries in it, in stack order, with a `top`:
+
+- **key chain**, one per (name id, namespace): name id = `TagId`, or for
+  unknown names an id interned per parse (D3). Answers "topmost HTML `p`",
+  "topmost element named `x` in any namespace" (max of three keys).
+- **category chains** for five fixed sets, from a per-(ns, `TagId`) bitmask
+  table compiled at build time: `SCOPE` (default-scope boundaries: `applet
+  caption html table td th marquee object template`, MathML `mi mo mn ms
+  mtext annotation-xml`, SVG `foreignObject desc title`), `SPECIAL`,
+  `LI_STOP` (special minus `address div p`), `RESET` (`html body frameset
+  head table caption colgroup tbody thead tfoot tr td th template`), `HTML`
+  (every HTML element). The other scopes are keys: list item = `SCOPE` ∪
+  `ol` ∪ `ul`; button = `SCOPE` ∪ `button`; table = `html` ∪ `table` ∪
+  `template`; headings = 6 keys.
+
+**Invariants.** (1) Every live entry is in its key chain and in exactly the
+category chains its (ns, tag) selects; chains are in stack order. (2) `pos`
+is strictly increasing from bottom to top. (3) A node is on the stack iff
+it has an entry (replaces `IN_STACK`). Removed nodes are unlinked
+immediately: no tombstones, no holes.
+
+**Maintenance.** Push: append to the list and to ≤ 6 chain tails, O(1).
+Pop: unlink from the tails, O(1). Removal from the middle (`</form>` not at
+the top, the adoption agency's formatting element and inner-loop nodes):
+unlink, O(1) per chain. Replacement in place (inner-loop clones: same name
+and namespace, so the same chains): swap the entry's node, O(1). The only
+middle **insertion** is the adoption agency's new element, "immediately
+below the furthest block": its `pos` comes from an order-maintenance
+structure (Bender et al., "Two simplified algorithms for maintaining order
+in a list", 2002: integer labels, relabel the smallest enclosing range
+under a density threshold; O(log D) amortized, O(1) for pushes). Its chain
+predecessors are found in O(1): the new element is an HTML formatting
+element (key chain and `HTML` only), and after the inner loop the only
+entries left between the formatting element and the furthest block are
+≤ 3 clones, so the predecessor in each chain is the furthest block, one of
+those clones, or the formatting element's own predecessor; link after it.
+
+**Queries.** "Target `t` above boundary `b`" is `pos[t] ≥ pos[b]` (equal
+means the same element, which the spec checks as the target first).
+
+- R1: has `x` in scope S = `t = top(key(x, HTML))` exists and `pos[t] ≥`
+  max `pos` of S's tops; headings take the max over six keys; node in
+  scope (`form`, adoption agency) = `pos[node] ≥ pos[top(SCOPE)]`.
+- R2: `t = top(key(name, HTML))`; match iff `pos[t] ≥ pos[top(SPECIAL)]`,
+  then generate implied end tags and pop to `t` (pops are amortized).
+- R3: `t` = topmost of `li` (or of `dd`, `dt`); close it iff
+  `pos[t] ≥ pos[top(LI_STOP)]` (`li` is itself in `LI_STOP` and is checked
+  first, hence ≥).
+- R4: `r = top(RESET)`; the mode follows from `r`'s tag; if `r` is the
+  bottom entry, use the fragment context with the spec's "last" rules.
+- R5: `m` = topmost of the three `key(name, ns)` tops, `h` = topmost `HTML`
+  entry below the current node; pop to `m` iff `m` is the current node or
+  `pos[m] > pos[h]`; otherwise, if `h` exists, reprocess as HTML (an HTML
+  element is checked before its name, so `m = h` reprocesses). The
+  one-element stack (fragment, adjusted current node = context) keeps its
+  special case.
+- Foster parenting ("last template" vs "last table"), `template` on the
+  stack, `a`/`nobr`/`button`/`select`/`ruby` in scope: key tops and `pos`.
+- The adoption agency: furthest block = first `SPECIAL` entry above the
+  formatting element, found by walking up the list; every node it passes
+  is then removed or cloned by the inner loop (≤ 3 clones survive), so the
+  walk is paid for by those removals plus O(1). Removing the formatting
+  element and inserting the new one touch two entries, not the stack
+  above them (fixes R9).
+
+**Complexity.** Every R1–R5 query is O(1); pushes and pops O(1); the
+adoption agency O(1) amortized per outer iteration plus O(log D) amortized
+for the one labelled insertion. **Memory**: per stack entry, node, label,
+list links and 6 chains × 2 links ≈ 70 B, plus `ent[node]` (4 B per arena
+node, or a field packed into the node record); key tops: 3 × (`TAG_COUNT`
++ interned names) Int32. Bounded by max depth, kept under the retain rule
+like the other stacks. **Fixes**: `</h2>`, `<p></p>` under button, `</x>`
+under spans, `<li>` under `<ul>`, `<table>` under divs, `</x>` in SVG, and
+the adoption-agency cases above.
+
+A simpler first cut, if wanted: an array stack with `pos` = slot and the
+same chains (links by slot), shifting on the adoption agency's middle edits
+as today. It fixes every gated case; only R9 stays O(D) per outer
+iteration.
+
+#### D2. List of active formatting elements: linked list with tails
+
+**Structure.** AFE entries in a reusable pool, doubly linked; an entry
+holds a node or a marker, and `md` = the number of markers in the list when
+it was inserted. Per formatting `TagId` (14 tags), a tail and doubly linked
+same-tag chain; per **Noah's Ark class** (tag, ns, parsed attribute set,
+including attributes the sanitizer removed, as now), a tail and same-class
+chain. `afe[node]` gives a node's entry.
+
+**Classes.** At creation, a formatting element's class id is interned per
+parse: a seeded, order-independent hash (sum of mixed per-attribute hashes
+of adjusted name id or name, and value) into an open-addressing table, with
+an exact attribute-set comparison on a hash hit (a class representative
+node). Clones (reconstruction, adoption agency) share the attribute range,
+so they copy the class id.
+
+**Invariants.** `md` is non-decreasing along the list; the entries after
+the last marker are exactly those with `md` = current marker count
+(markers are only appended, and "clear to the last marker" removes them
+from the end). Each class has ≤ 3 entries after the last marker.
+
+**Maintenance.** Append: O(1) plus the class chain. Clear to marker: pops
+from the end, amortized. Reconstruction: walk back from the end over
+entries not on the stack, then clone forward, replacing each entry's node
+in place: O(1 + clones), chains untouched. Adoption agency: the formatting
+element = `tail(tag)` if its `md` is current, O(1); the bookmark is an
+entry reference; the new element takes the formatting element's entry if
+the bookmark never moved, else a new entry after the bookmark. It is the
+tail of its tag and class chains: the formatting element was the last
+same-tag entry, and the bookmark lies after it (stack order and AFE order
+agree for entries on both; assert this in debug builds, and on a violation
+walk to the right chain position, which keeps the result exact).
+
+**Queries.** Noah's Ark (R6): walk the class chain back from its tail while
+`md` is current, at most 3 steps; if 3, remove the earliest of them. "An
+`a` in the AFE after the last marker": `tail(a)` and its `md`.
+
+**Complexity.** O(1) per push (plus O(attrs) hashing, once per element,
+paid by the token); O(1 + clones) per reconstruction; O(1) per adoption
+agency lookup. **Memory**: ~10 Int32 per entry, the class table (~16 B per
+distinct class), 2 × 14 tails. **Fixes**: Noah's Ark with N distinct
+`<b>`.
+
+#### D3. Name interning for unknown tags
+
+Per parse, an open-addressing table from unknown element names (ranges,
+compared as ranges) to ids ≥ `TAG_COUNT`, filled at element creation;
+an end tag with an unknown name looks it up without inserting (absent →
+no such element is open). Seeded hash, so a crafted collision flood needs
+the seed; outputs never depend on it. Makes R2 and R5 O(1) for unknown
+names (today `</x>` compares names along the whole walk).
+
+#### D4. `<html>`/`<body>` attribute merging (R8)
+
+The root `html` and `body` keep their attribute records in a growable range
+of their own (doubling, at the arena's end) plus a per-parse hash set of
+their attribute names: each merged attribute is one lookup and one append.
+Allowed because `html` and `body` are never cloned, so their records are
+never shared (the "records are immutable" rule is about shared ones).
+
+#### D5. Select and option bookkeeping (R7)
+
+- **The sanitizer path skips it.** Selectedness and `selectedcontent`
+  clones never reach sanitized output (`selectedcontent` is emitted empty,
+  decided default 3, and selectedness is not an attribute), so the parser
+  sanitizer configuration turns the bookkeeping off. Exact for `sanitize`,
+  and linear whatever the input.
+- **Parser API.** Per `select`: cached selected option, first enabled
+  option candidate, display size and `multiple` (attributes are fixed after
+  creation), and a list of its `selectedcontent` descendants. An option
+  appended by the parser as the last node in tree order under its select
+  updates the cache in O(1): selected → it is the last selected, unselect
+  the cached one; none selected and display size 1 → the first enabled
+  option. `selectedcontent` updates run only if the list is non-empty and
+  clone the cached option's children (each option's content is cloned at
+  most twice: inserted selected, popped). Any other change under a select
+  (adoption agency or foster moves, patching) marks it dirty: one full
+  recompute, O(its options), at the next option event.
+- **Nearest select**: a per-element cached "select context" (nearest
+  `select`, blocked by `datalist hr option` or a second `optgroup`)
+  computed at insertion from the parent's in O(1), and recomputed for a
+  subtree the adoption agency moves only when the moved node's old and new
+  parent contexts differ. `isConnected`: always false in fragment parsing;
+  a per-node bit set from the parent at insertion in document parsing.
+- **Residual**: the dirty recompute and moved-subtree recompute are
+  O(options) / O(subtree) per adoption-agency move under a select, which a
+  hostile input can repeat (the spec's own algorithm walks ancestors and
+  all options per insertion; so do browsers). Parser API only; accepted,
+  and to be listed in `complexity-known.json` if a gate case shows it.
+
+#### Not linear while spec-exact
+
+**Reconstruction amplification (R10).** `<div>` + N distinct `<b c=i>` +
+`</div>` + N × `<div>x</div>`: every `x` reconstructs all N formatting
+elements, so the spec's tree has N² nodes (browsers build the same tree).
+No data structure helps; the work is the output. Noah's Ark bounds only
+identical elements, `maxDepth` only what is serialized. Proposed bound,
+for the owner to decide: a node budget, e.g. arena nodes ≤ 16 × input
+length + 1,024, after which `sanitize` fails closed (returns `''`, like a
+round trip that gives up) and the parser API throws a `RangeError`. Real
+input stays far below it (the bench corpus: ~0.1 nodes per input
+character). Until
+then the case stays in `complexity-known.json` as inherent.
+
+#### Gate status
+
+`bench/complexity-known.json` now lists the 5 original classes plus those
+found while writing this design (R1 button scope, R3, R4, R7 variants, R8,
+R10). After the rewrite with D1–D5, every listed case except R10 must
+measure linear and be removed from the list; R10 stays (or leaves the
+list if the node budget is adopted, since the gate then measures the
+fail-closed path). A cheap prototype was not built: the root causes were
+confirmed by measurement (a scratch probe over the cases above), and each
+design reduces its loop to O(1) lookups whose correctness argument is the
+"target vs boundary" equivalence above, which the WPT ratchet and the
+parse5 differential test exactly.
+
 ## Memory
 
 Speed on one call is not enough: a busy server feels allocation as GC pauses,
@@ -1584,7 +1825,7 @@ stay within ±15% of the reference except "plain text" (~70 ns per call;
 up to +45%). After an intended change in speed, or to re-anchor on CI's
 machine, `pnpm bench --check --update-baseline` and commit the file.
 
-**Complexity (`pnpm bench:complexity --check`, ~40 s).** About 50 hostile
+**Complexity (`pnpm bench:complexity --check`, ~1 min).** About 60 hostile
 inputs (`CASES` in `bench/complexity.ts`), each through
 `createSanitizer().sanitize` and, where the parser does the work, the
 `pure-sanity/parser` `parseFragment` (the CSS cases through a sanitizer
@@ -1604,15 +1845,20 @@ on 4 cores) and the listed ones 1.9–2.1 (≥ 1.72 in parallel).
 
 `bench/complexity-known.json` is a ratchet like the WPT baselines: a
 listed case must still be super-linear (once fixed, remove it), any other
-must be linear. Listed today (not fixed; exponent ≈ 2 for all):
+must be linear. Listed today (not fixed; exponent ≈ 1.9–2.5), by root
+cause (section 8 has the loops R1–R10 and the fixes D1–D5):
 
 | Case | Cause |
 |---|---|
-| `</h2>` with no open heading under N `<div>` (sanitize, parser) | "has an element in scope" for h1–h6 walks the whole stack |
-| `</x>` under N `<span>` (sanitize, parser) | "any other end tag" walks past non-special elements |
-| N distinct `<b c=i>` (sanitize, parser) | Noah's Ark scans the whole formatting list on every push |
-| `</x>` in SVG under N `<g>` (sanitize, parser) | foreign content's end-tag loop walks the whole stack |
-| N `<option>` in `<select>` (parser only; sanitize is linear) | quadratic in the parser's DOM |
+| `</h2>` with no open heading under N `<div>`; `<p></p>` under `<p><button>` + N `<div>` (sanitize, parser) | R1: "has an element in scope" walks the stack |
+| `</x>` under N `<span>` (sanitize, parser) | R2: "any other end tag" walks past non-special elements |
+| `<li></li>` under `<li><ul>` + N `<div>` (sanitize, parser) | R3: the `li` start tag loop walks past `div` |
+| `<table></table>` under N `<div>` (sanitize, parser) | R4: "reset the insertion mode" walks the stack |
+| `</x>` in SVG under N `<g>` (sanitize, parser) | R5: foreign content's end-tag loop walks the stack |
+| N distinct `<b c=i>` (sanitize, parser) | R6: Noah's Ark scans the formatting list on every push |
+| N `<option>`, N `<option selected>` in `<select>`; `<option>` under `<select>` + N `<div>` (parser only) | R7: option insertion rescans the select |
+| N `<html a_i>` (parser only) | R8: attribute merging rescans and copies |
+| N `<b c=i>` reopened in N `<div>`s (parser) | R10: inherent, the tree has N² nodes |
 
 ### Execution oracle (`pnpm fuzz:xss`, Chromium 141, Firefox 142, WebKit 26)
 
@@ -1767,10 +2013,9 @@ target page) levels parses the same in Chromium as per spec; a default
      time; see phase 1's per-token ideas.
    - `alloc` writes 13 typed arrays per node; packing kind/ns/tag/flags
      into one Int32 would cut stores and bounds checks.
-   - Scope checks walk the stack (per-TagId counts make the common "not
-     present" case O(1)), so adversarial nesting can still make some
-     tokens cost O(depth) (e.g. `<li>` under 100k `<div>`s). A
-     per-scope-kind index would bound them.
+   - Scope checks and other stack walks still cost O(depth) per token on
+     hostile input (per-TagId counts only make "not present" O(1)); the
+     indexed stack and the other structures of section 8 bound them.
    - Growth by doubling peaks at ~9× the input in heap on a 50 MB input;
      sizing the arena from the input length up front would cut copies.
    - `selectedcontent` microtask updates (an option moved by the adoption

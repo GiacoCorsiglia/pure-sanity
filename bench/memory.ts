@@ -455,7 +455,7 @@ async function buildBundles(): Promise<Bundle[]> {
   mkdirSync(dir, { recursive: true })
   const entries = [
     { name: 'dist/index.js (sanitizer API)', input: `${ROOT}src/index.ts`, file: `${ROOT}dist/index.js` },
-    { name: 'dist/parser.js (pure-sanity/parser)', input: `${ROOT}src/parser-entry.ts`, file: `${ROOT}dist/parser.js` },
+    { name: 'parser (src/parser-entry.ts)', input: `${ROOT}src/parser-entry.ts`, file: `${dir}parser.js` },
     { name: 'tokenizer (src/tokenizer/index.ts)', input: `${ROOT}src/tokenizer/index.ts`, file: `${dir}tokenizer.js` },
   ]
   const out: Bundle[] = []

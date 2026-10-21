@@ -52,8 +52,8 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    form; output is a canonical re-serialization; every `url()`/`image-set()`
    through the URL policy.
 8. **Public API** (§7, exactly): `createSanitizer`, `createUnsafeSanitizer`
-   and the section 7 types are the only exports of `pure-sanity`;
-   `pure-sanity/parser` is the experimental parser subpath. Unknown config
+   and the section 7 types are the only exports of `pure-sanity`, its only
+   entry point (the parser is internal; no parser subpath). Unknown config
    keys throw at every level; section 7's "Resolved in implementation" list
    is part of the contract.
 

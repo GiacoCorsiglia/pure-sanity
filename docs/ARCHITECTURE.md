@@ -585,10 +585,10 @@ Section 7 is the spec; this is how it is built and what it found.
 
 - **Entry points.** `src/index.ts` exports `createSanitizer`,
   `createUnsafeSanitizer` and the section 7 types, nothing else;
-  `src/parser-entry.ts` is the experimental `pure-sanity/parser` subpath
-  (`parseFragment`, `parseDocument`, `dumpTree`, the arena tree and DOM
-  types, `NotImplementedError`): a second tsdown entry and package export,
-  sharing a chunk with the main one.
+  `src/parser-entry.ts` (`parseFragment`, `parseDocument`, `dumpTree`, the
+  arena tree and DOM types, `NotImplementedError`) was the experimental
+  `pure-sanity/parser` subpath, a second tsdown entry and package export;
+  it has since been removed and is internal (see section 7).
 - **Compiling a config** (once, in the factory): `prepareConfig`
   (`src/sanitize/extensions.ts`) walks the object, throws a `TypeError` on
   any unknown key at any level, validates and takes out the `$` members,
@@ -1306,8 +1306,11 @@ createUnsafeSanitizer({
 ```
 
 Entry points: `pure-sanity` exports only the sanitizer API above (and its
-types). The parser exports (`parseFragment`, `parseDocument`, `dumpTree`, DOM
-types) move to an experimental `pure-sanity/parser` subpath.
+types), and is the package's only entry point. The parser is internal
+(`src/parser-entry.ts`, used by tests, benchmarks and fuzzers). An
+experimental `pure-sanity/parser` subpath shipped in step 5 and was removed
+before the rewrite so it can redesign the parser's internals freely; a public
+parser, if wanted, gets designed on purpose later.
 
 **Resolved in implementation** (step 5; where the above is silent, the safe
 reading; see "Public API (step 5): implementation" in section 3):

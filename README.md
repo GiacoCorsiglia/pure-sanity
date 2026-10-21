@@ -141,23 +141,13 @@ the vetted tree is sanitized again (or dropped). See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), sections 3 and 7, for the full
 list.
 
-### The parser (experimental)
-
-The spec parser is available as `pure-sanity/parser`: `parseFragment`,
-`parseDocument`, `dumpTree`, the arena `Tree` and DOM types. Its API may
-change in any release.
-
-```ts
-import { parseFragment } from 'pure-sanity/parser'
-```
-
 ## Development
 
 Requires Node ≥ 22.18 (tsdown's minimum) and pnpm (version pinned in
 `packageManager`; pnpm ≥ 9.7 or Corepack switches to it automatically).
 TypeScript 7 (the native compiler) type-checks; tsdown builds ESM + `.d.ts`
-into `dist/` (`index.js` for `pure-sanity`, `parser.js` for
-`pure-sanity/parser`).
+into `dist/index.js`. The parser is internal; `pure-sanity` exports only the
+sanitizer.
 
 ```sh
 pnpm install          # install from the lockfile

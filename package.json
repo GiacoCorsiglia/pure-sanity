@@ -8,7 +8,6 @@
   "packageManager": "pnpm@12.14.0",
   "exports": {
     ".": "./dist/index.js",
-    "./parser": "./dist/parser.js",
     "./package.json": "./package.json"
   },
   "files": [

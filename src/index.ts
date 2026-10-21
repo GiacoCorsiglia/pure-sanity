@@ -1,6 +1,5 @@
-// pure-sanity: the sanitizer API (docs/ARCHITECTURE.md, section 7). The
-// parser is an experimental separate entry point, `pure-sanity/parser`
-// (src/parser-entry.ts).
+// pure-sanity: the sanitizer API (docs/ARCHITECTURE.md, section 7), the
+// package's only entry point.
 export { createSanitizer, createUnsafeSanitizer } from './sanitizer.ts'
 export type {
   Pattern,

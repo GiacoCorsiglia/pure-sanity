@@ -191,14 +191,13 @@ describe('sanitizer-config.html (validity: both factories throw TypeError)', () 
   const NON_REPLACEABLE_ELEMENTS = ['html', { name: 'html', namespace: HTML_NS }, { name: 'svg', namespace: SVG_NS }, { name: 'math', namespace: MATHML_NS }]
 
   test('constructor', () => {
-    for (const c of [undefined, {}]) {
+    // null: WebIDL reads it as an empty dictionary ("Sanitizer constructor with null as config").
+    for (const c of [undefined, {}, null as unknown as PureSanitizerConfig]) {
       expect(createUnsafeSanitizer(c).isSafe).toBe(false)
       expect(createSanitizer(c).isSafe).toBe(true)
     }
-    // Deviations (rule 4): unknown keys throw, and so does null (WebIDL
-    // reads it as an empty dictionary).
+    // Deviation (rule 4): unknown keys throw.
     bad({ testConfig: [1, 2, 3], attr: ['test', 'i', 'am'] })
-    bad(null)
   })
   test('exclusive lists', () => {
     bad({ elements: [], removeElements: [] })

@@ -1243,8 +1243,12 @@ Rules:
    might be one that removes more, and a misspelled `$` key must not fail
    silently. Supporting a new spec key is a deliberate change, prompted by the
    WPT ratchet when `vendor/wpt` is updated.
-5. **Per-element beats global.** An attribute object under an element's
-   `attributes` overrides the global entry for the same name.
+5. **One entry per attribute, as in the spec.** The spec's validity rules
+   (an attribute not both global and under an element; no custom data
+   attribute listed with `dataAttributes: true`) apply with or without
+   `$value`, so every config we accept is one `setHTML` accepts. A value rule
+   for one element goes on that element's entry (and the attribute is then
+   not listed globally).
 6. **`$value` rules are a tagged union** on `type`, so an attribute has at
    most one value rule by construction and new kinds (`'srcset'`, `'number'`,
    `'id'`, …) are new `type`s rather than new `$` keys. CSS URLs are set by
@@ -1284,16 +1288,9 @@ types) move to an experimental `pure-sanity/parser` subpath.
 **Resolved in implementation** (step 5; where the above is silent, the safe
 reading; see "Public API (step 5): implementation" in section 3):
 
-1. Rule 5 against the spec's validity rules: WPT (`sanitizer-config.html`)
-   requires an element's `attributes` not to intersect the global ones, so
-   "per-element beats global" could never apply. An attribute may now be
-   listed in both places **only when one of the two entries has a
-   `$value`**; the element's entry (with its rule, or none) then decides
-   for that element, and the duplicate is left out of the spec config,
-   where it changes nothing (the global entry already allows it). The same
-   for a custom data attribute listed with a `$value` while
-   `dataAttributes` is true (e.g. `data-src` as a URL). Without a `$value`,
-   the spec's TypeError stands.
+1. (Withdrawn: an earlier relaxation let an attribute be listed both
+   globally and per element when one entry had a `$value`; it made configs
+   `setHTML` rejects. Rule 5 now follows the spec.)
 2. `$urls` covers URL-valued attributes by name on any element (the list
    is in section 3), and still applies to an attribute whose rule is
    `exact` or `tokens`; only a `url` rule replaces it.
@@ -1307,10 +1304,15 @@ reading; see "Public API (step 5): implementation" in section 3):
 5. `hosts`: an absolute URL must parse and have a listed host, so host-less
    URLs (`data:`, `mailto:`) and unparsable ones are dropped; relative URLs
    are not host-checked (they stay on the page's host); ports are not
-   compared. Host patterns must already be canonical (lowercase, punycode,
-   no port or path) and schemes lowercase without `:`, else `TypeError`.
-6. `createSanitizer` throws on `'javascript'` in any `schemes`; the unsafe
-   factory honors it. `$setAttributes` in `createSanitizer` also throws on a
+   compared. sanitize-html behaves the same for iframe/script hosts. Host
+   patterns are canonicalized with the WHATWG `URL` parser (`'WWW.Example.COM'`
+   → `'www.example.com'`, `'bücher.de'` → `'xn--bcher-kva.de'`, `'0x7f.1'` →
+   `'127.0.0.1'`) and schemes ASCII-lowercased; only entries that are not a
+   host at all (a scheme, port, path, credentials, a `*` other than a leading
+   `*.`) or not a scheme (e.g. `'https:'`) throw `TypeError`.
+6. `'javascript'` in `schemes` is treated like `javascriptURLs`: ignored by
+   `createSanitizer` (the scheme stays disallowed), honored by
+   `createUnsafeSanitizer`. `$setAttributes` in `createSanitizer` also throws on a
    `javascript:` value on *any* attribute and on `attributeName` values
    that name an `href` (staying inside "remove unsafe").
 7. `$setAttributes` names must match `[a-z_:][a-z0-9_:.-]*` (ASCII case
@@ -1324,7 +1326,8 @@ reading; see "Public API (step 5): implementation" in section 3):
    value.
 10. Extension values must be plain JSON (arrays, objects, strings,
     booleans); spec lists still accept any iterable, as WebIDL does.
-11. `null` as a config, a non-string `html`, and a `context` that isn't an
+11. `null` as a config is an empty config (`{}`), as WebIDL converts it. A
+    non-string `html` and a `context` that isn't an
     element name (whitespace, `/`, `>`, NUL, or not starting with a letter)
     throw a `TypeError`; contexts are ASCII-lowercased. `script` gives `''`
     in both factories (setHTMLUnsafe would insert the text).

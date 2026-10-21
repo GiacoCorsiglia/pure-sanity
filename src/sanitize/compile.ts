@@ -233,7 +233,7 @@ interface Extensions {
   rules: CompiledRule[]
   /** Attribute id -> global rule index (0: none). */
   globalRule: Int32Array
-  /** (element index * stride + attribute id) -> rule index; 0: the global one, -1: none. Null if no element has rules. */
+  /** (element index * stride + attribute id) -> rule index; 0: the global one. Null if no element has rules. */
   localRule: Int32Array | null
   /** Attribute id -> nonzero if an allowed value needs a look (a rule, or a URL kind under $urls). */
   check: Uint8Array
@@ -470,7 +470,7 @@ export class CompiledSanitizer implements ParserSanitizer {
     const globalRule = new Int32Array(stride)
     for (const r of x.attributes.values()) {
       const id = attrId(r)
-      if (id === 0 || r.rule === null) continue
+      if (id === 0) continue
       globalRule[id] = add(r.rule)
       check[id] = 1
       if (r.rule.type === 'url') anyUrlRule = true
@@ -483,9 +483,9 @@ export class CompiledSanitizer implements ParserSanitizer {
         const id = attrId(r)
         if (id === 0) continue
         localRule ??= new Int32Array((elements.length + 1) * stride)
-        localRule[(i + 1) * stride + id] = r.rule === null ? -1 : add(r.rule)
+        localRule[(i + 1) * stride + id] = add(r.rule)
         check[id] = 1
-        if (r.rule?.type === 'url') anyUrlRule = true
+        if (r.rule.type === 'url') anyUrlRule = true
       }
       if (el.set.length > 0) {
         const ns = elementNs(elements[i]!.namespace)

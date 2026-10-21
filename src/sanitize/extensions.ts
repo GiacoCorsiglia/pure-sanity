@@ -8,12 +8,9 @@
 // (./compile.ts) and run while parsing, on the attributes they name only.
 //
 // Resolved where section 7 is silent (each the safe reading; listed there):
-// - An attribute may be listed both globally and under an element (or as a
-//   custom data attribute with `dataAttributes: true`) only when one of the
-//   two entries has a `$value`: the element's entry then decides the value
-//   rule for that element (rule 5), and the duplicate is left out of the
-//   spec config, where it means nothing more. Without a `$value` the spec's
-//   validity rules still throw.
+// - An attribute's `$value` lives on its one entry: the spec's validity rules
+//   (no attribute both global and per element, no custom data attribute
+//   listed with `dataAttributes: true`) apply unchanged, `$value` or not.
 // - `$urls` also applies to attributes that have an `exact` or `tokens`
 //   rule; only a `url` rule replaces it. URL syntax is by attribute name:
 //   `srcset`/`imagesrcset` candidates and the URL lists `ping`/`archive`
@@ -23,9 +20,11 @@
 //   that hold `url()` (`fill`, `mask`, …) are checked like style values.
 // - With `hosts`, an absolute URL must parse and have a listed host:
 //   host-less URLs (`data:`, `mailto:`) and unparsable ones are dropped.
-// - `createSanitizer` rejects `'javascript'` in any `schemes` list.
+// - Schemes are ASCII-lowercased and host patterns canonicalized by the URL
+//   parser; only entries that aren't a scheme or a host at all throw.
+// - `'javascript'` in `schemes` is ignored by `createSanitizer`, like
+//   `javascriptURLs`; the unsafe factory honors it.
 
-import { isDataAttributeName } from './config.ts'
 import { HTML_NS } from './constants.ts'
 
 // ---- Public extension types ----
@@ -296,8 +295,7 @@ export interface PreparedExtensions {
 export interface AttributeRule {
   name: string
   namespace: string | null
-  /** null: none, beating a global rule (element entries only). */
-  rule: ValueRule | null
+  rule: ValueRule
 }
 
 export interface ElementExtensions {
@@ -385,11 +383,13 @@ function urlPolicy(v: unknown, safe: boolean, where: string, keys = URL_POLICY_K
   checkKeys(v, keys, where)
   const out: UrlPolicy = {}
   if (v.schemes !== undefined) {
-    out.schemes = strings(v.schemes, `${where}.schemes`)
-    for (const s of out.schemes) {
-      if (!/^[a-z][a-z0-9+.-]*$/.test(s)) fail(`${where}.schemes`, `${JSON.stringify(s)} is not a lowercase scheme without ":"`)
-      if (safe && s === 'javascript') fail(`${where}.schemes`, '"javascript" is never allowed by createSanitizer')
-    }
+    out.schemes = strings(v.schemes, `${where}.schemes`).map((raw) => {
+      const s = raw.replace(/[A-Z]+/g, (u) => u.toLowerCase())
+      if (!/^[a-z][a-z0-9+.-]*$/.test(s)) fail(`${where}.schemes`, `${JSON.stringify(raw)} is not a scheme (no ":")`)
+      return s
+    })
+    // Like javascriptURLs, which the safe methods ignore.
+    if (safe) out.schemes = out.schemes.filter((s) => s !== 'javascript')
   }
   const relative = boolean(v.relative, `${where}.relative`)
   if (relative !== undefined) out.relative = relative
@@ -399,20 +399,27 @@ function urlPolicy(v: unknown, safe: boolean, where: string, keys = URL_POLICY_K
   return out
 }
 
-/** A host pattern must already be what the URL parser makes of it ('*.' + host for subdomains). */
+/**
+ * A host pattern ('*.' + host for subdomains), canonicalized the way the URL
+ * parser canonicalizes the URLs it is compared with ('Example.COM' →
+ * 'example.com', 'bücher.de' → 'xn--bcher-kva.de', '0x7f.1' → '127.0.0.1').
+ * Throws only if it isn't a host: a scheme, port, path, credentials, or any
+ * other '*'.
+ */
 function checkHost(h: string, where: string): string {
   const wildcard = h.startsWith('*.')
   const host = wildcard ? h.slice(2) : h
   let parsed = ''
-  try {
-    if (!host.includes('*')) parsed = new URL(`https://${host}/`).hostname
-  } catch {
-    // Not a host.
+  // ':' is only a host character inside an IPv6 literal.
+  if (!/[/\\?#@*]/.test(host) && !/:/.test(host.replace(/^\[[^\]]*\]$/, ''))) {
+    try {
+      parsed = new URL(`https://${host}/`).hostname
+    } catch {
+      // Not a host.
+    }
   }
-  if (parsed === '' || parsed !== host) {
-    fail(where, `${JSON.stringify(h)} is not a canonical host${parsed !== '' ? ` (the URL parser reads ${JSON.stringify((wildcard ? '*.' : '') + parsed)})` : ''}`)
-  }
-  return h
+  if (parsed === '') fail(where, `${JSON.stringify(h)} is not a host (no scheme, port or path)`)
+  return (wildcard ? '*.' : '') + parsed
 }
 
 const STANDARD_PROPERTY = /^-?[a-z][a-z0-9-]*$/
@@ -488,6 +495,8 @@ function setAttributes(v: unknown, safe: boolean, where: string): [string, strin
  * spec's own checks run on the returned config.
  */
 export function prepareConfig(raw: unknown, safe: boolean): { config: Record<string, unknown>; ext: PreparedExtensions | null } {
+  // WebIDL converts null to an empty dictionary.
+  if (raw === null) raw = {}
   if (!isObject(raw) || Array.isArray(raw)) fail('', "expected an object or 'default'")
   checkKeys(raw, TOP_KEYS, '')
   const config: Record<string, unknown> = {}
@@ -531,11 +540,7 @@ export function prepareConfig(raw: unknown, safe: boolean): { config: Record<str
     })
   const allowMode = raw.attributes !== undefined
   const global = allowMode ? attributeList(raw.attributes, '.attributes') : []
-  const globalRules = new Map<string, ValueRule | undefined>(global.map((a) => [a.key, a.rule]))
-  const dataAttributes = allowMode && !!raw.dataAttributes
-  // A custom data attribute listed with dataAttributes: true only to carry a rule.
-  const coveredData = (a: AttrEntry) => dataAttributes && a.rule !== undefined && a.namespace === null && isDataAttributeName(a.name)
-  if (allowMode) config.attributes = global.filter((a) => !coveredData(a)).map((a) => a.plain)
+  if (allowMode) config.attributes = global.map((a) => a.plain)
   for (const a of global) {
     if (a.rule !== undefined) {
       ext.attributes.set(a.key, { name: a.name, namespace: a.namespace, rule: a.rule })
@@ -553,19 +558,11 @@ export function prepareConfig(raw: unknown, safe: boolean): { config: Record<str
       if (e.namespace !== undefined) out.namespace = e.namespace
       const el: ElementExtensions = { attributes: new Map(), set: [] }
       if (e.attributes !== undefined) {
-        const kept: unknown[] = []
-        for (const a of attributeList(e.attributes, `${w}.attributes`)) {
-          const globalRule = globalRules.get(a.key)
-          const listedGlobally = globalRules.has(a.key)
-          if (listedGlobally && (a.rule !== undefined || globalRule !== undefined)) {
-            // Rule 5: the element's entry decides; the global entry already allows it.
-            el.attributes.set(a.key, { name: a.name, namespace: a.namespace, rule: a.rule ?? null })
-            continue
-          }
+        // Overlaps with the global list are the spec's validity rules to reject.
+        out.attributes = attributeList(e.attributes, `${w}.attributes`).map((a) => {
           if (a.rule !== undefined) el.attributes.set(a.key, { name: a.name, namespace: a.namespace, rule: a.rule })
-          if (!coveredData(a)) kept.push(a.plain)
-        }
-        out.attributes = kept
+          return a.plain
+        })
       }
       if (e.removeAttributes !== undefined) {
         out.removeAttributes = sequence(e.removeAttributes, `${w}.removeAttributes`).map((a, j) => plainName(a, NAME_KEYS, `${w}.removeAttributes[${j}]`))

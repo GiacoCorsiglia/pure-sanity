@@ -22,8 +22,11 @@
 //   host-less URLs (`data:`, `mailto:`) and unparsable ones are dropped.
 // - Schemes are ASCII-lowercased and host patterns canonicalized by the URL
 //   parser; only entries that aren't a scheme or a host at all throw.
-// - `'javascript'` in `schemes` is ignored by `createSanitizer`, like
-//   `javascriptURLs`; the unsafe factory honors it.
+// - `'javascript'` in `schemes` is ignored by `sanitize()`, like
+//   `javascriptURLs`; `sanitizeUnsafe()` honors it. Likewise `sanitize()`
+//   drops the `$setAttributes` entries "remove unsafe" would remove (event
+//   handlers, javascript: URL values, href animations); `sanitizeUnsafe()`
+//   sets them. Validation itself is the same for both (safeExtensions()).
 
 import { HTML_NS } from './constants.ts'
 
@@ -378,7 +381,7 @@ function plainName(e: unknown, keys: Set<string>, where: string): unknown {
   return out
 }
 
-function urlPolicy(v: unknown, safe: boolean, where: string, keys = URL_POLICY_KEYS): UrlPolicy {
+function urlPolicy(v: unknown, where: string, keys = URL_POLICY_KEYS): UrlPolicy {
   if (!isObject(v) || Array.isArray(v)) fail(where, 'expected an object')
   checkKeys(v, keys, where)
   const out: UrlPolicy = {}
@@ -388,8 +391,6 @@ function urlPolicy(v: unknown, safe: boolean, where: string, keys = URL_POLICY_K
       if (!/^[a-z][a-z0-9+.-]*$/.test(s)) fail(`${where}.schemes`, `${JSON.stringify(raw)} is not a scheme (no ":")`)
       return s
     })
-    // Like javascriptURLs, which the safe methods ignore.
-    if (safe) out.schemes = out.schemes.filter((s) => s !== 'javascript')
   }
   const relative = boolean(v.relative, `${where}.relative`)
   if (relative !== undefined) out.relative = relative
@@ -424,7 +425,7 @@ function checkHost(h: string, where: string): string {
 
 const STANDARD_PROPERTY = /^-?[a-z][a-z0-9-]*$/
 
-function stylePolicy(v: Record<string, unknown>, safe: boolean, where: string): StylePolicy {
+function stylePolicy(v: Record<string, unknown>, where: string): StylePolicy {
   const props = v.properties
   let properties: string[] | Record<string, Pattern[]>
   if (Array.isArray(props)) properties = strings(props, `${where}.properties`)
@@ -439,13 +440,13 @@ function stylePolicy(v: Record<string, unknown>, safe: boolean, where: string): 
     }
   }
   const out: StylePolicy = { properties }
-  if (v.urls !== undefined) out.urls = urlPolicy(v.urls, safe, `${where}.urls`)
+  if (v.urls !== undefined) out.urls = urlPolicy(v.urls, `${where}.urls`)
   const important = boolean(v.important, `${where}.important`)
   if (important !== undefined) out.important = important
   return out
 }
 
-function valueRule(v: unknown, attribute: { name: string; namespace: string | null }, safe: boolean, where: string): ValueRule {
+function valueRule(v: unknown, attribute: { name: string; namespace: string | null }, where: string): ValueRule {
   if (!isObject(v) || Array.isArray(v)) fail(where, 'expected an object')
   const type = v.type
   const keys = typeof type === 'string' && Object.hasOwn(RULE_KEYS, type) ? RULE_KEYS[type]! : undefined
@@ -457,17 +458,17 @@ function valueRule(v: unknown, attribute: { name: string; namespace: string | nu
       if (v.allow === undefined) fail(where, 'required member allow is undefined')
       return { type: type as 'exact' | 'tokens', allow: strings(v.allow, `${where}.allow`) }
     case 'url':
-      return { type: 'url', ...urlPolicy(v, safe, where, RULE_KEYS.url) }
+      return { type: 'url', ...urlPolicy(v, where, RULE_KEYS.url) }
     default:
       if (attribute.name !== 'style' || attribute.namespace !== null) fail(where, `type 'style' is only valid on the style attribute`)
-      return { type: 'style', ...stylePolicy(v, safe, where) }
+      return { type: 'style', ...stylePolicy(v, where) }
   }
 }
 
 /** `$setAttributes` names: what the tokenizer reads as one attribute name, in every context. */
 const SET_ATTRIBUTE_NAME = /^[a-z_:][a-z0-9_:.-]*$/
 
-function setAttributes(v: unknown, safe: boolean, where: string): [string, string][] {
+function setAttributes(v: unknown, where: string): [string, string][] {
   if (!isObject(v) || Array.isArray(v)) fail(where, 'expected an object of name -> value')
   const out: [string, string][] = []
   for (const [raw, value] of Object.entries(v)) {
@@ -475,17 +476,38 @@ function setAttributes(v: unknown, safe: boolean, where: string): [string, strin
     if (!SET_ATTRIBUTE_NAME.test(name)) fail(where, `${JSON.stringify(raw)} is not a supported attribute name`)
     if (out.some(([n]) => n === name)) fail(where, `${JSON.stringify(raw)} is set twice`)
     if (typeof value !== 'string') fail(`${where}[${JSON.stringify(raw)}]`, 'expected a string')
-    if (safe) {
-      // Stay inside "remove unsafe": no event handlers, javascript: URLs or href animations.
-      if (name.startsWith('on')) fail(where, `${JSON.stringify(raw)}: event handler attributes are never set by createSanitizer`)
-      if (urlScheme(value) === 'javascript') fail(where, `${JSON.stringify(raw)}: javascript: URLs are never set by createSanitizer`)
-      if (name === 'attributename' && /^(?:[^:]*:)?href$/.test(value)) {
-        fail(where, `${JSON.stringify(raw)}: animating href is never set by createSanitizer`)
-      }
-    }
     out.push([name, value])
   }
   return out
+}
+
+/** A `$setAttributes` entry "remove unsafe" would remove: an event handler, a javascript: URL value, or an href animation. */
+function unsafeSet([name, value]: [string, string]): boolean {
+  return name.startsWith('on') || urlScheme(value) === 'javascript' || (name === 'attributename' && /^(?:[^:]*:)?href$/.test(value))
+}
+
+/** A URL policy without 'javascript' in `schemes` (the safe methods ignore it, like javascriptURLs). */
+function safeUrls<T extends UrlPolicy>(p: T): T {
+  return p.schemes?.includes('javascript') ? { ...p, schemes: p.schemes.filter((s) => s !== 'javascript') } : p
+}
+
+function safeRule(r: ValueRule): ValueRule {
+  if (r.type === 'url') return safeUrls(r)
+  if (r.type === 'style' && r.urls !== undefined) return { ...r, urls: safeUrls(r.urls) }
+  return r
+}
+
+const safeRules = (m: Map<string, AttributeRule>) => new Map([...m].map(([k, a]) => [k, { ...a, rule: safeRule(a.rule) }]))
+
+/**
+ * The extensions as `sanitize()` uses them: no 'javascript' scheme in any
+ * URL policy, and no `$setAttributes` entry that "remove unsafe" would
+ * remove (dropped silently, like a listed `onclick`).
+ */
+export function safeExtensions(ext: PreparedExtensions): PreparedExtensions {
+  const elements = new Map<string, ElementExtensions>()
+  for (const [k, e] of ext.elements) elements.set(k, { attributes: safeRules(e.attributes), set: e.set.filter((s) => !unsafeSet(s)) })
+  return { urls: ext.urls && safeUrls(ext.urls), attributes: safeRules(ext.attributes), elements }
 }
 
 /**
@@ -494,7 +516,7 @@ function setAttributes(v: unknown, safe: boolean, where: string): [string, strin
  * TypeError on unknown keys at any level and on invalid extensions; the
  * spec's own checks run on the returned config.
  */
-export function prepareConfig(raw: unknown, safe: boolean): { config: Record<string, unknown>; ext: PreparedExtensions | null } {
+export function prepareConfig(raw: unknown): { config: Record<string, unknown>; ext: PreparedExtensions | null } {
   // WebIDL converts null to an empty dictionary.
   if (raw === null) raw = {}
   if (!isObject(raw) || Array.isArray(raw)) fail('', "expected an object or 'default'")
@@ -518,7 +540,7 @@ export function prepareConfig(raw: unknown, safe: boolean): { config: Record<str
     config.removeAttributes = sequence(raw.removeAttributes, '.removeAttributes').map((e, i) => plainName(e, NAME_KEYS, `.removeAttributes[${i}]`))
   }
   if (raw.$urls !== undefined) {
-    ext.urls = urlPolicy(raw.$urls, safe, '.$urls')
+    ext.urls = urlPolicy(raw.$urls, '.$urls')
     any = true
   }
 
@@ -535,7 +557,7 @@ export function prepareConfig(raw: unknown, safe: boolean): { config: Record<str
       const w = `${where}[${i}]`
       const plain = plainName(e, ATTRIBUTE_KEYS, w)
       const { key, name, namespace } = entryKey(e, null, w)
-      const rule = isObject(e) && e.$value !== undefined ? valueRule(e.$value, { name, namespace }, safe, `${w}.$value`) : undefined
+      const rule = isObject(e) && e.$value !== undefined ? valueRule(e.$value, { name, namespace }, `${w}.$value`) : undefined
       return { key, name, namespace, plain, rule }
     })
   const allowMode = raw.attributes !== undefined
@@ -567,7 +589,7 @@ export function prepareConfig(raw: unknown, safe: boolean): { config: Record<str
       if (e.removeAttributes !== undefined) {
         out.removeAttributes = sequence(e.removeAttributes, `${w}.removeAttributes`).map((a, j) => plainName(a, NAME_KEYS, `${w}.removeAttributes[${j}]`))
       }
-      if (e.$setAttributes !== undefined) el.set = setAttributes(e.$setAttributes, safe, `${w}.$setAttributes`)
+      if (e.$setAttributes !== undefined) el.set = setAttributes(e.$setAttributes, `${w}.$setAttributes`)
       if (el.attributes.size > 0 || el.set.length > 0) {
         // Duplicate entries are the spec's to reject; the last one's extensions would be moot.
         ext.elements.set(key, el)

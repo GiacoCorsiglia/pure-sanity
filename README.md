@@ -10,9 +10,10 @@ tree it vetted.
 **Status:** tokenizer, tree builder, serializer, in-parser sanitizing, the
 round-trip guarantee, CSS for style attributes and the public API are done.
 WPT tree construction passes all but the 6 cases that execute scripts; the
-WPT Sanitizer API suite passes through the public API except 25 runs listed
+WPT Sanitizer API suite passes through the public API except 27 runs listed
 with their reasons (trees no markup can produce, processing instructions,
-one config with an unknown key). Not yet published to npm.
+contexts outside the supported list, one config with an unknown key). Not
+yet published to npm.
 
 ## Usage
 
@@ -24,21 +25,35 @@ sanitizer.sanitize('<p onclick="x()">Hi <script>alert(1)</script><b>there</b></p
 // '<p>Hi <b>there</b></p>'
 ```
 
-A sanitizer compiles its config once; `sanitize(html, { context })` then
-parses `html` as the children of `context` (an HTML element name, default
-`'body'`; `'script'` gives `''`) and returns the sanitized markup. Keep the
-sanitizer and reuse it: there is no one-shot `sanitize()` function.
+`createSanitizer(config?)` validates its config once (a `TypeError` if it
+is invalid) and returns a frozen object with two methods.
+`sanitize(html, { context })` parses `html` as the children of `context`
+and returns the sanitized markup. `context` is the element the output will
+be inserted into: `'body'` (the default), `'table'`, `'caption'`,
+`'colgroup'`, `'tbody'`, `'thead'`, `'tfoot'`, `'tr'`, `'td'`, `'th'`,
+`'select'`, `'template'`, `'textarea'` or `'title'`; any other element
+(`div`, `p`, `li`, custom elements, …) parses exactly like `'body'`, so use
+`'body'`. Anything else, and unknown option keys, throw a `TypeError`. If
+the output can't be made to round-trip (4 passes) or the input exceeds the
+node budget, the result is `''`. Keep the sanitizer and reuse it: there is
+no one-shot `sanitize()` function.
 
-### Two factories, as in the spec
+The package is ESM only (no default export, ES2022) and needs Node ≥ 22.12,
+which can also `require()` it.
+
+### Two methods, as in the spec
+
+A sanitizer is just a config, like the spec's `new Sanitizer(config)`; the
+method you call picks the safety:
 
 | | Like | Config | Defaults |
 |---|---|---|---|
-| `createSanitizer(config?)` | `element.setHTML(html, { sanitizer: config })` | the config, then "remove unsafe": never script, event handlers, `javascript:` URLs, `iframe`, `object`, `embed`, … whatever the config says | restrictive: no comments, no data attributes; no config means the spec's default |
-| `createUnsafeSanitizer(config?)` | `element.setHTMLUnsafe(html, { sanitizer: config })` | the config only | permissive: `createUnsafeSanitizer({})` removes nothing; no config at all only parses and re-serializes |
+| `sanitizer.sanitize(html, options?)` | `element.setHTML(html, { sanitizer: config })` | the config, then "remove unsafe": never script, event handlers, `javascript:` URLs, `iframe`, `object`, `embed`, … whatever the config says | restrictive: no comments, no data attributes; no config means the spec's default |
+| `sanitizer.sanitizeUnsafe(html, options?)` | `element.setHTMLUnsafe(html, { sanitizer: config })` | the config only | permissive: `createSanitizer({}).sanitizeUnsafe` removes nothing; no config at all only parses and re-serializes |
 
-Safety is chosen by which function you call, never by a config key, so a
-config means the same here as in a browser; `sanitizer.isSafe` tells which
-one you have. Output of `createUnsafeSanitizer` is executable when rendered
+Safety is never a config key, so a config means the same here as in a
+browser, and one sanitizer can serve both methods (each compiles its tables
+on first use). Output of `sanitizeUnsafe` is executable when rendered
 (scripts included, if your config allows them).
 
 ### The config
@@ -83,8 +98,9 @@ They only remove more, except `$setAttributes`:
     form; only listed properties (optionally with allowed values) survive,
     and every `url()` / `image-set()` passes the URL policy.
 - **`$setAttributes`** on an element entry: attributes set after filtering
-  (e.g. `rel="noopener"` on every link). `createSanitizer` rejects event
-  handlers and `javascript:` values here at compile time.
+  (e.g. `rel="noopener"` on every link). `sanitize` silently skips event
+  handlers and `javascript:` values here (as it drops a listed `onclick`);
+  `sanitizeUnsafe` sets them.
 
 Patterns are exact strings or globs where `*` matches any run of
 characters (`'lang-*'`); no RegExp, so configs stay plain JSON. A URL
@@ -109,14 +125,14 @@ const blog = createSanitizer({
 
 #### Recipe: embeds from one host
 
-There are no "allow iframes from these hosts" keys: use the unsafe factory
+There are no "allow iframes from these hosts" keys: use `sanitizeUnsafe`
 with an allowlist, which is then the only protection (no `on*` or `srcdoc`
 listed, unlisted elements removed):
 
 ```ts
-import { createUnsafeSanitizer } from 'pure-sanity'
+import { createSanitizer } from 'pure-sanity'
 
-const embeds = createUnsafeSanitizer({
+const embeds = createSanitizer({
   elements: [
     'p', 'em', 'strong',
     { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] },
@@ -128,6 +144,8 @@ const embeds = createUnsafeSanitizer({
   attributes: ['title'],
   javascriptURLs: false,
 })
+embeds.sanitizeUnsafe('<p>Watch: <iframe src="https://www.youtube.com/embed/x" onload="x()"></iframe></p>')
+// '<p>Watch: <iframe src="https://www.youtube.com/embed/x"></iframe></p>'
 ```
 
 ### Browser parity

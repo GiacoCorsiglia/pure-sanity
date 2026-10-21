@@ -5,6 +5,9 @@
   "description": "Zero-dependency, spec-compliant HTML sanitizer in TypeScript",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
   "packageManager": "pnpm@12.14.0",
   "exports": {
     ".": "./dist/index.js",

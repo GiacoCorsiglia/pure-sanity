@@ -2,8 +2,8 @@
 // and inputs aimed at them (URL and CSS tricks, entity-encoded schemes):
 //   - output is idempotent, and re-parses stably: the reparse, serialized
 //     again, is the output;
-//   - createSanitizer never emits what "remove unsafe" removes (checked on
-//     the reparse, both scripting modes, body and div);
+//   - sanitize() never emits what "remove unsafe" removes (checked on the
+//     reparse, both scripting modes, body and div);
 //   - `$value` / `$urls` never let a disallowed scheme, host or CSS property
 //     through: every URL governed by a policy is checked again on the
 //     reparse with the WHATWG URL parser (an oracle independent of
@@ -12,7 +12,8 @@
 
 import fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
-import { createSanitizer, createUnsafeSanitizer, type PureSanitizerConfig, type UrlPolicy, type ValueRule } from '../src/index.ts'
+import { createSanitizer, type PureSanitizerConfig, type SanitizeOptions } from '../src/index.ts'
+import type { UrlPolicy, ValueRule } from '../src/sanitizer.ts'
 import { CssParser, CssTokenKind as K, ItemKind, ITEM_STRIDE } from '../src/css/index.ts'
 import { EVENT_HANDLER_ATTRIBUTES, SAFE_BASELINE_REMOVE_ELEMENTS } from '../src/sanitize/constants.ts'
 import { Serializer } from '../src/serialize/index.ts'
@@ -99,7 +100,9 @@ const ATTR_NAMES = ATTRS.map(([n]) => n).filter((n) => n !== 'onclick')
 const attrEntry = fc.constantFrom(...ATTR_NAMES).chain((name) =>
   fc.oneof(fc.constant(name), ruleFor(name).map(($value) => ({ name, $value }))))
 const attrList = fc.uniqueArray(attrEntry, { maxLength: 6, selector: (a) => (typeof a === 'string' ? a : a.name) })
-const elementEntry = fc.tuple(fc.constantFrom(...ELEMENTS), fc.option(attrList), fc.option(fc.constantFrom({ rel: 'noopener' }, { title: 'set' }, { 'data-x': '1', dir: 'ltr' })))
+const elementEntry = fc.tuple(fc.constantFrom(...ELEMENTS), fc.option(attrList), fc.option(fc.constantFrom({ rel: 'noopener' }, { title: 'set' }, { 'data-x': '1', dir: 'ltr' },
+  // Unsafe ones: sanitize() drops them, sanitizeUnsafe() sets them.
+  { onclick: 'x()', href: ' javascript:x' }, { attributeName: 'href' })))
   .map(([name, attributes, set]) => (attributes === null && set === null ? name : {
     name,
     ...(attributes !== null ? { attributes } : {}),
@@ -323,11 +326,16 @@ function unsafeContent(t: Tree): string[] {
 
 const b = new TreeBuilder()
 const serializer = new Serializer()
-const CONTEXTS = ['body', 'div', 'p', 'td', 'template']
+const CONTEXTS = ['body', 'td', 'template'] as const
 
-function compile(make: typeof createSanitizer, c: PureSanitizerConfig) {
+/** One method of a sanitizer for c (undefined: c is invalid for it). */
+function compile(safe: boolean, c: PureSanitizerConfig): { sanitize(html: string, options?: SanitizeOptions): string } | undefined {
   try {
-    return make(c)
+    const s = createSanitizer(c)
+    const sanitize = safe ? s.sanitize.bind(s) : s.sanitizeUnsafe.bind(s)
+    // Invalid only with the permissive defaults: the unsafe method throws when called.
+    sanitize('')
+    return { sanitize }
   } catch (e) {
     if (e instanceof TypeError) return undefined
     throw e
@@ -340,14 +348,14 @@ describe('public API properties', () => {
   test('configs are mostly valid', () => {
     fc.assert(fc.property(configArbitrary, fc.boolean(), (c, safe) => {
       stats.configs++
-      if (compile(safe ? createSanitizer : createUnsafeSanitizer, c) === undefined) stats.invalid++
+      if (compile(safe, c) === undefined) stats.invalid++
     }), { numRuns: NUM_RUNS })
     expect(stats.invalid).toBeLessThan(stats.configs * 0.6)
   })
 
   test('idempotent, and the output re-parses stably', () => {
     fc.assert(fc.property(configArbitrary, fc.boolean(), input, fc.constantFrom(...CONTEXTS), (c, safe, html, context) => {
-      const s = compile(safe ? createSanitizer : createUnsafeSanitizer, c)
+      const s = compile(safe, c)
       if (s === undefined) return
       const out = s.sanitize(html, { context })
       expect(s.sanitize(out, { context }), `idempotent: ${JSON.stringify(html)} -> ${JSON.stringify(out)}`).toBe(out)
@@ -356,9 +364,9 @@ describe('public API properties', () => {
     }), { numRuns: NUM_RUNS })
   }, 120_000)
 
-  test('createSanitizer never emits what "remove unsafe" removes', () => {
+  test('sanitize() never emits what "remove unsafe" removes', () => {
     fc.assert(fc.property(configArbitrary, input, fc.constantFrom(...CONTEXTS), (c, html, context) => {
-      const s = compile(createSanitizer, c)
+      const s = compile(true, c)
       if (s === undefined) return
       const out = s.sanitize(html, { context })
       for (const reparseContext of ['body', 'div']) {
@@ -372,7 +380,7 @@ describe('public API properties', () => {
 
   test('URL and style policies hold on the reparse (WHATWG URL parser as the oracle)', () => {
     fc.assert(fc.property(configArbitrary, fc.boolean(), input, (c, safe, html) => {
-      const s = compile(safe ? createSanitizer : createUnsafeSanitizer, c)
+      const s = compile(safe, c)
       if (s === undefined) return
       const out = s.sanitize(html)
       const found = policyViolations(c, b.parseFragment(out, 'body'))

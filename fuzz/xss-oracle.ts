@@ -7,7 +7,8 @@
 //
 // Inputs: known XSS vectors and mXSS patterns, and seeded mutations of them
 // plus generated markup (test/support/html-arbitrary.ts). Each is sanitized
-// with createSanitizer under each config (context "div"), and the distinct
+// with sanitize() under each config (context "body", which parses like the
+// <div>s it goes into), and the distinct
 // outputs are inserted in batches two ways:
 //   - innerHTML: into <div>s of a loaded page (scripts inert, handlers live);
 //   - server-rendered: as the page source itself (scripts would run while
@@ -35,7 +36,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import fc from 'fast-check'
 import { chromium, firefox, webkit, type BrowserContext, type BrowserType, type CDPSession, type Page } from 'playwright'
-import { createSanitizer, createUnsafeSanitizer, type PureSanitizerConfig, type Sanitizer } from '../src/index.ts'
+import { createSanitizer, type PureSanitizerConfig, type Sanitizer } from '../src/index.ts'
 import { seededHtmlArbitrary } from '../test/support/html-arbitrary.ts'
 import { MXSS } from '../test/support/mxss.ts'
 
@@ -329,16 +330,16 @@ async function runEngine(engine: string, type: BrowserType, inputs: string[], mo
   const harness = await new Harness(await browser.newContext(), Number(opts['wait-ms']), engine === 'chromium').init()
 
   // Control: the raw vectors must be seen executing.
-  const raw = createUnsafeSanitizer()
+  const raw = createSanitizer()
   for (const mode of modes) {
     let seen = 0
     for (const v of VECTORS) {
-      const hits = executions((await harness.run([raw.sanitize(v, { context: 'div' })], mode)).hits)
+      const hits = executions((await harness.run([raw.sanitizeUnsafe(v)], mode)).hits)
       if (hits.length > 0) seen++
       else console.log(`  not executed raw in ${engine} (${mode}): ${v}`)
     }
     // And as one batch among sanitized outputs, as the real runs insert them.
-    const batch = [createSanitizer().sanitize('<p>ok</p>'), ...VECTORS.map((v) => raw.sanitize(v, { context: 'div' }))]
+    const batch = [createSanitizer().sanitize('<p>ok</p>'), ...VECTORS.map((v) => raw.sanitizeUnsafe(v))]
     const batchHits = executions((await harness.run(batch, mode)).hits).length
     console.log(`control (${mode}): ${seen} of ${VECTORS.length} raw vectors execute alone; ${batchHits} hits as one batch`)
     if (seen < VECTORS.length / 2 || batchHits === 0) throw new Error('the oracle misses raw vectors: harness broken')
@@ -348,10 +349,10 @@ async function runEngine(engine: string, type: BrowserType, inputs: string[], mo
   const t0 = performance.now()
   for (const name of opts.configs.split(',')) {
     const s: Sanitizer = createSanitizer(CONFIGS[name])
-    const outputs = [...new Set(inputs.map((html) => s.sanitize(html, { context: 'div' })))].filter((o) => o !== '')
+    const outputs = [...new Set(inputs.map((html) => s.sanitize(html)))].filter((o) => o !== '')
     const byOutput = new Map<string, string>()
     for (const html of inputs) {
-      const o = s.sanitize(html, { context: 'div' })
+      const o = s.sanitize(html)
       if (!byOutput.has(o)) byOutput.set(o, html)
     }
     let navigations = 0

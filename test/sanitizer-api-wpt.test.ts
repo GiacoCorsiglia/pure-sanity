@@ -1,9 +1,10 @@
 // The WPT Sanitizer API suite through the public API: every .dat case and
 // every inline html5lib-format case of the .html runners (see
-// test/support/sanitizer-wpt.ts), with setHTML mapped to createSanitizer
-// and setHTMLUnsafe to createUnsafeSanitizer. The output is reparsed (no
-// sanitizer, same context) and compared with the expected tree: what a
-// browser would build from it. Every output must also be idempotent.
+// test/support/sanitizer-wpt.ts), with setHTML mapped to
+// createSanitizer(config).sanitize and setHTMLUnsafe to .sanitizeUnsafe, and
+// the contexts that parse like body (div, p) to 'body'. The output is
+// reparsed (no sanitizer, same context) and compared with the expected tree:
+// what a browser would build from it. Every output must also be idempotent.
 //
 // Ratchet baseline (test/baseline/sanitizer-api.json, case id -> reason):
 // a case outside it must pass, a case in it must still fail; `pnpm
@@ -11,7 +12,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { afterAll, describe, expect, test } from 'vitest'
-import { createSanitizer, createUnsafeSanitizer, type Sanitizer } from '../src/index.ts'
+import { createSanitizer, type SanitizeOptions } from '../src/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 import { loadSuite } from './support/dat.ts'
 import { datCase, inlineRuns, normalize } from './support/sanitizer-wpt.ts'
@@ -53,23 +54,32 @@ interface Outcome {
 function classify(id: string, safe: boolean, context: string, expected: string, o: Outcome): string {
   if (o.threw?.message.includes('unknown key')) return 'unknown keys throw (rule 4); WebIDL ignores them'
   if (/^\| *<\?/m.test(expected)) return 'processing instructions are never output (decided default 2)'
-  if (!safe && context === 'script') return "script context gives '' (setHTMLUnsafe would insert the text)"
+  if (o.threw?.message.includes('SanitizeOptions.context')) return `${context} context: not a SanitizeOptions.context (TypeError, §7)`
   return UNREPRESENTABLE[id] ?? `unclassified: output ${JSON.stringify(o.out)}`
 }
 
 const b = new TreeBuilder()
 
-function check(id: string, safe: boolean, config: unknown, html: string, context: string, expected: string, error?: string): void {
+/** WPT contexts that parse exactly like body. */
+const LIKE_BODY = new Set(['div', 'p'])
+
+function check(id: string, safe: boolean, config: unknown, html: string, wptContext: string, expected: string, error?: string): void {
   let o: Outcome
-  let s: Sanitizer | undefined
+  let run: ((html: string, options?: SanitizeOptions) => string) | undefined
+  const context = LIKE_BODY.has(wptContext) ? 'body' : wptContext
+  const options = { context } as SanitizeOptions
   try {
-    s = safe ? createSanitizer(config as never) : createUnsafeSanitizer(config as never)
+    const s = createSanitizer(config as never)
+    run = safe ? s.sanitize.bind(s) : s.sanitizeUnsafe.bind(s)
+    // A config invalid only with sanitizeUnsafe's permissive defaults, or an unsupported context, throws here.
+    run('', options)
   } catch (e) {
+    run = undefined
     o = { passed: (e as Error).name === error, threw: e as Error }
   }
-  if (s !== undefined) {
-    const out = s.sanitize(html, { context })
-    expect(s.sanitize(out, { context }), `idempotent: ${JSON.stringify(out)}`).toBe(out)
+  if (run !== undefined) {
+    const out = run(html, options)
+    expect(run(out, options), `idempotent: ${JSON.stringify(out)}`).toBe(out)
     const reparsed = normalize(dumpArena(b.parseFragment(out, context)), true)
     o = { passed: error === undefined && reparsed === expected, out }
     if (!o.passed && !(id in known) && !UPDATE) expect(reparsed, `output: ${JSON.stringify(out)}`).toBe(expected)

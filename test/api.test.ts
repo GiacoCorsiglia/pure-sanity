@@ -7,7 +7,7 @@
 // class tests run as written in test/sanitizer-api-wpt.test.ts.
 
 import { describe, expect, test } from 'vitest'
-import { Sanitizer, sanitize, sanitizeUnsafe, type PureSanitizerConfig, type SanitizeOptions } from '../src/index.ts'
+import { Sanitizer, sanitize, sanitizeUnsafe, type SanitizerConfig, type SanitizeOptions } from '../src/index.ts'
 import * as api from '../src/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 import { MXSS, executable } from './support/mxss.ts'
@@ -21,7 +21,7 @@ const b = new TreeBuilder()
 type Options = Omit<SanitizeOptions, 'sanitizer'>
 
 /** Both methods with a reused Sanitizer for c (no c: `new Sanitizer()`). */
-function use(c?: PureSanitizerConfig) {
+function use(c?: SanitizerConfig) {
   const sanitizer = new Sanitizer(c)
   return {
     sanitizer,
@@ -31,7 +31,7 @@ function use(c?: PureSanitizerConfig) {
 }
 
 /** Both methods with c as a plain dictionary (validated and compiled per call). */
-function dict(c: PureSanitizerConfig) {
+function dict(c: SanitizerConfig) {
   return {
     sanitize: (html: string, o?: Options) => sanitize(html, { ...o, sanitizer: c }),
     sanitizeUnsafe: (html: string, o?: Options) => sanitizeUnsafe(html, { ...o, sanitizer: c }),
@@ -40,7 +40,7 @@ function dict(c: PureSanitizerConfig) {
 
 /** An invalid config: new Sanitizer(c) and both methods' dictionary path throw a TypeError. */
 function bad(config: unknown) {
-  const c = config as PureSanitizerConfig
+  const c = config as SanitizerConfig
   expect(() => new Sanitizer(c), JSON.stringify(config)).toThrow(TypeError)
   expect(() => sanitize('', { sanitizer: c }), JSON.stringify(config)).toThrow(TypeError)
   expect(() => sanitizeUnsafe('', { sanitizer: c }), JSON.stringify(config)).toThrow(TypeError)
@@ -74,7 +74,7 @@ describe('exports and the Sanitizer class', () => {
     const e = config(new Sanitizer({}))
     expect(e).toEqual({ comments: true, javascriptURLs: true, removeAttributes: [], removeElements: [], removeProcessingInstructions: [] })
     // null converts to an empty dictionary, as in WebIDL.
-    expect(config(new Sanitizer(null as unknown as PureSanitizerConfig))).toEqual(e)
+    expect(config(new Sanitizer(null as unknown as SanitizerConfig))).toEqual(e)
     expect(config(new Sanitizer({ attributes: [] })).dataAttributes).toBe(true)
     // A listed custom data attribute conflicts with the permissive dataAttributes default: a construction-time error.
     expect(() => new Sanitizer({ attributes: ['data-x'] })).toThrow(TypeError)
@@ -83,9 +83,9 @@ describe('exports and the Sanitizer class', () => {
 
   test('constructor: strings, presets and non-dictionaries throw', () => {
     for (const c of ['default', 'other', 42, true, [], () => {}, new Date(), new Sanitizer(), new (class X {})()]) {
-      expect(() => new Sanitizer(c as unknown as PureSanitizerConfig), String(c)).toThrow(TypeError)
+      expect(() => new Sanitizer(c as unknown as SanitizerConfig), String(c)).toThrow(TypeError)
     }
-    expect(() => new Sanitizer(Object.create(null) as PureSanitizerConfig)).not.toThrow()
+    expect(() => new Sanitizer(Object.create(null) as SanitizerConfig)).not.toThrow()
   })
 })
 
@@ -111,8 +111,8 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     // ... so listing data-x conflicts under sanitizeUnsafe: per call, for a dictionary (§7 rule 9).
     expect(() => sanitizeUnsafe('<b>a</b>', { sanitizer: { attributes: ['data-x'] } })).toThrow(TypeError)
     // null is an empty dictionary, as in WebIDL.
-    expect(sanitize(html, { sanitizer: null as unknown as PureSanitizerConfig })).toBe(sanitize(html, { sanitizer: {} }))
-    expect(sanitizeUnsafe(html, { sanitizer: null as unknown as PureSanitizerConfig })).toBe(raw)
+    expect(sanitize(html, { sanitizer: null as unknown as SanitizerConfig })).toBe(sanitize(html, { sanitizer: {} }))
+    expect(sanitizeUnsafe(html, { sanitizer: null as unknown as SanitizerConfig })).toBe(raw)
   })
 
   test('a Sanitizer: its configuration (permissive defaults), plus "remove unsafe" for sanitize()', () => {
@@ -137,7 +137,7 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
   })
 
   test('both methods on one Sanitizer, in any order, never mutating it', () => {
-    const c: PureSanitizerConfig = { elements: ['p', 'script', { name: 'a', attributes: ['href', 'onclick'] }], comments: true, javascriptURLs: true }
+    const c: SanitizerConfig = { elements: ['p', 'script', { name: 'a', attributes: ['href', 'onclick'] }], comments: true, javascriptURLs: true }
     const input = '<p>a<script>x()</script><a href="javascript:x()" onclick="y()">b</a><!--c--></p>'
     const safeOut = '<p>a<a>b</a><!--c--></p>'
     const unsafeOut = '<p>a<script>x()</script><a href="javascript:x()" onclick="y()">b</a><!--c--></p>'
@@ -479,7 +479,7 @@ describe('get()', () => {
   })
 
   test('round trip: new Sanitizer(s.get()) has the same configuration and behavior', () => {
-    const configs: (PureSanitizerConfig | undefined)[] = [
+    const configs: (SanitizerConfig | undefined)[] = [
       undefined, {}, { removeElements: ['b'], removeAttributes: ['id'], replaceWithChildrenElements: ['i'] },
       { elements: ['p', { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }], $setAttributes: { rel: 'x' } }],
         attributes: ['title'], dataAttributes: false, $urls: { hosts: ['*.example.com'] } },
@@ -489,7 +489,7 @@ describe('get()', () => {
       const s = new Sanitizer(c)
       const t = new Sanitizer(s.get())
       expect(t.get(), JSON.stringify(c)).toEqual(s.get())
-      expect(new Sanitizer(JSON.parse(JSON.stringify(s.get())) as PureSanitizerConfig).get()).toEqual(s.get())
+      expect(new Sanitizer(JSON.parse(JSON.stringify(s.get())) as SanitizerConfig).get()).toEqual(s.get())
       expect(sanitize(html, { sanitizer: t })).toBe(sanitize(html, { sanitizer: s }))
       expect(sanitizeUnsafe(html, { sanitizer: t })).toBe(sanitizeUnsafe(html, { sanitizer: s }))
     }
@@ -661,7 +661,7 @@ describe('unknown keys throw, at every level (rule 4)', () => {
   })
 
   test('a known key with undefined is absent', () => {
-    expect(use({ elements: undefined, $urls: undefined } as unknown as PureSanitizerConfig).sanitize('<b>x</b>')).toBe('<b>x</b>')
+    expect(use({ elements: undefined, $urls: undefined } as unknown as SanitizerConfig).sanitize('<b>x</b>')).toBe('<b>x</b>')
   })
 })
 
@@ -691,7 +691,7 @@ describe('extension validation (TypeError)', () => {
     bad(style({ properties: { color: 'red' } }))
     bad(style({ properties: { color: [1] } }))
     bad(style({ properties: [], important: 'yes' }))
-    expect(() => use(style({ properties: ['color', '--Custom', '-webkit-box'], important: false }) as PureSanitizerConfig)).not.toThrow()
+    expect(() => use(style({ properties: ['color', '--Custom', '-webkit-box'], important: false }) as SanitizerConfig)).not.toThrow()
   })
 
   test('hosts must be hosts', () => {
@@ -724,8 +724,8 @@ describe('extension validation (TypeError)', () => {
   })
 
   test('null is an empty config, as in WebIDL', () => {
-    expect(use(null as unknown as PureSanitizerConfig).sanitize('<b onclick=x()>a</b><script>y</script>')).toBe(use({}).sanitize('<b onclick=x()>a</b><script>y</script>'))
-    expect(use(null as unknown as PureSanitizerConfig).sanitizeUnsafe('<b onclick=x()>a</b>')).toBe('<b onclick="x()">a</b>')
+    expect(use(null as unknown as SanitizerConfig).sanitize('<b onclick=x()>a</b><script>y</script>')).toBe(use({}).sanitize('<b onclick=x()>a</b><script>y</script>'))
+    expect(use(null as unknown as SanitizerConfig).sanitizeUnsafe('<b onclick=x()>a</b>')).toBe('<b onclick="x()">a</b>')
   })
 
   test('$setAttributes', () => {
@@ -952,7 +952,7 @@ describe('$setAttributes', () => {
 
 describe('$setAttributes outside "remove unsafe"', () => {
   const set = (name: string, attributes: Record<string, string>) => ({ elements: [{ name, $setAttributes: attributes }] })
-  const cases: [PureSanitizerConfig, string, string, string][] = [
+  const cases: [SanitizerConfig, string, string, string][] = [
     [set('a', { onclick: 'x()', title: 't' }), '<a>x</a>', '<a title="t">x</a>', '<a onclick="x()" title="t">x</a>'],
     [set('a', { ONLOAD: 'x()' }), '<a>x</a>', '<a>x</a>', '<a onload="x()">x</a>'],
     [set('a', { href: 'javascript:x()', rel: 'nofollow' }), '<a>x</a>', '<a rel="nofollow">x</a>', '<a href="javascript:x()" rel="nofollow">x</a>'],
@@ -995,7 +995,7 @@ describe('value rules follow the spec\'s list rules', () => {
 })
 
 describe('configs are JSON', () => {
-  const CONFIGS: PureSanitizerConfig[] = [
+  const CONFIGS: SanitizerConfig[] = [
     {},
     { elements: ['p', { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }], $setAttributes: { rel: 'nofollow' } }], attributes: ['title'] },
     { removeElements: ['b'], $urls: { schemes: ['https'], hosts: ['*.example.com'], protocolRelative: false } },
@@ -1006,7 +1006,7 @@ describe('configs are JSON', () => {
   test('a config survives JSON.parse(JSON.stringify()) with the same behavior, and is not modified', () => {
     for (const config of CONFIGS) {
       const json = JSON.stringify(config)
-      const copy = JSON.parse(json) as PureSanitizerConfig
+      const copy = JSON.parse(json) as SanitizerConfig
       const a = use(config)
       const c = use(copy)
       for (const html of INPUTS) {
@@ -1052,7 +1052,7 @@ const MXSS_EXTENSIONS = [
   '<form action="javascript:alert(1)"><button formaction="javascript:alert(1)">x</button></form>',
 ]
 
-const API_CONFIGS: [string, PureSanitizerConfig | undefined][] = [
+const API_CONFIGS: [string, SanitizerConfig | undefined][] = [
   ['default', undefined],
   ['extensions', {
     elements: ['p', 'a', 'img', 'b', 'i', 'form', 'button', { name: 'svg', namespace: SVG_NS }, { name: 'a', namespace: SVG_NS }, { name: 'text', namespace: SVG_NS },

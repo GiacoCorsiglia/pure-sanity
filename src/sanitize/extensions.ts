@@ -1,4 +1,4 @@
-// The `$` extensions of PureSanitizerConfig (docs/ARCHITECTURE.md, section 7):
+// The `$` extensions of SanitizerConfig (docs/ARCHITECTURE.md, section 7):
 // their types, validation, and the compiled forms the engine reads.
 //
 // A config goes through prepareConfig() (a modifier argument through
@@ -572,7 +572,7 @@ export interface PreparedConfig {
 }
 
 /**
- * Validate a PureSanitizerConfig object and split it into a plain WHATWG
+ * Validate a SanitizerConfig object and split it into a plain WHATWG
  * SanitizerConfig and its extensions (by list index, so they can be put
  * back on the canonical entries). Throws a TypeError on unknown keys at any
  * level and on invalid extensions; the spec's own checks run on the

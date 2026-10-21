@@ -4,7 +4,7 @@
 // the attributes listed there; MathML and SVG elements come from the table
 // in that section.
 
-import type { SanitizerAttributeNamespace, SanitizerConfig } from './config.ts'
+import type { SanitizerAttributeNamespace, SpecSanitizerConfig } from './config.ts'
 
 export const HTML_NS = 'http://www.w3.org/1999/xhtml'
 export const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -75,7 +75,7 @@ const DEFAULT_ATTRIBUTES: readonly string[] = [
  * (a fresh object per call: canonicalization mutates its input's clone, and
  * callers may keep the result).
  */
-export function builtinSafeDefaultConfig(): SanitizerConfig {
+export function builtinSafeDefaultConfig(): SpecSanitizerConfig {
   const attr = (name: string): SanitizerAttributeNamespace => ({ name, namespace: null })
   const rows = (ns: string, list: readonly ElementRow[]) =>
     list.map(([name, attrs]) => ({ name, namespace: ns, attributes: attrs.map(attr) }))

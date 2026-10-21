@@ -22,8 +22,8 @@ import {
   storedAttributeName, storedElement, storedElementName, storedPI,
 } from './sanitize/stored.ts'
 
-// Reachable through PureSanitizerConfig; the package entry exports only
-// Sanitizer, sanitize, sanitizeUnsafe, PureSanitizerConfig and SanitizeOptions.
+// Reachable through SanitizerConfig; the package entry exports only
+// Sanitizer, sanitize, sanitizeUnsafe, SanitizerConfig and SanitizeOptions.
 export type { Pattern, StylePolicy, UrlPolicy, ValueRule } from './sanitize/extensions.ts'
 import type { UrlPolicy, ValueRule } from './sanitize/extensions.ts'
 
@@ -37,7 +37,7 @@ export type SanitizerAttribute = string | { name: string; namespace?: string | n
 export type SanitizerPI = string | { target: string }
 
 /** WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. */
-export interface PureSanitizerConfig {
+export interface SanitizerConfig {
   // ---- WHATWG SanitizerConfig ----
   elements?: PureElementWithAttributes[]
   removeElements?: SanitizerElement[]
@@ -100,7 +100,7 @@ export interface SanitizeOptions {
    * sanitizes nothing (parse and serialize only). Anything else throws a
    * TypeError.
    */
-  sanitizer?: Sanitizer | PureSanitizerConfig | undefined
+  sanitizer?: Sanitizer | SanitizerConfig | undefined
   /**
    * The element the output will be inserted into (HTML namespace): the
    * fragment is parsed as its children (the HTML fragment parsing
@@ -180,7 +180,7 @@ export class Sanitizer {
    * javascript: URLs), as `new Sanitizer({})` does. No argument: the
    * built-in safe default config. `null` is `{}`, as WebIDL converts it.
    */
-  constructor(config?: PureSanitizerConfig) {
+  constructor(config?: SanitizerConfig) {
     if (config === undefined) {
       this.#config = null
       return
@@ -190,8 +190,8 @@ export class Sanitizer {
   }
 
   /** The configuration: canonical, lists sorted, `$` members included; a fresh copy. */
-  get(): PureSanitizerConfig {
-    return exportConfig(this.#config ?? builtinDefault()) as PureSanitizerConfig
+  get(): SanitizerConfig {
+    return exportConfig(this.#config ?? builtinDefault()) as SanitizerConfig
   }
 
   /**

@@ -12,7 +12,7 @@
 
 import fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
-import { Sanitizer, sanitize, sanitizeUnsafe, type PureSanitizerConfig, type SanitizeOptions } from '../src/index.ts'
+import { Sanitizer, sanitize, sanitizeUnsafe, type SanitizerConfig, type SanitizeOptions } from '../src/index.ts'
 import type { UrlPolicy, ValueRule } from '../src/sanitizer.ts'
 import { CssParser, CssTokenKind as K, ItemKind, ITEM_STRIDE } from '../src/css/index.ts'
 import { EVENT_HANDLER_ATTRIBUTES, SAFE_BASELINE_REMOVE_ELEMENTS } from '../src/sanitize/constants.ts'
@@ -110,7 +110,7 @@ const elementEntry = fc.tuple(fc.constantFrom(...ELEMENTS), fc.option(attrList),
   }))
 const FOREIGN = [{ name: 'svg', namespace: SVG_NS }, { name: 'a', namespace: SVG_NS }, { name: 'image', namespace: SVG_NS }, { name: 'rect', namespace: SVG_NS },
   { name: 'set', namespace: SVG_NS }, { name: 'animate', namespace: SVG_NS }, { name: 'math', namespace: MATHML_NS }, { name: 'mi', namespace: MATHML_NS }]
-const configArbitrary: fc.Arbitrary<PureSanitizerConfig> = fc.record({
+const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc.record({
   elements: fc.option(fc.tuple(fc.uniqueArray(elementEntry, { maxLength: 10, selector: (e) => (typeof e === 'string' ? e : e.name) }), fc.subarray(FOREIGN))
     .map(([html, foreign]) => [...html, ...foreign])),
   attributes: fc.option(fc.tuple(attrList, fc.subarray([{ name: 'href', namespace: XLINK_NS }, 'fill', 'mask', 'attributeName', 'to'])).map(([a, b]) => [...a, ...b])),
@@ -126,11 +126,11 @@ const configArbitrary: fc.Arbitrary<PureSanitizerConfig> = fc.record({
     if (r.dataAttributes !== null) c.dataAttributes = r.dataAttributes
   }
   if (r.$urls !== null) c.$urls = r.$urls
-  return c as PureSanitizerConfig
+  return c as SanitizerConfig
 })
 
 /** configArbitrary with 'javascript' added to some `schemes` lists ($urls, url rules, style rules' urls). */
-const unsafeConfigArbitrary: fc.Arbitrary<PureSanitizerConfig> = fc.tuple(configArbitrary, fc.integer({ min: 0, max: 0x3fffffff })).map(([config, mask]) => {
+const unsafeConfigArbitrary: fc.Arbitrary<SanitizerConfig> = fc.tuple(configArbitrary, fc.integer({ min: 0, max: 0x3fffffff })).map(([config, mask]) => {
   const c = structuredClone(config)
   let i = 0
   const visit = (v: unknown): void => {
@@ -156,7 +156,7 @@ interface Governing {
 const URL_SINGLE = new Set(['href', 'src', 'action', 'formaction', 'cite', 'poster', 'background', 'longdesc', 'data', 'codebase', 'manifest', 'dynsrc', 'lowsrc', 'classid', 'icon'])
 const PRESENTATION = new Set(['fill', 'stroke', 'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'cursor'])
 
-function governing(c: PureSanitizerConfig, elNs: string, el: string, attrNs: string | null, attr: string): Governing {
+function governing(c: SanitizerConfig, elNs: string, el: string, attrNs: string | null, attr: string): Governing {
   const sameAttr = (a: unknown) => (typeof a === 'string' ? attrNs === null && a === attr : (a as { name: string }).name === attr && ((a as { namespace?: string | null }).namespace ?? null) === attrNs)
   const entry = c.elements?.find((e) => typeof e !== 'string' && e.name === el && (e.namespace ?? HTML_NS) === elNs)
   let rule: ValueRule | undefined
@@ -269,7 +269,7 @@ const ATTR_NS_URI = (t: Tree, i: number) => {
 }
 
 /** Violations of the config's URL and style policies in a reparsed tree. */
-function policyViolations(c: PureSanitizerConfig, t: Tree): string[] {
+function policyViolations(c: SanitizerConfig, t: Tree): string[] {
   const found: string[] = []
   walk(t, (n) => {
     const elNs = NAMESPACE_URI[t.ns[n]!]!
@@ -351,9 +351,9 @@ type Options = Omit<SanitizeOptions, 'sanitizer'>
  * Sanitizer (the permissive defaults, so sanitize() keeps the most), or,
  * when only the restrictive defaults make c valid, the dictionary path.
  */
-function compile(safe: boolean, c: PureSanitizerConfig): { sanitize(html: string, options?: Options): string } | undefined {
+function compile(safe: boolean, c: SanitizerConfig): { sanitize(html: string, options?: Options): string } | undefined {
   const run = safe ? sanitize : sanitizeUnsafe
-  let sanitizer: Sanitizer | PureSanitizerConfig
+  let sanitizer: Sanitizer | SanitizerConfig
   try {
     sanitizer = new Sanitizer(c)
   } catch (e) {
@@ -448,7 +448,7 @@ describe('public API properties', () => {
 
   test('the oracle sees what it checks', () => {
     // Guard against a vacuous oracle: unsanitized markup does violate the policies.
-    const c: PureSanitizerConfig = { attributes: ['href', { name: 'style', $value: { type: 'style', properties: ['color'] } }], $urls: { schemes: ['https'], hosts: ['a.example'] } }
+    const c: SanitizerConfig = { attributes: ['href', { name: 'style', $value: { type: 'style', properties: ['color'] } }], $urls: { schemes: ['https'], hosts: ['a.example'] } }
     expect(policyViolations(c, b.parseFragment('<a href="http://a.example/">x</a><a href="https://evil.example/">y</a><a href="&#106;avascript:x">z</a>', 'body'))).toHaveLength(3)
     expect(policyViolations(c, b.parseFragment('<p style="color:red;margin:0;background:url(https://evil.example/)">x</p>', 'body'))).toHaveLength(3)
     expect(unsafeContent(b.parseFragment('<a href=" java\tscript:x" onclick=y>x</a><svg><set attributeName="z:href"></set></svg><script></script>', 'body'))).toHaveLength(4)

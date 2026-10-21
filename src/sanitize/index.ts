@@ -17,7 +17,7 @@ export type {
   IdlSanitizerConfig,
   SanitizerAttribute,
   SanitizerAttributeNamespace,
-  SanitizerConfig,
+  SpecSanitizerConfig,
   SanitizerElement,
   SanitizerElementNamespace,
   SanitizerElementNamespaceWithAttributes,

@@ -73,7 +73,7 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    replace or remove it with the entry, never touch `$urls` (§7 rule 14).
    The only exports of `pure-sanity`, its only entry point, are
    `Sanitizer`, `sanitize`, `sanitizeUnsafe` and the types
-   `PureSanitizerConfig`, `SanitizeOptions` (the parser is internal; no
+   `SanitizerConfig`, `SanitizeOptions` (the parser is internal; no
    parser subpath). `SanitizeOptions.context` is a closed list (`body`, `html`, `form`,
    `table`, `caption`, `colgroup`, `tbody`, `thead`, `tfoot`, `tr`, `td`,
    `th`, `select`, `template`, `textarea`, `title`, `script`; other values

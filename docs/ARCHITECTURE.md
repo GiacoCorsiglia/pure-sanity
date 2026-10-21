@@ -590,7 +590,7 @@ Findings and deviations (round trip):
 Section 7 is the spec; this is how it is built and what it found.
 
 - **Entry points.** `src/index.ts` exports `Sanitizer`, `sanitize`,
-  `sanitizeUnsafe` and the types `PureSanitizerConfig` and `SanitizeOptions`,
+  `sanitizeUnsafe` and the types `SanitizerConfig` and `SanitizeOptions`,
   nothing else;
   `src/parser-entry.ts` (`parseFragment`, `parseDocument`, `dumpTree`, the
   arena tree and DOM types, `NotImplementedError`) was the experimental
@@ -889,7 +889,7 @@ suite, minus the features listed as unsupported below.
 **Superseded in part by section 7.** Drop-in compatibility presets for
 sanitize-html and DOMPurify are no longer a goal; the goal is the same
 functionality, minus what makes them slow (callbacks), through the
-`PureSanitizerConfig` `$` extensions. Option names below (`dangerously…`,
+`SanitizerConfig` `$` extensions. Option names below (`dangerously…`,
 `allowedStyles`, …) are replaced by section 7's.
 
 #### CSS (`src/css/`)
@@ -1186,9 +1186,9 @@ contents), we follow it rather than add an option.
 ```ts
 // The package's exports, all of them:
 export class Sanitizer {                          // ≙ the browser's Sanitizer
-  constructor(config?: PureSanitizerConfig)       // "set a configuration" (permissive defaults; TypeError if invalid);
+  constructor(config?: SanitizerConfig)           // "set a configuration" (permissive defaults; TypeError if invalid);
                                                   // no argument: the built-in safe default config
-  get(): PureSanitizerConfig                      // canonical, lists sorted, `$` data included; a fresh copy
+  get(): SanitizerConfig                          // canonical, lists sorted, `$` data included; a fresh copy
   allowElement(element: PureElementWithAttributes): boolean
   removeElement(element: SanitizerElement): boolean
   replaceElementWithChildren(element: SanitizerElement): boolean
@@ -1203,13 +1203,13 @@ export class Sanitizer {                          // ≙ the browser's Sanitizer
 }
 export function sanitize(html: string, options?: SanitizeOptions): string        // ≙ Element.setHTML
 export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // ≙ Element.setHTMLUnsafe
-export type { PureSanitizerConfig, SanitizeOptions }
+export type { SanitizerConfig, SanitizeOptions }
 
 export interface SanitizeOptions {
   /** ≙ SetHTMLOptions.sanitizer, minus the 'default' preset: a Sanitizer, or a config
    *  dictionary (validated and compiled per call). Absent: sanitize() uses the built-in
    *  safe default config, sanitizeUnsafe() sanitizes nothing. Anything else throws. */
-  sanitizer?: Sanitizer | PureSanitizerConfig
+  sanitizer?: Sanitizer | SanitizerConfig
   /** The element the output will be inserted into (default 'body'). Any other
    *  element (div, p, li, custom elements, …) parses exactly like 'body', so use 'body'.
    *  'script': sanitize() gives '', sanitizeUnsafe() the input as script text. */
@@ -1218,7 +1218,7 @@ export interface SanitizeOptions {
 }
 
 /** WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. */
-export interface PureSanitizerConfig {
+export interface SanitizerConfig {
   // ---- WHATWG SanitizerConfig ----
   elements?: PureElementWithAttributes[]
   removeElements?: SanitizerElement[]
@@ -1239,7 +1239,7 @@ export interface PureSanitizerConfig {
 }
 
 // The types below are defined in src/sanitizer.ts and src/sanitize/extensions.ts
-// but not exported from the package: reach them as PureSanitizerConfig[...].
+// but not exported from the package: reach them as SanitizerConfig[...].
 
 type PureElementWithAttributes =
   | string
@@ -1491,7 +1491,7 @@ sanitizeUnsafe(html, { sanitizer: embeds })
 ```
 
 Entry points: `pure-sanity` exports only `Sanitizer`, `sanitize`,
-`sanitizeUnsafe` and the types `PureSanitizerConfig` and `SanitizeOptions`,
+`sanitizeUnsafe` and the types `SanitizerConfig` and `SanitizeOptions`,
 and is the package's only entry point. The parser is internal
 (`src/parser-entry.ts`, used by tests, benchmarks and fuzzers). An
 experimental `pure-sanity/parser` subpath shipped in step 5 and was removed

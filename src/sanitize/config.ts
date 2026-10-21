@@ -50,7 +50,8 @@ export type SanitizerElementWithAttributes = string | SanitizerElementNamespaceW
 export type SanitizerAttribute = string | SanitizerAttributeNamespace
 export type SanitizerPI = string | SanitizerProcessingInstruction
 
-export interface SanitizerConfig {
+/** The WHATWG SanitizerConfig dictionary, without our `$` extensions (the public type is SanitizerConfig in src/sanitizer.ts). */
+export interface SpecSanitizerConfig {
   elements?: SanitizerElementWithAttributes[] | undefined
   removeElements?: SanitizerElement[] | undefined
   replaceWithChildrenElements?: SanitizerElement[] | undefined

@@ -36,7 +36,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import fc from 'fast-check'
 import { chromium, firefox, webkit, type BrowserContext, type BrowserType, type CDPSession, type Page } from 'playwright'
-import { Sanitizer, sanitize, sanitizeUnsafe, type PureSanitizerConfig, type SanitizeOptions } from '../src/index.ts'
+import { Sanitizer, sanitize, sanitizeUnsafe, type SanitizerConfig, type SanitizeOptions } from '../src/index.ts'
 import { seededHtmlArbitrary } from '../test/support/html-arbitrary.ts'
 import { MXSS } from '../test/support/mxss.ts'
 
@@ -87,7 +87,7 @@ const VECTORS = [
   `<svg><image href=x onerror=${JS}></image></svg>`,
 ]
 
-const EXTENSIONS: PureSanitizerConfig = {
+const EXTENSIONS: SanitizerConfig = {
   elements: ['p', 'img', 'b', 'i', 'form', 'button', 'details', 'video', 'iframe', 'div', 'span',
     { name: 'svg', namespace: 'http://www.w3.org/2000/svg' }, { name: 'a', namespace: 'http://www.w3.org/2000/svg' },
     { name: 'text', namespace: 'http://www.w3.org/2000/svg' }, { name: 'set', namespace: 'http://www.w3.org/2000/svg' },

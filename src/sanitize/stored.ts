@@ -42,7 +42,7 @@ function attachElement(e: StoredElement, p: PreparedElement): StoredElement {
 }
 
 /**
- * Validate a PureSanitizerConfig, canonicalize it with the given defaults
+ * Validate a SanitizerConfig, canonicalize it with the given defaults
  * ("set a configuration": permissive for a Sanitizer and setHTMLUnsafe,
  * restrictive for setHTML's dictionary) and check it (TypeError).
  */

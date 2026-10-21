@@ -9,7 +9,7 @@
 // test/sanitizer-api-wpt.test.ts.)
 
 import { describe, expect, test } from 'vitest'
-import { Sanitizer, sanitize, sanitizeUnsafe, type PureSanitizerConfig } from '../src/index.ts'
+import { Sanitizer, sanitize, sanitizeUnsafe, type SanitizerConfig } from '../src/index.ts'
 import { TreeBuilder, dumpArena } from '../src/tree/index.ts'
 
 const HTML_NS = 'http://www.w3.org/1999/xhtml'
@@ -17,9 +17,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 const MATHML_NS = 'http://www.w3.org/1998/Math/MathML'
 
 /** setHTML(html, { sanitizer }) (no options when sanitizer is undefined). */
-const safe = (html: string, sanitizer?: unknown) => sanitize(html, sanitizer === undefined ? undefined : { sanitizer: sanitizer as PureSanitizerConfig })
-const unsafe = (html: string, sanitizer?: unknown) => sanitizeUnsafe(html, sanitizer === undefined ? undefined : { sanitizer: sanitizer as PureSanitizerConfig })
-const sanitizerObject = (c?: unknown) => new Sanitizer(c as PureSanitizerConfig)
+const safe = (html: string, sanitizer?: unknown) => sanitize(html, sanitizer === undefined ? undefined : { sanitizer: sanitizer as SanitizerConfig })
+const unsafe = (html: string, sanitizer?: unknown) => sanitizeUnsafe(html, sanitizer === undefined ? undefined : { sanitizer: sanitizer as SanitizerConfig })
+const sanitizerObject = (c?: unknown) => new Sanitizer(c as SanitizerConfig)
 
 describe('sanitizer-boolean-defaults.html', () => {
   test('comments', () => {
@@ -171,9 +171,9 @@ describe('sanitizer-inert-document.html (as output)', () => {
 
 describe('sanitizer-config.html (validity: new Sanitizer() and the dictionary path throw TypeError)', () => {
   const bad = (c: unknown) => {
-    expect(() => new Sanitizer(c as PureSanitizerConfig), JSON.stringify(c)).toThrow(TypeError)
-    expect(() => sanitize('', { sanitizer: c as PureSanitizerConfig }), JSON.stringify(c)).toThrow(TypeError)
-    expect(() => sanitizeUnsafe('', { sanitizer: c as PureSanitizerConfig }), JSON.stringify(c)).toThrow(TypeError)
+    expect(() => new Sanitizer(c as SanitizerConfig), JSON.stringify(c)).toThrow(TypeError)
+    expect(() => sanitize('', { sanitizer: c as SanitizerConfig }), JSON.stringify(c)).toThrow(TypeError)
+    expect(() => sanitizeUnsafe('', { sanitizer: c as SanitizerConfig }), JSON.stringify(c)).toThrow(TypeError)
   }
   const DUPLICATE_NAMES: [unknown, unknown][] = [
     ['', ''],
@@ -190,7 +190,7 @@ describe('sanitizer-config.html (validity: new Sanitizer() and the dictionary pa
 
   test('constructor', () => {
     // null: WebIDL reads it as an empty dictionary ("Sanitizer constructor with null as config").
-    for (const c of [undefined, {}, null as unknown as PureSanitizerConfig]) {
+    for (const c of [undefined, {}, null as unknown as SanitizerConfig]) {
       const sanitizer = new Sanitizer(c)
       expect(sanitize('<b>x</b>', { sanitizer })).toBe('<b>x</b>')
       expect(sanitizeUnsafe('<b>x</b>', { sanitizer })).toBe('<b>x</b>')

@@ -301,6 +301,15 @@ const NAVIGATING: [string, string, string, string | null][] = [
   ['a', SVG_NS, 'href', null], ['a', SVG_NS, 'href', XLINK_NS],
 ]
 
+/**
+ * The spec's "contains a javascript: URL", plus [stricter]: a value the URL
+ * parser fails on that starts with "javascript:" as the parser reads it.
+ */
+function javascriptScheme(value: string): boolean {
+  const v = value.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '').replace(/[\t\n\r]/g, '')
+  return containsJavascriptURL(value) || (!URL.canParse(value) && v.toLowerCase().startsWith('javascript:'))
+}
+
 /** "Sanitizer config allows an attribute" (plus the safe methods' unlisted "on*" rule). */
 function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: string, el: string, elNs: string | null, dropOn: boolean): boolean {
   const local = c.elements?.find((e) => sameName(e, el, elNs))
@@ -316,8 +325,8 @@ function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: 
     if (dropOn && ns === null && name.startsWith('on')) return false
   }
   if (c.javascriptURLs) return true
-  if (NAVIGATING.some(([e, en, a, an]) => e === el && en === elNs && a === name && an === ns) && containsJavascriptURL(value)) return false
-  if (elNs === MATHML_NS && name === 'href' && (ns === null || ns === XLINK_NS) && containsJavascriptURL(value)) return false
+  if (NAVIGATING.some(([e, en, a, an]) => e === el && en === elNs && a === name && an === ns) && javascriptScheme(value)) return false
+  if (elNs === MATHML_NS && name === 'href' && (ns === null || ns === XLINK_NS) && javascriptScheme(value)) return false
   if (elNs === SVG_NS && ['animate', 'animateTransform', 'set'].includes(el) && name === 'attributeName' && ns === null && /^(?:[^:]*:)?href$/.test(value)) return false
   return true
 }

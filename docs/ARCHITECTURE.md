@@ -353,9 +353,9 @@ element creation, but Noah's Ark still compares the *parsed* attributes.
   element actions by (namespace, TagId) in a `Uint16Array` plus a range-hashed
   `NameTable` for unknown names; attribute ids from the adjusted-name id or
   the hashed raw name; global list flags in a `Uint8Array`, per-element
-  lists as an element × attribute flag matrix; values materialized only for
-  URL attributes that pass a cheap `javascript:` scan, then checked with the
-  built-in `URL` parser), `parserSanitizer(sanitizer, safe)`.
+  lists as an element × attribute flag matrix; the `javascript:` URL check
+  scans the value in place for the scheme prefix as the URL parser reads it,
+  nothing materialized), `parserSanitizer(sanitizer, safe)`.
 - Tests: `test/sanitizer-wpt.test.ts` runs every WPT sanitizer-api `.dat`
   case (222, incl. the `TypeError` ones) and the fragment-parsing inline
   cases of six `.html` runners (basic-filtering, javascript-url, Noah's Ark,
@@ -391,9 +391,18 @@ Findings and deviations (sanitizer):
 - The default config's HTML elements are the 75 the spec marks Default,
   including `sup` (the hand-extracted list this section had missed it; the
   spec defines `sub` and `sup` together).
-- `javascript:` URL check is exact: a value whose scheme is `javascript`
-  but fails the URL parser (e.g. `javascript://exa mple/`) is kept, as the
-  spec says (it can't navigate).
+- [stricter] `javascript:` URL check: wherever `javascript:` URLs are
+  removed (`javascriptURLs` false, so always in `sanitize()`), a URL
+  attribute the check covers (the navigating URL attributes above, SVG
+  `a` `href`/`xlink:href`, MathML `href`/`xlink:href`) is also removed when
+  its value fails the URL parser but starts with `javascript:` as the
+  parser reads it (leading C0 controls and spaces stripped, ASCII tabs and
+  newlines removed anywhere, ASCII case-insensitive), e.g.
+  `javascript://exa mple/%0Aalert(1)`. The spec keeps such a value ("contains
+  a javascript: URL" needs a parsed URL; WHATWG browsers don't navigate to
+  it), but lenient consumers (old browsers, email clients, webviews) might
+  run it. Other unparsable URLs (`https://exa mple/`) are kept;
+  `sanitizeUnsafe()` with `javascriptURLs: true` keeps everything.
 - Two spec checks are approximated, unreachable as far as we can tell:
   "map[belowNode] exists" is `SANITIZE_REPLACE` (a replaced template has
   the flag but no entry; templates push a formatting marker, so none can be
@@ -1355,7 +1364,11 @@ Rules:
    throws a `TypeError`.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
-   (the WPT runner checks this), modulo the serializer's decided defaults.
+   (the WPT runner checks this), modulo the serializer's decided defaults
+   and one [stricter] deviation: where `javascript:` URLs are removed, so
+   are URL attribute values the URL parser fails on that start with
+   `javascript:` as it reads them (e.g. `javascript://exa mple/%0Aalert(1)`;
+   section 3, "Findings and deviations (sanitizer)").
 3. **Extensions only restrict, except `$setAttributes`.** `$urls` and
    `$value` only remove attributes, tokens or declarations the spec config
    would keep. `$setAttributes` adds content; `sanitize` silently skips the

@@ -2,9 +2,8 @@
 // parser sanitizer hooks (ParserSanitizer) read while parsing: per
 // (namespace, TagId) element actions, hashed tables for other element and
 // attribute names, and per-element attribute lists as a flag matrix. A
-// decision costs a few typed-array reads; nothing is materialized except
-// attribute values that may hold a javascript: URL, and only once a cheap
-// scan says they might.
+// decision costs a few typed-array reads; the spec's javascript: URL check
+// is a scan of the value in place, nothing is materialized for it.
 //
 // The algorithms are the spec's "get the sanitizer action for an element
 // name" and "sanitizer config allows an attribute" (whatwg/html de953a7),
@@ -18,6 +17,14 @@
 //   when its name starts with "on", so event handlers the built-in list
 //   doesn't know can't get through. Non-standard attributes like
 //   `onboarding` are dropped too unless a list names them.
+// - [stricter] Where javascript: URLs are removed (javascriptURLs false,
+//   always in sanitize()), a URL attribute is also removed when its value
+//   fails the URL parser but starts with "javascript:" as the parser would
+//   read it (leading C0 controls and spaces stripped, ASCII tabs and
+//   newlines removed, ASCII case-insensitive), e.g.
+//   `javascript://exa mple/%0Aalert(1)`. The spec keeps it ("contains a
+//   javascript: URL" needs a parsed URL) since WHATWG browsers don't
+//   navigate to unparsable URLs, but lenient consumers might run it.
 //
 // The `$` extensions (./extensions.ts) compile into the same tables: a flag
 // per attribute id says whether an allowed attribute needs a value rule or a
@@ -174,12 +181,13 @@ function animatesHref(t: Tree, start: number, end: number, inBuf: boolean): bool
 const JAVASCRIPT = 'javascript:'
 
 /**
- * Could the value range be a javascript: URL? The basic URL parser strips
- * leading C0 controls and spaces and removes ASCII tabs and newlines
- * anywhere, then reads the scheme up to ":" (ASCII case-insensitively). A
- * cheap scan, before materializing the value for the real check.
+ * Does the value range start with "javascript:" as the basic URL parser
+ * reads it? The parser strips leading C0 controls and spaces and removes
+ * ASCII tabs and newlines anywhere, then reads the scheme up to ":" (ASCII
+ * case-insensitively). True for every value that "contains a javascript:
+ * URL" and also for those the parser fails on ([stricter], see the header).
  */
-function mayBeJavascriptURL(t: Tree, start: number, end: number, inBuf: boolean): boolean {
+function startsWithJavascriptScheme(t: Tree, start: number, end: number, inBuf: boolean): boolean {
   let i = start
   while (i < end && charAt(t, i, inBuf) <= 0x20) i++
   for (let k = 0; k < JAVASCRIPT.length; i++) {
@@ -193,9 +201,13 @@ function mayBeJavascriptURL(t: Tree, start: number, end: number, inBuf: boolean)
   return true
 }
 
-/** "Contains a javascript: URL": the basic URL parser succeeds and the scheme is "javascript". */
+/**
+ * The spec's "contains a javascript: URL": the basic URL parser succeeds and
+ * the scheme is "javascript". Not used by the compiled check, which is
+ * stricter (startsWithJavascriptScheme); kept for the tests' spec transcription.
+ */
 export function containsJavascriptURL(value: string): boolean {
-  // URL.canParse runs the basic URL parser with no base; the scheme check is mayBeJavascriptURL's.
+  // URL.canParse runs the basic URL parser with no base.
   if (!URL.canParse(value)) return false
   return new URL(value).protocol === 'javascript:'
 }
@@ -583,9 +595,9 @@ export class CompiledSanitizer implements ParserSanitizer {
       url = id === A_HREF || id === A_XLINK_HREF
     }
     if (!url) return true
-    const vs = at[r + 2]!
-    const inBuf = (f & ATTR_VALUE_IN_BUF) !== 0
-    return !(mayBeJavascriptURL(t, vs, at[r + 3]!, inBuf) && containsJavascriptURL(t.attrValue(i)))
+    // [stricter]: not just "contains a javascript: URL" (containsJavascriptURL),
+    // which needs the URL parser to succeed; any value with that scheme prefix.
+    return !startsWithJavascriptScheme(t, at[r + 2]!, at[r + 3]!, (f & ATTR_VALUE_IN_BUF) !== 0)
   }
 
   /**

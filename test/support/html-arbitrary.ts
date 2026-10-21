@@ -27,7 +27,7 @@ const ATTR_NAMES = [
 ]
 
 const ATTR_VALUES = [
-  '', 'x', 'javascript:alert(1)', ' JaVaScRiPt:x', 'text/html', 'application/xhtml+xml', 'hidden',
+  '', 'x', 'javascript:alert(1)', ' JaVaScRiPt:x', 'java\tscript://exa mple/', 'text/html', 'application/xhtml+xml', 'hidden',
   'http://www.w3.org/1999/xhtml', '&quot;', '"><img src=x onerror=alert(1)>', '</style><img>',
 ]
 

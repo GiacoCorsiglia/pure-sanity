@@ -136,6 +136,35 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     expect(sanitize(js, { sanitizer: new Sanitizer({ elements: [{ name: 'a', attributes: ['href'] }] }) })).toBe('<a>a</a>')
   })
 
+  test('[stricter] unparsable URLs with the javascript scheme are removed too', () => {
+    // The spec keeps these ("contains a javascript: URL" needs the URL parser to succeed).
+    const values = ['javascript://exa mple/%0Aalert(1)', ' \u0001\u001fjavascript://exa mple/', 'java\tscr\nipt://exa mple/',
+      'JaVa\rScRiPt://exa mple/', '\u0002JAVASCRIPT://exa mple/\u0001 ']
+    const cases: [string, string][] = [['a', 'href'], ['area', 'href'], ['form', 'action'], ['button', 'formaction'], ['input', 'formaction']]
+    const allowed = { elements: cases.map(([e, a]) => ({ name: e, attributes: [a] })).concat({ name: 'svg', attributes: [] }) }
+    for (const v of values) {
+      expect(URL.canParse(v), JSON.stringify(v)).toBe(false)
+      const esc = v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+      for (const [e, a] of cases) {
+        const input = `<${e} ${a}="${esc}">`
+        expect(sanitize(input), input).not.toContain(a)
+        expect(sanitize(input, { sanitizer: allowed }), input).not.toContain(a)
+      }
+      expect(sanitize(`<svg><a href="${esc}"></a><a xlink:href="${esc}"></a></svg>`)).toBe('<svg><a></a><a></a></svg>')
+      expect(sanitize(`<math><mi href="${esc}">x</mi></math>`)).toBe('<math><mi>x</mi></math>')
+      // sanitizeUnsafe honors javascriptURLs: true (and removes them without it).
+      const html = `<a href="${esc}">x</a>`
+      expect(sanitizeUnsafe(html, { sanitizer: { javascriptURLs: true } })).toBe(sanitizeUnsafe(html))
+      expect(sanitizeUnsafe(html, { sanitizer: { javascriptURLs: true } })).toContain('href=')
+      expect(sanitizeUnsafe(html, { sanitizer: { elements: [{ name: 'a', attributes: ['href'] }], javascriptURLs: false } })).toBe('<a>x</a>')
+    }
+    expect(sanitize('<a href="javascript://exa mple/%0Aalert(1)">x</a>')).toBe('<a>x</a>')
+    // Unparsable URLs with other schemes, or without a javascript: prefix, are kept.
+    expect(sanitize('<a href="https://exa mple/">x</a>')).toBe('<a href="https://exa mple/">x</a>')
+    expect(sanitize('<a href="java script://exa mple/">x</a>')).toBe('<a href="java script://exa mple/">x</a>')
+    expect(sanitize('<a href="xjavascript://exa mple/">x</a>')).toBe('<a href="xjavascript://exa mple/">x</a>')
+  })
+
   test('both methods on one Sanitizer, in any order, never mutating it', () => {
     const c: SanitizerConfig = { elements: ['p', 'script', { name: 'a', attributes: ['href', 'onclick'] }], comments: true, javascriptURLs: true }
     const input = '<p>a<script>x()</script><a href="javascript:x()" onclick="y()">b</a><!--c--></p>'

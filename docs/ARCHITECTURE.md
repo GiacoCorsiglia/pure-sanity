@@ -294,8 +294,12 @@ is documented as unsafe where it is.
 2. **Content patching is neutralized.** The `for` attribute is always removed
    from `<template>`, and processing instructions are always dropped from the
    output. The parser keeps implementing content patching per spec; sanitized
-   output just can never trigger it. (No browser ships it yet, and it moves
-   content out of inert templates into the live page.)
+   output just can never trigger it. (The current HTML spec parses PIs, added
+   with content patching in 2025; no browser ships it yet, so today's
+   browsers would reparse a PI as a bogus comment and the round trip would
+   break; and patching moves content out of inert templates into the live
+   page.) Dropping PIs is a decided default, the reason for the 11
+   processing-instruction runs in the WPT ratchet.
 3. **`<selectedcontent>` is emitted empty.** The parser keeps the spec's
    behavior of cloning the selected option into it; the serializer drops its
    children, and browsers repopulate it themselves. Avoids a spec-vs-Chromium
@@ -409,9 +413,9 @@ Findings and deviations (sanitizer):
   below newElement), and the adoption agency's host-including ancestor
   check doesn't cross from template contents to their template (contents
   fragments don't link to their host).
-- Not implemented: the `Sanitizer` class's modifier methods and `get()`
-  (only what "remove unsafe" needs), document parsing with a sanitizer
+- Not implemented: document parsing with a sanitizer
   (`Document.parseHTML`), declarative shadow roots, the `is` attribute.
+  (The `Sanitizer` class's `get()` and modifier methods came with step 5.)
 
 - `src/serialize/` (step 3 of the original list): spec fragment
   serialization plus sanitize mode; see "4. Serializer" for the design,
@@ -429,7 +433,7 @@ Findings and deviations (sanitizer):
   types), the `$`
   extensions compiled into the engine (`src/sanitize/extensions.ts`,
   `src/sanitize/compile.ts`), the CSS filter wired in for style values, the
-  parser moved to `pure-sanity/parser`, the execution oracle. See "Public
+  execution oracle (the parser is internal, `src/parser-entry.ts`). See "Public
   API (step 5): implementation" below for the design, deviations, tests and
   numbers.
 
@@ -714,7 +718,7 @@ Tests:
   Trusted Types.
   `sethtml-noscript.html` shows the serializer's noscript rule: raw text
   with `<` is dropped (`<noscript></noscript>y`).
-- `test/api.test.ts` (251): the class, each modifier's spec behavior and
+- `test/api.test.ts` (257): the class, each modifier's spec behavior and
   return value, `get()` (sorting, copies, round trips), the `sanitizer`
   option's kinds and their defaults, brand checks, cache invalidation, the
   extension-vs-modifier rules, the context option (each
@@ -922,8 +926,12 @@ The plan, as approved:
 - `url()`, `image-set()` and friends go through the same URL scheme/host policy
   as `href` (sanitize-html: "URLs in inline styles are NOT filtered by any
   mechanism other than your regular expression").
-- `<style>` elements stay dropped; stylesheet sanitizing (selectors, at-rules,
-  attribute-selector exfiltration) is out of scope unless requested.
+- `<style>` elements follow the spec: removed unless the config allows them
+  (the built-in default config does not); an allowed `<style>` keeps its
+  content unchanged in both methods (only the serializer's raw-text rule,
+  section 4, applies). Stylesheet sanitizing (selectors, at-rules,
+  attribute-selector exfiltration) is not a spec feature and is out of scope
+  unless requested.
 - Options: sanitize-html-compatible `allowedStyles` (per-tag regex lists, `*`
   inherited; regexes run on the parsed value) and `allowedClasses` (incl. globs
   and regexes).
@@ -934,8 +942,9 @@ The plan, as approved:
 wired into the sanitizer: section 7's `type: 'style'` rule and `$urls` on
 style values compile into the internal policy below (see "Public API (step
 5): implementation"). `src/css/` itself stays internal (not exported, no
-public `sanitizeStyle`). Stylesheets (`<style>`, rules, selectors,
-at-rule sanitizing) remain out of scope; nothing here precludes them (at-rules
+public `sanitizeStyle`). Stylesheet sanitizing (`<style>` content, rules,
+selectors, at-rules) remains out of scope (an allowed `<style>` passes
+unchanged, as in the spec); nothing here precludes them (at-rules
 are already parsed to their extent, and the tape is what "consume a block's
 contents" would walk).
 
@@ -968,10 +977,11 @@ of declarations"), cssom-1 at `5823c7a` (2026-10-13) for serialization.
   last two non-whitespace values, ASCII case-insensitive), trimming, the
   "{}-block is the whole value of a non-custom property" rule, and the
   unicode-range descriptor, retokenized from source with unicode ranges
-  allowed (interpretation: the source of the *final* value, after
-  `!important` removal and trimming; the spec says "the tokens returned by
-  consume a list of component values", which would bring `!important` back
-  into the value). Iterative throughout (60,000 nested `(` are tested).
+  allowed, as the current draft specifies (not a shortcut; our one
+  interpretation: we retokenize the source of the *final* value, after
+  `!important` removal and trimming, because the draft's literal "the
+  tokens returned by consume a list of component values" would bring
+  `!important` back into the value). Iterative throughout (60,000 nested `(` are tested).
 - `serialize.ts`: `CssWriter.values(parser, from, to)` writes component values
   canonically from the parsed form, into a reused `Uint16Array`. CSSOM's
   "serialize an identifier/string" plus the token-pair `/**/` table of
@@ -1411,8 +1421,11 @@ Rules:
    `SanitizerPresets` enum throws (exact match: no case folding or
    trimming). No string presets of our own, which could collide with
    future spec presets.
-8. **Not supported:** callbacks/hooks of any kind, DOM output, parser
-   options, stylesheets (`<style>` content), and options considered and
+8. **Not supported:** DOM output; features of other libraries that the
+   spec does not have either (so not spec deviations): callbacks/hooks of
+   any kind, parser options, stylesheet sanitizing (an allowed `<style>`
+   keeps its content unchanged in both methods, as in the spec; the default
+   config does not allow it); and options considered and
    dropped: unwrapping or escaping unlisted elements (use
    `replaceWithChildrenElements`), a lower `maxDepth` (256 is always
    enforced), tag renames, RegExp patterns (globs only for now, CSS values
@@ -1441,9 +1454,9 @@ Rules:
    is converted and compiled on every call: build a Sanitizer to reuse a
    config. The engine and its buffers are shared by every call.
 10. **Calls.** `sanitize` and `sanitizeUnsafe` throw a `TypeError` only for a
-    non-string `html` or bad options: an options object with a key other
-    than `sanitizer` and `context`, a `sanitizer` that is neither a
-    Sanitizer nor a valid dictionary (rule 1, rule 9), or a `context`
+    non-string `html` or bad option values (unknown option keys are
+    ignored, rule 4): a `sanitizer` that is neither a Sanitizer, a valid
+    dictionary nor `'default'` (rule 1, rule 7, rule 9), or a `context`
     outside the list (exact lowercase strings; `'div'`, `'TR'`,
     `'SCRIPT'`, `'style'`, … all throw). `options` `null` or `undefined`
     means the defaults. The list holds the contexts
@@ -1459,11 +1472,15 @@ Rules:
     under the context, so the round trip drops it); `script`: `sanitize`
     returns `''` without parsing (`setHTML` does nothing on a script
     element), `sanitizeUnsafe` parses the input as script data (all text)
-    and returns it as raw text, as `setHTMLUnsafe` would insert it.
+    and returns it as raw text, as `setHTMLUnsafe` would insert it. This
+    is the spec's behavior, not a deviation.
 11. **Failure is `''`, silently.** When the round trip does not converge
     within 4 sanitize passes (section 3, "Round-trip guarantee") or the node
     budget is exceeded (arena nodes > 16 × input length + 1,024, section 8),
-    the result is `''`: never an error, never unchecked output.
+    the result is `''`: never an error, never unchecked output. The node
+    budget is decided but **not implemented yet**: the rewrite builds it
+    (section 8, "Not linear while spec-exact"); today only non-convergence
+    gives `''`.
 12. **Output contract.** Where the spec defines the output (the HTML
     fragment serialization algorithm), it matches byte for byte. Everything
     beyond the spec is a degree of freedom: the sanitize-mode serializer
@@ -1851,11 +1868,12 @@ N = 2,000 is 44 KB of input, 4M parsed nodes, 3.4 MB of output, ~1 s).
 
 **Decided (owner): a node budget.** Arena nodes ≤ 16 × input length +
 1,024. Past it, `sanitize` fails closed (returns `''`, like a round trip
-that gives up) and the parser API throws a `RangeError`. Real input stays
+that gives up) and the internal parser entry throws a `RangeError`. Real input stays
 far below it (the bench corpus: ~0.1 nodes per input character); the
 ratio may be tuned with the complexity gate. It also bounds output size,
-since output nodes ≤ parsed nodes. The rewrite builds it in; until then
-the case stays in `complexity-known.json`.
+since output nodes ≤ parsed nodes. **Not implemented yet**: the rewrite
+builds it in, with a test; until then the case stays in
+`complexity-known.json`.
 
 #### Gate status
 
@@ -2293,8 +2311,9 @@ target page) levels parses the same in Chromium as per spec; a default
      agency) and declarative shadow roots, if a caller needs them.
 3. **Serializer** + public `parseFragment` / round-trip property tests.
    ✅ *done*: serializer (spec and sanitize modes, section 4), round-trip
-   guarantee and its properties (phase 4 step 4); `parseFragment` is public
-   in the experimental `pure-sanity/parser` subpath.
+   guarantee and its properties (phase 4 step 4); `parseFragment` was public
+   in the experimental `pure-sanity/parser` subpath, since removed (internal
+   now, section 7).
 4. ✅ *done*: parser sanitizer hooks, config conversion/validation and
    compiled tables, sanitize-mode serialization, the round-trip guarantee,
    and the public API (step 5, now the `Sanitizer` class with `sanitize` /

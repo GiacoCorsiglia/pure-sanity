@@ -55,42 +55,58 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    form; output is a canonical re-serialization; every `url()`/`image-set()`
    through the URL policy.
 8. **Public API** (§7, exactly): a clone of the browser's HTML Sanitizer
-   API. The `Sanitizer` class (constructor = "set a configuration" with the
-   permissive defaults, no argument = the built-in safe default config;
-   `get()`, `allowElement`, `removeElement`, `replaceElementWithChildren`,
-   `allowAttribute`, `removeAttribute`, `allowProcessingInstruction`,
-   `removeProcessingInstruction`, `setComments`, `setDataAttributes`,
-   `setJavascriptURLs`, `removeUnsafe`, each the spec's algorithm and return
-   value (`removeUnsafe` also removes the unsafe `$` data and sets
-   `$onAttributes: false` in remove-list mode, so afterwards
-   `sanitizeUnsafe` gives exactly what `sanitize` gives), arguments in
-   the config's entry shapes with their `$` members), and
-   `sanitize(html, options?)` ≙ `setHTML` / `sanitizeUnsafe(html, options?)`
-   ≙ `setHTMLUnsafe`, both running "get a sanitizer instance from options":
-   `options.sanitizer` is a Sanitizer (brand-checked), a plain dictionary
-   (the spec's defaults for the method) or the spec's `'default'` preset
-   (the built-in safe default config, in both methods; also
-   `new Sanitizer('default')`), absent = the safe default config
-   (`sanitize`) or no sanitizing (`sanitizeUnsafe`); anything else, other
-   strings included, throws `TypeError`. Safety is per call;
-   there is no `isSafe`. Extension data belongs to its entry: modifiers
-   replace or remove it with the entry, never touch `$urls` (§7 rule 14).
-   The "drop unlisted `on*` attributes" rule of the safe methods is that
-   config extension (`$onAttributes: false`, set by "remove unsafe"), not an
-   engine flag: the compiled tables read it from the config. It also drops
-   non-standard attributes like `onboarding`; listing them keeps them.
-   The only exports of `pure-sanity`, its only entry point, are
-   `Sanitizer`, `sanitize`, `sanitizeUnsafe` and the types
-   `SanitizerConfig`, `SanitizeOptions` (the parser is internal; no
-   parser subpath). `SanitizeOptions.context` is a closed list (`body`, `html`, `form`,
-   `table`, `caption`, `colgroup`, `tbody`, `thead`, `tfoot`, `tr`, `td`,
-   `th`, `select`, `template`, `textarea`, `title`, `script`; other values
-   throw `TypeError`, and unknown option keys are ignored; `script`: `sanitize` gives
-   `''`, `sanitizeUnsafe` the script text); non-convergence and the node budget give
-   `''` silently. Unknown config keys are ignored at every level (WebIDL
-   dictionary semantics, §7 rule 4); section 7's
-   rules (platform: ESM, ES2022, Node ≥ 22.12) and its "Resolved in
-   implementation" list are part of the contract.
+   API. The only exports of `pure-sanity` (ESM, its only entry point; the
+   parser is internal, no parser subpath):
+   - `Sanitizer`: `constructor(config? | 'default')` ("set a configuration"
+     with the permissive defaults; no argument or `'default'` = the built-in
+     safe default config), `get()`, `allowElement`, `removeElement`,
+     `replaceElementWithChildren`, `allowAttribute`, `removeAttribute`,
+     `allowProcessingInstruction`, `removeProcessingInstruction`,
+     `setComments`, `setDataAttributes`, `setJavascriptURLs`,
+     `removeUnsafe`: each the spec's algorithm and return value, arguments
+     in the config's entry shapes with their `$` members.
+   - `sanitize(html, options?)` ≙ `setHTML`, `sanitizeUnsafe(html,
+     options?)` ≙ `setHTMLUnsafe`, both running "get a sanitizer instance
+     from options".
+   - Types `SanitizerConfig`, `SanitizeOptions = { sanitizer?: Sanitizer |
+     SanitizerConfig | 'default'; context?: … }`. `sanitizer`: a Sanitizer
+     (private-field brand check), a plain dictionary (the spec's defaults
+     for the method: restrictive for `sanitize`, permissive for
+     `sanitizeUnsafe`; a Sanitizer object was canonicalized with the
+     permissive ones) or `'default'` (the built-in config in both methods);
+     absent = the default config (`sanitize`) or no sanitizing
+     (`sanitizeUnsafe`); anything else, other strings included, throws.
+     `context` is a closed list of 17: `body`, `html`, `form`, `table`,
+     `caption`, `colgroup`, `tbody`, `thead`, `tfoot`, `tr`, `td`, `th`,
+     `select`, `template`, `textarea`, `title`, `script` (`script`, per
+     spec: `sanitize` gives `''`, `sanitizeUnsafe` the script text).
+   - **Caching**: compiled tables per Sanitizer and per method, built on
+     first use, dropped by a modifier that changes the config; the default
+     config's once, module-wide; a plain dictionary is validated and
+     compiled on every call. Safety is per call; there is no `isSafe`.
+   - **Extensions** (`$` keys, §7): `$urls` (default URL policy),
+     `$value` on an attribute entry (`exact`, `tokens`, `url`, `style`),
+     `$setAttributes` on an element entry (author-trusted; `sanitize`
+     silently skips unsafe values), `$onAttributes` (false drops `on*`
+     attributes no list names; `TypeError` with a global `attributes`
+     list). Extension data belongs to its entry: modifiers replace or
+     remove it with the entry, never touch `$urls` (§7 rule 14).
+     `removeUnsafe()` also sets `$onAttributes: false` (remove-list mode),
+     drops `'javascript'` from every `schemes` and deletes unsafe
+     `$setAttributes`, so afterwards `sanitizeUnsafe` ≡ `sanitize` (except
+     the `script` context). `UrlPolicy.hosts` compares ports. Lists take
+     any iterable (a string throws); name → value maps (`$setAttributes`,
+     `properties` as an object) take plain objects only; scalars are strict.
+   - **Unknown keys are ignored** everywhere, as WebIDL does (config at
+     every level, unknown `$` keys, options; §7 rule 4).
+   - **[stricter]** `sanitize` also drops URL values the URL parser fails
+     on that start with `javascript:` as the parser reads them (§3).
+   - **Failure modes**: `''` silently on round-trip non-convergence and on
+     the node budget (not built yet: see "Hostile input" below); the methods
+     throw (`TypeError`) only for a non-string `html` or invalid
+     option/config values.
+   - §7's rules and its "Resolved in implementation" list are part of the
+     contract.
 
    **Output contract** (§7 rule 12): where the spec defines the output
    (fragment serialization), it must match byte for byte; tests of that
@@ -99,6 +115,20 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    pins the exact string of an extra may get its expected string updated,
    with the reason stated in the commit, as long as the output stays safe
    and every gate (round trip, oracles, ratchets) passes.
+
+   **Platform** (§7 rule 13): ESM only, `engines` node `>=22.12`, ES2022;
+   the only globals required are `URL` and `TextDecoder`.
+
+   **Spec features, not deviations**: the `script` context; an allowed
+   `<style>` keeping its content unchanged in both methods (the default
+   config doesn't allow it); unicode-range retokenizing (the current CSS
+   Syntax draft; our one interpretation: retokenize the final value after
+   `!important` removal, since the literal wording would bring
+   `!important` back). Callbacks/hooks, parser options and stylesheet
+   sanitizing are other libraries' features, not in the spec, and not
+   offered. Processing instructions: the current HTML spec parses them
+   (content patching, 2025), no browser ships it; we always drop them
+   (patching neutralized, and today's browsers would not round-trip them).
 
 ## Constraints to keep
 
@@ -121,8 +151,11 @@ serializer, plus a round-trip check. Output is a string; no node objects.
   interning, growable `html`/`body` attributes, select bookkeeping off in
   sanitize mode and cached in the parser API. Reconstruction amplification
   (N² nodes from linear input) is inherent to the spec, so a node budget
-  bounds it: arena nodes ≤ 16 × input length + 1,024, else `sanitize`
-  returns `''` and the parser API throws `RangeError` (decided).
+  bounds it: arena nodes ≤ 16 × input length + 1,024, else the methods
+  return `''` (decided; the internal parser entry throws `RangeError`).
+  **Not implemented in the current code**: the rewrite must build it, with
+  a test (an R10 input over the budget gives `''`, one under it the
+  spec's output).
 - **Exactness first**: never trade conformance for speed or brevity. A
   "simplification" that changes any gate result is a bug.
 
@@ -165,7 +198,7 @@ drop one silently. Changing one needs a reason in the same commit.
 |---|---|---|
 | `test/baseline/pure-sanity.tree-construction.json` | 6 | `scripted_*.dat` with scripting on: they run JavaScript during parsing |
 | `test/baseline/parse5.tree-construction.json` | 267 | where parse5 lags the spec (the reference harness, not ours) |
-| `test/baseline/sanitizer-api.json` | 30 | 11 processing-instruction runs (PIs never output, decided default 2); 11 unrepresentable expected trees (no markup reparses to them: 10 table-structure cases, an HTML element directly in `svg`; outputs pinned); 8 `Sanitizer` class tests: `Document.parseHTML` (2) and `appendHTML()` and friends (5) (DOM methods, §7 rule 8), and the default config (whatwg/html lists a MathML `a` this WPT copy does not) |
+| `test/baseline/sanitizer-api.json` | 30 | 11 processing-instruction runs (the current spec parses PIs; no browser does yet; we never output them, decided default 2); 11 unrepresentable expected trees (no markup reparses to them: 10 table-structure cases, an HTML element directly in `svg`; outputs pinned); 8 `Sanitizer` class tests: `Document.parseHTML` (2) and `appendHTML()` and friends (5) (DOM methods, §7 rule 8), and the default config (whatwg/html lists a MathML `a` this WPT copy does not) |
 | `test/baseline/css-parsing-tests.json` | 20 | the suite predates the current draft (unicode-range tokens, match tokens, U+0080/81, trimming, "consume a declaration") |
 | `test/baseline/css-wpt.json` | 6 | unicode-range values split by comments in the current draft |
 | `test/tokenizer.test.ts` `EXCLUDED_FILES` | 1 file | `xmlViolation.test`: XML infoset coercion, not HTML tokenization |

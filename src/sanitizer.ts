@@ -367,9 +367,10 @@ function run(html: string, options: SanitizeOptions | undefined, safe: boolean):
  * ≙ Element.setHTML(html, options): the sanitizer's configuration (default:
  * the built-in safe default config), then "remove unsafe", so the output
  * never contains script, event handlers or javascript: URLs whatever the
- * config says. Returns '' when the output does not converge or the input
- * exceeds the node budget; throws a TypeError only for a non-string html or
- * invalid options (an invalid config dictionary included).
+ * config says. Returns '' when the output does not converge (and, planned
+ * for the rewrite, when the input exceeds the node budget); throws a
+ * TypeError only for a non-string html or invalid options (an invalid config
+ * dictionary included).
  */
 export function sanitize(html: string, options?: SanitizeOptions): string {
   return run(html, options, true)

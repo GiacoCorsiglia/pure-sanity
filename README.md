@@ -63,8 +63,8 @@ unsafe `$setAttributes`) and sets `$onAttributes: false` without a global
   lowercase names only) throws a `TypeError`; unknown option keys are
   ignored.
 
-If the output can't be made to round-trip (4 passes) or the input exceeds
-the node budget, the result is `''`.
+If the output can't be made to round-trip (4 passes), the result is `''`
+(planned: also when the input exceeds a node budget).
 
 The package is ESM only (no default export, ES2022) and needs Node ≥ 22.12,
 which can also `require()` it.
@@ -302,4 +302,5 @@ refresh with `pnpm update-css-parsing-tests [sha]`.
 
 - Fast paths beyond the plain-output one (input with no `<` or `&`
   returned as is, "already clean" input returned without copying)
-- `<style>` stylesheets (style attributes are supported)
+- Stylesheet sanitizing (style attributes are supported; a config that
+  allows `<style>` keeps its content unchanged, as the spec does)

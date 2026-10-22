@@ -15,9 +15,16 @@
 // reparsed (see the constructor for how they share the retain limit). Everything is reused across calls; per call, the allocations
 // are the output string of each round (plus what parsing and serializing
 // already allocate: decoded text the output needs, URL checks).
+//
+// Node budget (docs/SPEC.md, "Hostile input protection"): every parse, the
+// sanitize passes and the reparses alike, may create at most
+// 16 × its input's length + 1,024 nodes (Tree.limitNodes, set by the tree
+// builder); past that the builder throws a NodeBudgetError, resets itself,
+// and the result is ''.
 
 import type { ParserSanitizer, ParseOptions } from '../tree/builder.ts'
 import { TreeBuilder } from '../tree/builder.ts'
+import { NodeBudgetError } from '../tree/arena.ts'
 import { Serializer, type SerializeOptions } from '../serialize/serializer.ts'
 import { TreeMatcher } from '../serialize/match.ts'
 import { parserSanitizer } from './parser-sanitizer.ts'
@@ -53,6 +60,8 @@ export class SanitizeEngine {
   rounds = 0
   /** Did the last call give up (no stable output within MAX_ROUNDS) and return ''? */
   gaveUp = false
+  /** Did the last call return '' because a parse exceeded the node budget? */
+  overBudget = false
   /** Did the last call's output skip the reparse (the serializer's plain flag)? */
   plain = false
   /**
@@ -97,6 +106,7 @@ export class SanitizeEngine {
     const context = opts.context ?? 'body'
     this.rounds = 0
     this.gaveUp = false
+    this.overBudget = false
     this.plain = false
     this.verified = true
     // "Parse HTML for insertion": the safe methods do nothing on a script element.
@@ -111,6 +121,29 @@ export class SanitizeEngine {
     so.scripting = scripting
     so.maxDepth = opts.maxDepth ?? 256
 
+    let out: string
+    try {
+      out = this.passes(html, context, check)
+    } catch (e) {
+      if (!(e instanceof NodeBudgetError)) throw e
+      // The builder that threw has reset itself; drop the other's tree.
+      this.builder.release()
+      this.checker.release()
+      out = ''
+      this.overBudget = true
+    }
+    p.sanitizer = null
+    this.serializer.releaseLog()
+    if (this.builder.byteSize() + this.checker.byteSize() > this.retainBytes) {
+      this.checker = new TreeBuilder({ retainBytes: this.retainBytes })
+    }
+    return out
+  }
+
+  /** The sanitize passes (parse, serialize, reparse and compare) until the output is stable or MAX_ROUNDS. */
+  private passes(html: string, context: string, check: boolean): string {
+    const p = this.parseOpts
+    const so = this.serOpts
     const ser = this.serializer
     let input = html
     let out = ''
@@ -146,11 +179,6 @@ export class SanitizeEngine {
         break
       }
       input = out
-    }
-    p.sanitizer = null
-    ser.releaseLog()
-    if (this.builder.byteSize() + this.checker.byteSize() > this.retainBytes) {
-      this.checker = new TreeBuilder({ retainBytes: this.retainBytes })
     }
     return out
   }

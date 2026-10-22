@@ -63,8 +63,10 @@ unsafe `$setAttributes`) and sets `$onAttributes: false` without a global
   lowercase names only) throws a `TypeError`; unknown option keys are
   ignored.
 
-If the output can't be made to round-trip (4 passes), the result is `''`
-(planned: also when the input exceeds a node budget).
+If the output can't be made to round-trip (4 passes), the result is `''`;
+so it is when parsing would create more than 16 × the input's length +
+1,024 nodes (a node budget against inputs that make the spec's parser
+re-create formatting elements over and over).
 
 The package is ESM only (no default export, ES2022) and needs Node ≥ 22.12,
 which can also `require()` it.

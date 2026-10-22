@@ -15,7 +15,7 @@
   "<table></table> under N <div> / sanitize": "\"reset the insertion mode appropriately\" after </table> walks the whole stack; exponent ≈ 1.95",
   "<table></table> under N <div> / parseFragment": "\"reset the insertion mode appropriately\" after </table> walks the whole stack; exponent ≈ 2.0",
   "N <option selected> in <select> / parseFragment": "selectedness setting rescans every option and selectedcontent update walks the select's subtree on each insert/pop; exponent ≈ 1.95",
-  "reconstruction: N <b c=i> reopened in N <div>s (inherent) / parseFragment": "inherent to the spec: each <div>x reconstructs all N formatting elements, so the tree itself has N² nodes (browsers too); stays listed; exponent ≈ 2.2",
+  "reconstruction: N <b c=i> reopened in N <div>s (inherent) / parseFragment": "inherent to the spec: each <div>x reconstructs all N formatting elements (N² nodes, browsers too); the node budget now stops the parse past 16 × input length + 1,024 nodes (RangeError), but the N distinct <b> pushes still pay Noah's Ark's whole-list scan; exponent ≈ 1.85",
   "<option> under <select> and N <div> / parseFragment": "each inserted option walks its ancestors to find its select and rescans every option (selectedness setting); exponent ≈ 1.9",
   "N <html a_i> (attribute merge) / parseFragment": "each <html> start tag checks every attribute already on the root and copies the merged list to a new range; exponent ≈ 2.0"
 }

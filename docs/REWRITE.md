@@ -102,7 +102,7 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    - **[stricter]** `sanitize` also drops URL values the URL parser fails
      on that start with `javascript:` as the parser reads them (§3).
    - **Failure modes**: `''` silently on round-trip non-convergence and on
-     the node budget (not built yet: see "Hostile input" below); the methods
+     the node budget (see "Hostile input" below); the methods
      throw (`TypeError`) only for a non-string `html` or invalid
      option/config values.
    - §7's rules and its "Resolved in implementation" list are part of the
@@ -152,10 +152,10 @@ serializer, plus a round-trip check. Output is a string; no node objects.
   sanitize mode and cached in the parser API. Reconstruction amplification
   (N² nodes from linear input) is inherent to the spec, so a node budget
   bounds it: arena nodes ≤ 16 × input length + 1,024, else the methods
-  return `''` (decided; the internal parser entry throws `RangeError`).
-  **Not implemented in the current code**: the rewrite must build it, with
-  a test (an R10 input over the budget gives `''`, one under it the
-  spec's output).
+  return `''` (the internal parser entry throws `RangeError`). Built:
+  `Tree.alloc`'s one bound check (ARCHITECTURE §8, "Not linear while
+  spec-exact"), tested in `test/node-budget.test.ts` (an R10 input over the
+  budget gives `''`, one under it the spec's output); keep it.
 - **Exactness first**: never trade conformance for speed or brevity. A
   "simplification" that changes any gate result is a bug.
 

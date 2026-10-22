@@ -42,6 +42,7 @@ import {
   NodeKind,
   SEG_STRIDE,
   Tree,
+  nodeBudget,
 } from './arena.ts'
 import { parsePseudoAttrs } from './pseudo-attrs.ts'
 import * as G from './tags.ts'
@@ -275,7 +276,7 @@ export class TreeBuilder {
     const t = this.tree
     t.root = t.alloc(NodeKind.DOCUMENT)
     this.mode = INITIAL
-    this.run()
+    this.runOrAbort()
     return this.finish()
   }
 
@@ -346,7 +347,7 @@ export class TreeBuilder {
     if (ns === HTML && id === T.TEMPLATE) this.pushTemplateMode(IN_TEMPLATE)
     this.resetInsertionMode()
     if (ns === HTML && id === T.FORM) this.formEl = ctx
-    this.run()
+    this.runOrAbort()
     return this.finish()
   }
 
@@ -405,6 +406,7 @@ export class TreeBuilder {
 
   private begin(html: string, opts: ParseOptions): void {
     this.tree.reset(html)
+    this.tree.limitNodes(nodeBudget(html.length))
     this.tok.reset(html)
     this.scripting = opts.scripting ?? true
     this.san = opts.sanitizer ?? null
@@ -426,6 +428,20 @@ export class TreeBuilder {
     this.stopped = false
     this.isFragment = false
     if (this.patches.size > 0) this.patches.clear()
+  }
+
+  /**
+   * run(), and if it throws (the node budget: a NodeBudgetError from
+   * Tree.alloc), drop the half-built tree and the input as release() does,
+   * so the builder is ready for the next parse, then rethrow.
+   */
+  private runOrAbort(): void {
+    try {
+      this.run()
+    } catch (e) {
+      this.release()
+      throw e
+    }
   }
 
   private run(): void {

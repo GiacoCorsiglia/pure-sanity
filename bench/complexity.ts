@@ -45,7 +45,16 @@ const styled = new Sanitizer({
 const TARGETS = {
   sanitize: (s: string) => sanitize(s),
   'sanitize (style rule)': (s: string) => sanitize(s, { sanitizer: styled }),
-  parseFragment: (s: string) => parseFragment(s),
+  // A parse over the node budget throws a RangeError (the fail-closed path,
+  // which must be linear too).
+  parseFragment: (s: string) => {
+    try {
+      return parseFragment(s)
+    } catch (e) {
+      if (e instanceof RangeError) return null
+      throw e
+    }
+  },
 }
 type Target = keyof typeof TARGETS
 
@@ -112,6 +121,9 @@ const CASES: { name: string; n: number; make: (n: number) => string; targets: Ta
   { name: 'N <option> in <select>', n: 10_000, make: (n) => '<select>' + rep('<option>x', n), targets: ['sanitize'] },
   { name: 'N <option> in <select>', n: 1_000, make: (n) => '<select>' + rep('<option>x', n), targets: ['parseFragment'] },
   { name: 'N <option selected> in <select>', n: 1_000, make: (n) => '<select>' + rep('<option selected>x', n), targets: ['parseFragment'] },
+  // Inherent to the spec (N² nodes, R10). From N ≈ 350 the node budget stops
+  // the parse (RangeError), so the nodes are bounded; what stays super-linear
+  // is Noah's Ark's scan on the N distinct <b> pushes (as in "Noah's Ark: N distinct <b>").
   { name: 'reconstruction: N <b c=i> reopened in N <div>s (inherent)', n: 200, make: (n) => '<div>' + Array.from({ length: n }, (_, i) => `<b c=${i}>`).join('') + '</div>' + rep('<div>x</div>', n), targets: ['parseFragment'] },
   { name: '<option> under <select> and N <div>', n: 1_000, make: (n) => '<select>' + rep('<div>', n) + rep('<option>x', n), targets: ['parseFragment'] },
   { name: 'N <html a_i> (attribute merge)', n: 1_000, make: (n) => Array.from({ length: n }, (_, i) => `<html a${i}=x>`).join(''), targets: ['sanitize', 'parseFragment'] },

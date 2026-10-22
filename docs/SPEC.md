@@ -526,7 +526,7 @@ newer than the specs we follow, possibly with scripting on.
   reparents nodes beyond 512 open elements, so deeper output would parse
   differently there; 256 leaves headroom for wherever the output is
   inserted. Parsing itself handles any depth exactly.
-- **Node budget** *(specified; not yet implemented)*. If parsing would
+- **Node budget**. If parsing would
   create more than 16 × the input's length + 1,024 nodes, the result is
   `''`. Certain inputs make the spec's parser re-create formatting
   elements over and over (44 KB → 4 million nodes); ordinary documents

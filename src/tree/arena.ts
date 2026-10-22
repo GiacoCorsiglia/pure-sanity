@@ -134,6 +134,30 @@ const INITIAL_ATTRS = 64
 const INITIAL_CHARS = 1024
 const INITIAL_SEGS = 16
 
+/** Node budget (docs/SPEC.md, "Hostile input protection"): a parse may create at most this many nodes per input code unit, plus NODE_BUDGET_BASE. */
+export const NODE_BUDGET_PER_CHAR = 16
+export const NODE_BUDGET_BASE = 1024
+const NO_LIMIT = 0x7fffffff
+
+/** The most nodes a parse of `inputLength` UTF-16 code units may create. */
+export function nodeBudget(inputLength: number): number {
+  return Math.min(NODE_BUDGET_PER_CHAR * inputLength + NODE_BUDGET_BASE, NO_LIMIT - 1)
+}
+
+/**
+ * Thrown by Tree.alloc when a parse would create more nodes than its budget
+ * (Tree.limitNodes). The tree builder resets itself and rethrows; the
+ * sanitizer turns it into ''.
+ */
+export class NodeBudgetError extends RangeError {
+  /** The budget that was exceeded, in nodes. */
+  readonly limit: number
+  constructor(limit: number) {
+    super(`node budget exceeded: parsing would create more than ${limit} nodes`)
+    this.limit = limit
+  }
+}
+
 export class Tree {
   /** The parsed input; data ranges without an in-buf flag index into it. */
   input = ''
@@ -147,6 +171,10 @@ export class Tree {
   quirksMode = 0
   /** Nodes allocated so far, including the null node 0. */
   count = 1
+  /** Most nodes (not counting the null node) alloc() may create; see limitNodes(). */
+  nodeLimit = NO_LIMIT - 1
+  /** min(node array length, nodeLimit + 1): alloc()'s single fast-path bound. */
+  private cap = INITIAL_NODES
 
   kind = new Uint8Array(INITIAL_NODES)
   ns = new Uint8Array(INITIAL_NODES)
@@ -180,12 +208,22 @@ export class Tree {
     this.quirksMode = 0
   }
 
+  /**
+   * Set the node budget: alloc() throws a NodeBudgetError instead of creating
+   * node number `max` + 1 (the null node not counted). The tree builder sets
+   * it per parse, from that parse's input length (nodeBudget()).
+   */
+  limitNodes(max: number): void {
+    this.nodeLimit = max
+    this.cap = Math.min(this.kind.length, max + 1)
+  }
+
   // ---- Allocation ----
 
   /** A new detached node of `kind`. Its data fields are zeroed. */
   alloc(kind: number): number {
     const n = this.count
-    if (n >= this.kind.length) this.growNodes(n + 1)
+    if (n >= this.cap) this.allocSlow(n)
     this.count = n + 1
     this.kind[n] = kind
     this.ns[n] = 0
@@ -203,14 +241,17 @@ export class Tree {
     return n
   }
 
-  private growNodes(need: number): void {
-    let n = this.kind.length * 2
-    while (n < need) n *= 2
-    this.resizeNodes(n)
+  /** alloc() past `cap`: over the budget (throw) or out of room (grow, never past the budget). */
+  private allocSlow(n: number): void {
+    if (n > this.nodeLimit) throw new NodeBudgetError(this.nodeLimit)
+    let len = this.kind.length * 2
+    while (len <= n) len *= 2
+    this.resizeNodes(Math.min(len, this.nodeLimit + 1))
   }
 
   private resizeNodes(n: number): void {
     const len = Math.min(this.count, n)
+    this.cap = Math.min(n, this.nodeLimit + 1)
     const u8 = (x: Uint8Array) => {
       const y = new Uint8Array(n)
       y.set(x.subarray(0, len))

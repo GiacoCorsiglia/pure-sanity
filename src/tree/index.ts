@@ -2,6 +2,10 @@ export { TreeBuilder } from './builder.ts'
 export type { ParseOptions, TreeBuilderOptions } from './builder.ts'
 export {
   Tree,
+  NodeBudgetError,
+  nodeBudget,
+  NODE_BUDGET_PER_CHAR,
+  NODE_BUDGET_BASE,
   NodeKind,
   NamespaceId,
   NodeFlag,

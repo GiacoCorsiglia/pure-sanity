@@ -1477,10 +1477,8 @@ Rules:
 11. **Failure is `''`, silently.** When the round trip does not converge
     within 4 sanitize passes (section 3, "Round-trip guarantee") or the node
     budget is exceeded (arena nodes > 16 × input length + 1,024, section 8),
-    the result is `''`: never an error, never unchecked output. The node
-    budget is decided but **not implemented yet**: the rewrite builds it
-    (section 8, "Not linear while spec-exact"); today only non-convergence
-    gives `''`.
+    the result is `''`: never an error, never unchecked output (where the
+    budget is enforced: section 8, "Not linear while spec-exact").
 12. **Output contract.** Where the spec defines the output (the HTML
     fragment serialization algorithm), it matches byte for byte. Everything
     beyond the spec is a degree of freedom: the sanitize-mode serializer
@@ -1871,17 +1869,42 @@ N = 2,000 is 44 KB of input, 4M parsed nodes, 3.4 MB of output, ~1 s).
 that gives up) and the internal parser entry throws a `RangeError`. Real input stays
 far below it (the bench corpus: ~0.1 nodes per input character); the
 ratio may be tuned with the complexity gate. It also bounds output size,
-since output nodes ≤ parsed nodes. **Not implemented yet**: the rewrite
-builds it in, with a test; until then the case stays in
-`complexity-known.json`.
+since output nodes ≤ parsed nodes.
+
+**Where it is enforced.** Every parse counts every node it creates in the
+arena (elements, clones from reconstruction and the adoption agency,
+text, comments, doctypes, processing instructions, template contents, the
+fragment root and context element): `TreeBuilder.begin` sets
+`Tree.limitNodes(nodeBudget(html.length))` (`src/tree/arena.ts`, input
+length in UTF-16 code units), and `Tree.alloc` keeps its single fast-path
+compare, now against `cap` = min(array length, budget + 1) instead of the
+array length, so normal inputs pay nothing. Its slow path either grows the
+arrays (never past budget + 1 slots) or throws a `NodeBudgetError` (a
+`RangeError`), stopping the parse at the first node over the budget. The
+builder catches it in `runOrAbort`, resets itself as `release()` does
+(input dropped, buffers over the retain limit shrunk) and rethrows, so
+`parseFragment`/`parseDocument` throw a `RangeError` and the builder is
+ready for the next parse. `SanitizeEngine.run` catches `NodeBudgetError`
+from any parse — each sanitize pass and each round-trip reparse is a parse
+with its own budget, relative to its own input — releases both builders
+and returns `''` (`engine.overBudget` says so). Tested in
+`test/node-budget.test.ts`: R10 at N = 2,000 gives `''` without growing the
+arena past the budget, the exact boundary (budget ≥ nodes parses, one
+character less fails), ordinary large documents, and reuse after an abort.
+
+The fail-closed path's work is O(budget) = O(input) in nodes, but R10
+still needs N distinct formatting elements, whose pushes pay Noah's Ark's
+whole-list scan (D2, not built yet), so its `complexity-known.json` entry
+stays until D2 lands.
 
 #### Gate status
 
 `bench/complexity-known.json` now lists the 5 original classes plus those
 found while writing this design (R1 button scope, R3, R4, R7 variants, R8,
-R10). After the rewrite with D1–D5 and the node budget, every listed
+R10). The node budget is built; after the rewrite with D1–D5, every listed
 case must measure linear and be removed from the list (R10 included: the
-gate then measures the fail-closed path). A cheap prototype was not built: the root causes were
+gate then measures the fail-closed path, the bench's `parseFragment`
+target counting a `RangeError` as a result). A cheap prototype was not built: the root causes were
 confirmed by measurement (a scratch probe over the cases above), and each
 design reduces its loop to O(1) lookups whose correctness argument is the
 "target vs boundary" equivalence above, which the WPT ratchet and the

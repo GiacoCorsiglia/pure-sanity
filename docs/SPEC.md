@@ -1,26 +1,32 @@
 # pure-sanity: specification
 
-pure-sanity is a zero-dependency TypeScript library for sanitizing HTML. It
-implements the browser's [HTML Sanitizer
+pure-sanity is a zero-dependency TypeScript library for sanitizing HTML in
+environments that don't have the DOM available. It implements the browser's
+[HTML Sanitizer
 API](https://developer.mozilla.org/en-US/docs/Web/API/HTML_Sanitizer_API) as
 faithfully as possible, with one fundamental difference: it takes and
-returns **strings** instead of DOM nodes, so it runs anywhere JavaScript
-does — Node.js, Deno, Bun, workers, and browsers that don't ship the API
-yet. On top of the spec it adds a few restriction features the browser API
-lacks (URL policies, attribute value rules, CSS filtering), all under
-`$`-prefixed config keys the spec can never collide with.
+returns **strings** instead of DOM nodes, so it works on servers (Node.js,
+Deno, Bun), in workers, and in browsers that don't ship the API yet. On top
+of the spec it adds a few restriction features the browser API lacks (URL
+policies, attribute value rules, CSS filtering), all under `$`-prefixed
+config keys the spec can never collide with.
 
 ```ts
 import { Sanitizer, sanitize, sanitizeUnsafe } from 'pure-sanity'
 
 // The built-in safe default config:
-sanitize(input)         // ≙ element.setHTML(input)
-sanitizeUnsafe(input)   // ≙ element.setHTMLUnsafe(input): no sanitizing at all
+sanitize(input)         // like element.setHTML(input)
+
+// No sanitizing at all, just parse and re-serialize:
+sanitizeUnsafe(input)   // like element.setHTMLUnsafe(input)
 
 // A custom config:
-const sanitizer = new Sanitizer({ elements: ['p', 'a', 'b'], attributes: ['href'] })
-sanitize(input, { sanitizer })        // ≙ element.setHTML(input, { sanitizer })
-sanitizeUnsafe(input, { sanitizer })  // ≙ element.setHTMLUnsafe(input, { sanitizer })
+const sanitizer = new Sanitizer({
+  elements: ['p', 'b', { name: 'a', attributes: ['href'] }],
+  $urls: { schemes: { https: true, mailto: true } },
+})
+sanitize(input, { sanitizer })        // like element.setHTML(input, { sanitizer })
+sanitizeUnsafe(input, { sanitizer })  // like element.setHTMLUnsafe(input, { sanitizer })
 
 // Where the output will go (see "Context"):
 sanitize(input, { context: 'tr' })
@@ -30,11 +36,11 @@ This document is **normative**: together with the specs it references, it
 determines everything the library does, so that the library could be
 reimplemented from it alone and behave the same. Performance and
 implementation details are out of scope (see `docs/ARCHITECTURE.md`). The
-last section, "Ecosystem compatibility", is informative.
+section "Ecosystem compatibility" is informative.
 
 Contents: [The specs](#the-specs) · [API](#api) · [Context](#context) ·
 [Extensions](#extensions) · [Deviations from the specs](#deviations-from-the-specs)
-· [Ecosystem compatibility](#ecosystem-compatibility-informative) ·
+· [Platform](#platform) · [Ecosystem compatibility](#ecosystem-compatibility-informative) ·
 [Appendix: event handler attributes](#appendix-event-handler-attributes)
 
 ## The specs

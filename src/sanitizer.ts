@@ -26,7 +26,7 @@ import {
 // The public types, and the documentation of everything exported here, are
 // in ./api.ts (normative); ./index.ts checks that this module matches it.
 import type {
-  PureAttribute, PureElementWithAttributes, SanitizeOptions, SanitizerAttribute, SanitizerConfig, SanitizerElement, SanitizerPI,
+  SanitizerAttribute, SanitizerElementWithAttributes, SanitizeOptions, SanitizerConfig, SanitizerElement, SanitizerPI,
 } from './api.ts'
 
 // ---- Shared state ----
@@ -163,7 +163,7 @@ export class Sanitizer {
   }
 
   // In remove-list mode, $setAttributes has no entry to live on: false, as the spec's "not supported".
-  allowElement(element: PureElementWithAttributes): boolean {
+  allowElement(element: SanitizerElementWithAttributes): boolean {
     const e = storedElement(element, 'Sanitizer.allowElement')
     return this.#modify((c) => (c.elements === undefined && e.$setAttributes !== undefined ? false : allowElement(c, e, sameEntry)))
   }
@@ -179,7 +179,7 @@ export class Sanitizer {
   }
 
   // In remove-list mode, a $value has no entry to live on: false.
-  allowAttribute(attribute: PureAttribute): boolean {
+  allowAttribute(attribute: SanitizerAttribute): boolean {
     const a = storedAttribute(attribute, 'Sanitizer.allowAttribute')
     return this.#modify((c) => (c.attributes === undefined && a.$value !== undefined ? false : allowAttribute(c, a, sameEntry)))
   }

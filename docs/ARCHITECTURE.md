@@ -1219,10 +1219,10 @@ export class Sanitizer {                          // ≙ the browser's Sanitizer
   constructor(config?: SanitizerConfig | 'default') // "set a configuration" (permissive defaults; TypeError if invalid);
                                                   // no argument or 'default': the built-in safe default config
   get(): SanitizerConfig                          // canonical, lists sorted, `$` data included; a fresh copy
-  allowElement(element: PureElementWithAttributes): boolean
+  allowElement(element: SanitizerElementWithAttributes): boolean
   removeElement(element: SanitizerElement): boolean
   replaceElementWithChildren(element: SanitizerElement): boolean
-  allowAttribute(attribute: PureAttribute): boolean
+  allowAttribute(attribute: SanitizerAttribute): boolean
   removeAttribute(attribute: SanitizerAttribute): boolean
   allowProcessingInstruction(pi: SanitizerPI): boolean
   removeProcessingInstruction(pi: SanitizerPI): boolean
@@ -1251,10 +1251,10 @@ export interface SanitizeOptions {
 /** WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. */
 export interface SanitizerConfig {
   // ---- WHATWG SanitizerConfig ----
-  elements?: PureElementWithAttributes[]
+  elements?: SanitizerElementWithAttributes[]
   removeElements?: SanitizerElement[]
   replaceWithChildrenElements?: SanitizerElement[]
-  attributes?: PureAttribute[]
+  attributes?: SanitizerAttribute[]
   removeAttributes?: SanitizerAttribute[]
   comments?: boolean
   dataAttributes?: boolean
@@ -1278,19 +1278,19 @@ export interface SanitizerConfig {
 // with full doc comments) but not exported from the package: reach them as
 // SanitizerConfig[...].
 
-type PureElementWithAttributes =
+type SanitizerElementWithAttributes =
   | string
   | {
       name: string
       namespace?: string | null                  // default: HTML
-      attributes?: PureAttribute[]
+      attributes?: SanitizerAttribute[]
       removeAttributes?: SanitizerAttribute[]
       /** Set after filtering, overwriting parsed values. sanitize() silently skips the
        *  ones "remove unsafe" would remove; sanitizeUnsafe() sets them all. */
       $setAttributes?: Record<string, string>
     }
 
-type PureAttribute =
+type SanitizerAttribute =
   | string
   | {
       name: string

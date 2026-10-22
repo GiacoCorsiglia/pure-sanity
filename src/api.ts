@@ -39,19 +39,45 @@
  * 'p'
  * { name: 'circle', namespace: 'http://www.w3.org/2000/svg' }
  */
-type SanitizerElement = string | { name: string; namespace?: string | null }
+type SanitizerElement = string | SanitizerElementNamespace
+
+/** An element named by name and namespace (TypeScript's DOM type of the same name). */
+interface SanitizerElementNamespace {
+  name: string
+  /** Default: the HTML namespace. `null`: no namespace. */
+  namespace?: string | null
+}
 
 /**
- * An attribute name: a string (no namespace), or a name and a namespace.
- * `namespace` defaults to none (`null`).
+ * An attribute entry: a string (no namespace), or a name and a namespace,
+ * optionally with a `$value` rule. Used by `SanitizerConfig.attributes`,
+ * `removeAttributes`, an element entry's lists, `Sanitizer.allowAttribute()`
+ * and `removeAttribute()`, as TypeScript's DOM type of the same name is.
+ * `$value` only means something on an allowed entry; on a removed one it is
+ * ignored.
  *
  * As in the WHATWG `SanitizerConfig`. Unknown members are ignored.
  *
  * @example
  * 'href'
  * { name: 'href', namespace: 'http://www.w3.org/1999/xlink' }
+ * { name: 'class', $value: { type: 'tokens', allow: ['btn', 'btn-*'] } }
  */
-type SanitizerAttribute = string | { name: string; namespace?: string | null }
+type SanitizerAttribute = string | SanitizerAttributeNamespace
+
+/** An attribute named by name and namespace (TypeScript's DOM type of the same name), plus `$value`. */
+interface SanitizerAttributeNamespace {
+  name: string
+  /** Default: no namespace (`null`). */
+  namespace?: string | null
+  /**
+   * Extension: how to read and filter the value (docs/SPEC.md,
+   * "`$value`: attribute value rules"). The attribute must first be
+   * allowed by the config; the rule can only remove it or narrow its
+   * value. One entry per attribute, so at most one rule per attribute.
+   */
+  $value?: ValueRule
+}
 
 /**
  * A processing instruction, by target: a string, or `{ target }`.
@@ -71,65 +97,39 @@ type SanitizerPI = string | { target: string }
  * 'p'
  * { name: 'a', attributes: ['href'], $setAttributes: { rel: 'noopener' } }
  */
-type PureElementWithAttributes =
-  | string
-  | {
-      name: string
-      /** Default: the HTML namespace. `null`: no namespace. */
-      namespace?: string | null
-      /**
-       * Attributes allowed on this element, in addition to the global ones.
-       * Entries may carry a `$value` rule for this element only.
-       */
-      attributes?: PureAttribute[]
-      /** Attributes removed from this element. */
-      removeAttributes?: SanitizerAttribute[]
-      /**
-       * Extension: attributes to set on every kept element of this name,
-       * after filtering, overwriting parsed ones of the same name
-       * (docs/SPEC.md, "`$setAttributes`: attributes to set").
-       *
-       * A plain object (a `Map`, array or class instance throws a
-       * `TypeError`). Names must match `[a-z_:][a-z0-9_:.-]*` (ASCII
-       * case-insensitive); they are lowercased, then adjusted for SVG and
-       * MathML as the parser adjusts them (`viewbox` → `viewBox`). A name
-       * given twice, or a value that is not a string, throws a `TypeError`.
-       *
-       * The values are trusted: `$value` and `$urls` don't apply to them.
-       * `sanitize()` silently skips the entries "remove unsafe" would remove
-       * (a name starting with `on`, a value whose URL scheme is
-       * `javascript`, an `attributeName` value naming an `href`);
-       * `sanitizeUnsafe()` sets them all.
-       *
-       * @example
-       * { name: 'a', attributes: ['href'], $setAttributes: { rel: 'noopener', target: '_blank' } }
-       */
-      $setAttributes?: Record<string, string>
-    }
+type SanitizerElementWithAttributes = string | SanitizerElementNamespaceWithAttributes
 
-/**
- * An attribute entry for `SanitizerConfig.attributes`, an element entry's
- * `attributes` and `Sanitizer.allowAttribute()`: the WHATWG entry (a name,
- * or a name and a namespace) plus `$value`.
- *
- * @example
- * 'title'
- * { name: 'class', $value: { type: 'tokens', allow: ['btn', 'btn-*'] } }
- */
-type PureAttribute =
-  | string
-  | {
-      name: string
-      /** Default: no namespace (`null`). */
-      namespace?: string | null
-      /**
-       * Extension: how to read and filter the value (docs/SPEC.md,
-       * "`$value`: attribute value rules"). The attribute must first be
-       * allowed by the config; the rule can only remove it or narrow its
-       * value. One entry per attribute, so at most one rule per attribute.
-       */
-      $value?: ValueRule
-    }
+/** An element entry with its own attribute lists (TypeScript's DOM type of the same name), plus `$setAttributes`. */
+interface SanitizerElementNamespaceWithAttributes extends SanitizerElementNamespace {
+  /**
+   * Attributes allowed on this element, in addition to the global ones.
+   * Entries may carry a `$value` rule for this element only.
+   */
+  attributes?: SanitizerAttribute[]
+  /** Attributes removed from this element. */
+  removeAttributes?: SanitizerAttribute[]
+  /**
+   * Extension: attributes to set on every kept element of this name,
+   * after filtering, overwriting parsed ones of the same name
+   * (docs/SPEC.md, "`$setAttributes`: attributes to set").
+   *
+   * A plain object (a `Map`, array or class instance throws a
+   * `TypeError`). Names must match `[a-z_:][a-z0-9_:.-]*` (ASCII
+   * case-insensitive); they are lowercased, then adjusted for SVG and
+   * MathML as the parser adjusts them (`viewbox` → `viewBox`). A name
+   * given twice, or a value that is not a string, throws a `TypeError`.
+   *
+   * The values are trusted: `$value` and `$urls` don't apply to them.
+   * `sanitize()` silently skips the entries "remove unsafe" would remove
+   * (a name starting with `on`, a value whose URL scheme is
+   * `javascript`, an `attributeName` value naming an `href`);
+   * `sanitizeUnsafe()` sets them all.
+   *
+   * @example
+   * { name: 'a', attributes: ['href'], $setAttributes: { rel: 'noopener', target: '_blank' } }
+   */
+  $setAttributes?: Record<string, string>
+}
 
 // ---- Extension types ----
 
@@ -293,13 +293,13 @@ type ValueRule =
 export interface SanitizerConfig {
   // ---- WHATWG SanitizerConfig ----
   /** Elements to keep; all others are removed with their content (unless replaced with their children). */
-  elements?: PureElementWithAttributes[]
+  elements?: SanitizerElementWithAttributes[]
   /** Elements to remove with their content; all others are kept. */
   removeElements?: SanitizerElement[]
   /** Elements to replace with their children (the element goes, its content stays). */
   replaceWithChildrenElements?: SanitizerElement[]
   /** Attributes to keep on every element (in addition to per-element ones); all others are removed. */
-  attributes?: PureAttribute[]
+  attributes?: SanitizerAttribute[]
   /** Attributes to remove from every element; all others are kept. */
   removeAttributes?: SanitizerAttribute[]
   /**
@@ -469,7 +469,7 @@ export declare class Sanitizer {
    *
    * @throws {TypeError} If the entry is invalid.
    */
-  allowElement(element: PureElementWithAttributes): boolean
+  allowElement(element: SanitizerElementWithAttributes): boolean
   /**
    * Removes an element (with its content), and its entry with its data.
    *
@@ -490,7 +490,7 @@ export declare class Sanitizer {
    *
    * @throws {TypeError} If the entry is invalid.
    */
-  allowAttribute(attribute: PureAttribute): boolean
+  allowAttribute(attribute: SanitizerAttribute): boolean
   /**
    * Removes an attribute globally, and its entry with its data.
    *
@@ -580,6 +580,6 @@ export declare function sanitizeUnsafe(html: string, options?: SanitizeOptions):
  * exports only the five names above.
  */
 export type {
-  HostList, Pattern, PureAttribute, PureElementWithAttributes, SanitizerAttribute, SanitizerElement, SanitizerPI, StylePolicy,
+  HostList, Pattern, SanitizerAttribute, SanitizerAttributeNamespace, SanitizerElementWithAttributes, SanitizerElementNamespace, SanitizerElementNamespaceWithAttributes, SanitizerElement, SanitizerPI, StylePolicy,
   UrlPolicy, ValueRule,
 }

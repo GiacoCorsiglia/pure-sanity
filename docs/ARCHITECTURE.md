@@ -719,15 +719,20 @@ Tests:
   Trusted Types.
   `sethtml-noscript.html` shows the serializer's noscript rule: raw text
   with `<` is dropped (`<noscript></noscript>y`).
-- `test/api.test.ts` (257): the class, each modifier's spec behavior and
+- `test/api.test.ts` (264): the class, each modifier's spec behavior and
   return value, `get()` (sorting, copies, round trips), the `sanitizer`
-  option's kinds and their defaults, brand checks, cache invalidation, the
+  option's kinds and their defaults, brand checks, other-copy Sanitizers
+  (the shared marker), any object as a dictionary, cache invalidation, the
   extension-vs-modifier rules, the context option (each
   listed context; `html`, `form` and `script` behavior), unknown
   keys at every level, every extension's validation and behavior,
   per-element rules beating global ones, JSON round trips, the recipe, and
   the 72 mXSS patterns plus 10 aimed at the extensions under the default
   config and an extension-heavy one.
+- `test/native-sanitizer.test.ts` (4): recognizing the browser's native
+  `Sanitizer` by its captured `prototype.get` (a stand-in global installed
+  before a fresh import): a real instance is used via `get()`, a
+  prototype lookalike is read as a dictionary, ours is never native.
 - `test/api-properties.test.ts`: generated configs with extensions over
   URL/CSS-heavy inputs (entity-encoded schemes, CSS escapes): idempotent;
   the reparse re-serialized is the output; `sanitize` never emits a
@@ -1374,12 +1379,19 @@ Rules:
    page server-side (scripts included, unlike `innerHTML`). There are no
    "allow scripts/iframes from these hosts" keys: `sanitizeUnsafe` with an
    allowlist and `type: 'url'` host policies expresses them (recipe below).
-   The `sanitizer` value must be one of our Sanitizers (a private-field
-   brand check, not `instanceof`: subclasses work, lookalikes don't), a
-   plain dictionary (prototype `null` or an `Object.prototype`; `null` is
-   `{}`, as WebIDL converts it) or the string `'default'` (rule 7);
-   anything else (other strings, a browser's `Sanitizer`, arrays,
-   functions, class instances, boxed strings) throws a `TypeError`.
+   The `sanitizer` value (and the constructor's argument) is recognized in
+   order (docs/SPEC.md, "Recognizing a sanitizer"): one of our Sanitizers
+   (a private-field brand check, not `instanceof`: subclasses work,
+   lookalikes don't); another copy of this library's Sanitizer, carrying
+   the shared registered symbol `Symbol.for('pure-sanity.Sanitizer')`,
+   used via its `get()` like `new Sanitizer(other.get())` (a throwing
+   `get()` is a `TypeError`); the browser's native `Sanitizer`, detected
+   by calling the `Sanitizer.prototype.get` captured from `globalThis` at
+   module load (the platform's brand check; never our own class); the
+   string `'default'`; else a dictionary: any object, as WebIDL converts
+   one (class instances, arrays, functions included; `null` is `{}`). Other
+   primitives (other strings, numbers, booleans, symbols, bigints) throw a
+   `TypeError`.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
    (the WPT runner checks this), modulo the serializer's decided defaults
@@ -1660,7 +1672,11 @@ reading; see "Public API (step 5): implementation" in section 3):
     `relative: 'false'` throws rather than meaning `true`). `get()` returns
     plain arrays and objects.
 11. `null` as a config is an empty config (`{}`), as WebIDL converts it,
-    in the constructor and as the `sanitizer` option.
+    in the constructor and as the `sanitizer` option. Any object is a
+    config dictionary there too (WebIDL's dictionary conversion), except a
+    Sanitizer (ours by brand, another copy's by the shared marker, the
+    browser's by its own `get()`), which gives its configuration: read as
+    a dictionary it would be `{}` and allow everything.
 
 ### Explicitly rejected
 

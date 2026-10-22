@@ -50,8 +50,11 @@ unsafe `$setAttributes`) and sets `$onAttributes: false` without a global
   `'default'` (the spec's only preset) is the built-in safe default
   config in both methods: the same as leaving it out for `sanitize`, and
   what `new Sanitizer()` (or `new Sanitizer('default')`) gives for
-  `sanitizeUnsafe`. Anything else, other strings included, throws a
-  `TypeError`.
+  `sanitizeUnsafe`. Any other object is read as a config dictionary, as
+  WebIDL reads one; a `Sanitizer` from another copy of pure-sanity, or the
+  browser's native `Sanitizer`, is recognized and its `get()` used (the
+  same holds for the constructor's argument). Other strings and other
+  primitives throw a `TypeError`.
 - `context`: the element the output will be inserted into, parsed as its
   children: `'body'` (the default), `'html'`, `'form'`, `'table'`,
   `'caption'`, `'colgroup'`, `'tbody'`, `'thead'`, `'tfoot'`, `'tr'`,

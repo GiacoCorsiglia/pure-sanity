@@ -91,7 +91,8 @@ In short:
 - `sanitize(html: string, options?: SanitizeOptions): string` and
   `sanitizeUnsafe(html: string, options?: SanitizeOptions): string`.
 - `SanitizeOptions`: `sanitizer?: Sanitizer | SanitizerConfig | 'default'`
-  and `context?`, one of the 17 strings in "Context".
+  and `context?`, one of the 17 strings in "Context" (both also accept an
+  explicit `undefined`, meaning absent).
 - `SanitizerConfig`: the WHATWG `SanitizerConfig`'s keys unchanged
   (`elements`, `removeElements`, `replaceWithChildrenElements`,
   `attributes`, `removeAttributes`, `comments`, `dataAttributes`,
@@ -107,15 +108,21 @@ the same name and returns what it returns, with these additions:
 
 - **Arguments** are converted as WebIDL converts the spec's types:
   `null` as a config is `{}`; list members accept any iterable object (a
-  string is not one: `TypeError`); dictionaries accept any object and read
-  only the members they know. **Unknown keys are ignored at every level**,
+  string is not one: `TypeError`); dictionaries accept any object (plain
+  objects, class instances, arrays, functions), at the top level too, and
+  read only the members they know, wherever they live (own or inherited). **Unknown keys are ignored at every level**,
   `$`-prefixed ones included. The `$` extensions follow the same rules
   (see "Extensions" for their few stricter points).
 - **The constructor** runs "set a configuration" with the spec's
   *permissive* defaults, then validates. Anything invalid, including
   invalid extension values, throws `TypeError`. No argument, or
   `'default'`, gives the built-in safe default configuration. Any other
-  string throws `TypeError` (WebIDL enum conversion: exact match).
+  string, or another primitive (number, boolean, symbol, bigint), throws
+  `TypeError` (WebIDL enum conversion: exact match). The argument is
+  recognized in the order given under "Recognizing a sanitizer" below: a
+  `Sanitizer` (ours, another copy's, the browser's) gives a copy of its
+  configuration rather than being read as a dictionary (which would read
+  as `{}` and allow everything).
 - **The constructor copies its argument**: changing the object afterwards
   changes nothing. `get()` returns a fresh deep copy of the canonical
   configuration, lists sorted as the spec's `get()` sorts them, with the
@@ -163,14 +170,39 @@ modifiers"), so `sanitize` always applies the extensions' safety rules too.
 
 - `html` that is not a string;
 - `options` that is not an object, `null` or `undefined`;
-- a `sanitizer` that is not one of this library's `Sanitizer` objects (a
-  brand check: subclasses pass, lookalikes and a browser's native
-  `Sanitizer` don't), a plain object (prototype `Object.prototype` or
-  `null`), `null` (meaning `{}`) or `'default'`;
+- a `sanitizer` that is a primitive other than `null` (meaning `{}`) and
+  `'default'`: another string, a number, boolean, symbol or bigint;
+- a `sanitizer` carrying the other-copy marker whose `get()` throws (see
+  below);
 - a dictionary `sanitizer` that is invalid for the call (see above);
 - a `context` outside the list (exact lowercase strings).
 
 Unknown keys in `options` are ignored.
+
+**Recognizing a sanitizer.** The `sanitizer` option and the constructor's
+argument are recognized in this order:
+
+1. **This library's `Sanitizer`**, by a private-field brand check (not
+   `instanceof`: subclasses pass; an `Object.create(Sanitizer.prototype)`
+   lookalike fails it and goes on to step 2).
+2. **Another copy of this library's `Sanitizer`** (two package versions
+   side by side fail each other's brand check): every `Sanitizer` carries
+   the registered symbol `Symbol.for('pure-sanity.Sanitizer')`
+   (non-enumerable, on the prototype). An object carrying it is a
+   Sanitizer whose configuration is what its `get()` returns, used exactly
+   like `new Sanitizer(other.get())` (permissive defaults; `sanitize` then
+   applies "remove unsafe"). If calling `get()` throws (or there is none),
+   `TypeError`.
+3. **The browser's native `Sanitizer`**, detected exactly, with no duck
+   typing: `globalThis.Sanitizer.prototype.get` is captured once when the
+   module loads (if it is a function and not this library's own), and
+   called on the object; the platform's own brand check throws for
+   anything but a real native `Sanitizer` (then: not native, step 5). On
+   success its result is used like `new Sanitizer(result)`.
+4. **The string `'default'`**.
+5. **A dictionary**: any other object (class instances, arrays and
+   functions included, as WebIDL converts a dictionary), or `null` for
+   `{}`.
 
 **Output.** The result is the HTML fragment serialization of the
 sanitized children, with the additions in "Deviations from the specs" §1

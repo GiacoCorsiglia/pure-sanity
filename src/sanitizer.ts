@@ -64,15 +64,59 @@ function compile(c: StoredConfig, safe: boolean, owned = false): EngineOptions {
   return { sanitizer, context: 'body', safe }
 }
 
-/** A plain dictionary: a null or Object.prototype (any realm) prototype; not a class instance, array or function. */
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  if (typeof v !== 'object' || v === null) return false
-  const proto = Object.getPrototypeOf(v) as object | null
-  return proto === null || Object.getPrototypeOf(proto) === null
+// ---- Recognizing a Sanitizer (docs/SPEC.md, "Errors") ----
+
+/**
+ * The browser's own `Sanitizer.prototype.get`, captured at module load
+ * (before this module could be assigned to `globalThis.Sanitizer`): calling
+ * it on an object is the platform's brand check, so only a real native
+ * `Sanitizer` passes; anything else throws. Never our class (see below).
+ */
+let nativeGet: ((this: object) => unknown) | undefined = (() => {
+  const g: unknown = (globalThis as { Sanitizer?: unknown }).Sanitizer
+  if (typeof g !== 'function') return undefined
+  const get: unknown = (g as { prototype?: { get?: unknown } }).prototype?.get
+  return typeof get === 'function' ? (get as (this: object) => unknown) : undefined
+})()
+
+/**
+ * Every copy of this library's `Sanitizer` carries this registered symbol
+ * (non-enumerable, on the prototype), so two package versions side by side,
+ * which fail each other's private-field brand check, still recognize each
+ * other's Sanitizers: by their `get()`.
+ */
+const MARK: unique symbol = Symbol.for('pure-sanity.Sanitizer') as never
+
+/**
+ * The configuration of a Sanitizer that is not ours by brand: another copy
+ * of this library's (marked), or the browser's native one (its own `get()`
+ * succeeds). undefined: neither (read the value as a dictionary).
+ */
+function foreignSanitizerConfig(v: object, where: string): { config: unknown } | undefined {
+  if (MARK in v) {
+    try {
+      return { config: (v as unknown as { get(): unknown }).get() }
+    } catch (e) {
+      throw new TypeError(`${where}: another copy of pure-sanity's Sanitizer failed to return its configuration: ${String(e)}`)
+    }
+  }
+  if (nativeGet !== undefined) {
+    let config: unknown
+    try {
+      config = nativeGet.call(v)
+    } catch {
+      return undefined
+    }
+    return { config }
+  }
+  return undefined
 }
 
 // Set in Sanitizer's static block: the brand check and a Sanitizer's tables.
 let isSanitizer: (v: unknown) => v is Sanitizer
+
+/** Any object: what WebIDL converts to a dictionary (class instances, arrays and functions included). */
+const isObject = (v: unknown): v is object => (typeof v === 'object' && v !== null) || typeof v === 'function'
 let optionsOf: (s: Sanitizer, safe: boolean) => EngineOptions
 
 // ---- The Sanitizer class ----
@@ -86,15 +130,32 @@ export class Sanitizer {
   #safe: EngineOptions | null = null
   #unsafe: EngineOptions | null = null
 
-  // "Set a configuration" with the permissive defaults; `null` is `{}`.
+  // "Set a configuration" with the permissive defaults; `null` is `{}`. A
+  // Sanitizer (ours, another copy's, the browser's) gives its configuration.
   constructor(config?: SanitizerConfig | 'default') {
-    if (config === undefined || config === 'default') {
+    if (config === undefined) {
       this.#config = null
       return
     }
-    if (typeof config === 'string') throw new TypeError(`Sanitizer: ${JSON.stringify(config)} is not a valid SanitizerPresets value`)
-    if (config !== null && !isPlainObject(config)) throw new TypeError("Sanitizer: expected a SanitizerConfig dictionary (a plain object) or 'default'")
-    this.#config = storeConfig(config, true)
+    const v: unknown = config
+    if (isSanitizer(v)) {
+      this.#config = v.#config === null ? null : cloneConfig(v.#config)
+      return
+    }
+    if (isObject(v)) {
+      const foreign = foreignSanitizerConfig(v, 'Sanitizer')
+      if (foreign !== undefined) {
+        this.#config = storeConfig(foreign.config, true)
+        return
+      }
+    }
+    if (v === 'default') {
+      this.#config = null
+      return
+    }
+    if (typeof v === 'string') throw new TypeError(`Sanitizer: ${JSON.stringify(v)} is not a valid SanitizerPresets value`)
+    if (v !== null && !isObject(v)) throw new TypeError("Sanitizer: expected a Sanitizer, a SanitizerConfig dictionary (an object) or 'default'")
+    this.#config = storeConfig(v, true)
   }
 
   get(): SanitizerConfig {
@@ -178,6 +239,18 @@ export class Sanitizer {
   }
 }
 
+// The shared marker: a non-enumerable method returning the configuration.
+Object.defineProperty(Sanitizer.prototype, MARK, {
+  value: function (this: Sanitizer): SanitizerConfig {
+    return this.get()
+  },
+  writable: true,
+  configurable: true,
+})
+
+// A global that is our own class (e.g. assigned before a re-import) is never "native".
+if (nativeGet === Sanitizer.prototype.get) nativeGet = undefined
+
 // ---- sanitize() and sanitizeUnsafe() ----
 
 const CONTEXTS: ReadonlySet<string> = new Set<NonNullable<SanitizeOptions['context']>>([
@@ -206,10 +279,15 @@ function run(html: string, options: SanitizeOptions | undefined, safe: boolean):
   let opts: EngineOptions
   if (sanitizer === undefined) opts = safe ? defaultOptions(true) : NO_SANITIZER
   else if (isSanitizer(sanitizer)) opts = optionsOf(sanitizer, safe)
-  else if (sanitizer === 'default') opts = defaultOptions(safe)
-  else if (sanitizer === null || isPlainObject(sanitizer)) opts = compile(storeConfig(sanitizer, !safe), safe, true)
-  else if (typeof sanitizer === 'string') throw new TypeError(`SanitizeOptions.sanitizer: ${JSON.stringify(sanitizer)} is not a valid SanitizerPresets value`)
-  else throw new TypeError("SanitizeOptions.sanitizer: expected a Sanitizer, a SanitizerConfig dictionary (a plain object) or 'default'")
+  else {
+    const foreign = isObject(sanitizer) ? foreignSanitizerConfig(sanitizer, 'SanitizeOptions.sanitizer') : undefined
+    // Like `new Sanitizer(config)`: the permissive defaults, then "remove unsafe" for sanitize().
+    if (foreign !== undefined) opts = compile(storeConfig(foreign.config, true), safe, true)
+    else if (sanitizer === 'default') opts = defaultOptions(safe)
+    else if (sanitizer === null || isObject(sanitizer)) opts = compile(storeConfig(sanitizer, !safe), safe, true)
+    else if (typeof sanitizer === 'string') throw new TypeError(`SanitizeOptions.sanitizer: ${JSON.stringify(sanitizer)} is not a valid SanitizerPresets value`)
+    else throw new TypeError("SanitizeOptions.sanitizer: expected a Sanitizer, a SanitizerConfig dictionary (an object) or 'default'")
+  }
   opts.context = context
   return (engine ??= new SanitizeEngine()).sanitize(html, opts)
 }

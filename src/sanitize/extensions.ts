@@ -629,7 +629,7 @@ export function prepareConfig(raw: unknown): PreparedConfig {
   // WebIDL converts null to an empty dictionary.
   if (raw === null) raw = {}
   const root = 'SanitizerConfig'
-  if (!isObject(raw) || Array.isArray(raw)) fail(root, 'expected an object')
+  if (!isObject(raw)) fail(root, 'expected an object')
   const config: Record<string, unknown> = {}
   for (const k of ['comments', 'dataAttributes', 'javascriptURLs'] as const) if (raw[k] !== undefined) config[k] = raw[k]
   for (const k of ['removeElements', 'replaceWithChildrenElements', 'removeAttributes'] as const) {

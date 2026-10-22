@@ -367,14 +367,22 @@ export interface SanitizeOptions {
    * - `'default'`: the built-in safe default config, in both functions.
    * - a `Sanitizer`: its configuration, compiled once per `Sanitizer` and
    *   function (until a modifier changes it).
-   * - a `SanitizerConfig` dictionary (a plain object, or `null` for `{}`):
-   *   validated and compiled on every call, with the spec's defaults for the
-   *   function (restrictive for `sanitize()`, permissive for
-   *   `sanitizeUnsafe()`); build a `Sanitizer` to reuse a config.
+   * - another copy of this library's `Sanitizer` (recognized by the
+   *   registered symbol `Symbol.for('pure-sanity.Sanitizer')`), or the
+   *   browser's native `Sanitizer` (recognized by the platform's own
+   *   `Sanitizer.prototype.get`, captured at module load): what its `get()`
+   *   returns, used like `new Sanitizer(other.get())` (permissive defaults),
+   *   compiled on every call. A `get()` that throws gives a `TypeError`.
+   * - any other object, as WebIDL converts a dictionary (a plain object,
+   *   class instance, array or function; its known members are read, the
+   *   rest ignored), or `null` for `{}`: a `SanitizerConfig`, validated and
+   *   compiled on every call, with the spec's defaults for the function
+   *   (restrictive for `sanitize()`, permissive for `sanitizeUnsafe()`);
+   *   build a `Sanitizer` to reuse a config.
    *
-   * `sanitize()` then applies "remove unsafe" to (a copy of) it. Anything
-   * else (another string, an invalid dictionary, a browser's native
-   * `Sanitizer`, a class instance) throws a `TypeError`.
+   * `sanitize()` then applies "remove unsafe" to (a copy of) it. Another
+   * string, any other primitive, or an invalid dictionary throws a
+   * `TypeError`.
    */
   sanitizer?: Sanitizer | SanitizerConfig | 'default' | undefined
   /**
@@ -399,7 +407,7 @@ export interface SanitizeOptions {
    * sanitize('<td>x</td>', { context: 'tr' }) // '<td>x</td>'
    */
   context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
-    | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
+    | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script' | undefined
 }
 
 // ---- The Sanitizer class ----
@@ -416,7 +424,10 @@ export interface SanitizeOptions {
  * validated the same way (a `TypeError` if invalid) and are copied. A
  * modifier that takes an entry replaces the existing entry of that name
  * wholesale, its `$` data included; removing an entry removes its data
- * (docs/SPEC.md, "Extensions and the modifiers").
+ * (docs/SPEC.md, "Extensions and the modifiers"). Every `Sanitizer`
+ * carries the non-enumerable registered symbol
+ * `Symbol.for('pure-sanity.Sanitizer')`, so another copy of this library
+ * recognizes it.
  *
  * @example
  * const s = new Sanitizer({ elements: ['p', 'a'], attributes: ['href'] })
@@ -430,10 +441,17 @@ export declare class Sanitizer {
    * *permissive* defaults: `{}` allows everything (comments, data
    * attributes, `javascript:` URLs), as `new Sanitizer({})` does in the
    * browser. No argument, or `'default'`: the built-in safe default config.
-   * `null` is `{}`, as WebIDL converts it. The argument is copied.
+   * `null` is `{}`, as WebIDL converts it. Any object is read as a
+   * dictionary (class instances, arrays and functions included: their known
+   * members are read, the rest ignored), except a `Sanitizer`, whose
+   * configuration is copied instead: this library's (by brand), another
+   * copy of it (by `Symbol.for('pure-sanity.Sanitizer')`) or the browser's
+   * native one (by its own `get()`), the last two as `new
+   * Sanitizer(other.get())`. The argument is copied.
    *
    * @throws {TypeError} If the config is invalid (extension values
-   *   included), or a string other than `'default'`, or not a plain object.
+   *   included), a string other than `'default'` or another primitive, or
+   *   another copy's `get()` throws.
    */
   constructor(config?: SanitizerConfig | 'default')
   /**

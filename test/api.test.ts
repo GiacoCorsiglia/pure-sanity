@@ -93,10 +93,34 @@ describe('exports and the Sanitizer class', () => {
     for (const c of ['other', '', 'Default', 'DEFAULT', ' default', 'default ', 'default\0']) {
       expect(() => new Sanitizer(c as 'default'), JSON.stringify(c)).toThrow(TypeError)
     }
-    for (const c of [42, true, [], () => {}, new Date(), new Sanitizer(), new (class X {})(), new String('default')]) {
-      expect(() => new Sanitizer(c as unknown as SanitizerConfig), String(c)).toThrow(TypeError)
+    for (const c of [42, true, 0n, Symbol('x')]) {
+      expect(() => new Sanitizer(c as unknown as SanitizerConfig), String(c.toString())).toThrow(TypeError)
     }
     expect(() => new Sanitizer(Object.create(null) as SanitizerConfig)).not.toThrow()
+  })
+
+  test('constructor: any object is a dictionary, as WebIDL converts it; a Sanitizer gives its configuration', () => {
+    const all = new Sanitizer({}).get()
+    // Class instances, arrays, functions, boxed strings: read as dictionaries (no known members: `{}`).
+    for (const c of [[], () => {}, new Date(), new (class X {})(), new String('default'), new Map()]) {
+      expect(new Sanitizer(c as unknown as SanitizerConfig).get(), String(c)).toEqual(all)
+    }
+    // Members are read wherever they live: own properties of an array, getters on a class's prototype.
+    const arr = Object.assign([], { elements: ['b'] })
+    expect(new Sanitizer(arr as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({ elements: ['b'] }).get())
+    class Config {
+      get elements() {
+        return ['i']
+      }
+    }
+    expect(sanitize('<b>x</b><i>y</i>', { sanitizer: new Sanitizer(new Config() as SanitizerConfig) })).toBe('<i>y</i>')
+    // Our own Sanitizer is copied, not read as `{}` (which would allow everything).
+    const s = new Sanitizer({ elements: ['b'] })
+    const copy = new Sanitizer(s as unknown as SanitizerConfig)
+    expect(copy.get()).toEqual(s.get())
+    expect(copy.allowElement('i')).toBe(true)
+    expect(s.get()).toEqual(new Sanitizer({ elements: ['b'] }).get())
+    expect(new Sanitizer(new Sanitizer() as unknown as SanitizerConfig).get()).toEqual(new Sanitizer().get())
   })
 })
 
@@ -220,23 +244,75 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     }
   })
 
-  test('anything else as the sanitizer throws: foreign objects, arrays, functions, boxed strings', () => {
-    // A browser Sanitizer, or anything that is neither ours nor a plain dictionary.
+  test('any object is a dictionary; primitives other than null and \'default\' throw', () => {
+    for (const sanitizer of [42, true, Symbol('x'), 0n]) {
+      expect(() => sanitize('x', opts({ sanitizer })), String(sanitizer.toString())).toThrow(TypeError)
+      expect(() => sanitizeUnsafe('x', opts({ sanitizer })), String(sanitizer.toString())).toThrow(TypeError)
+    }
     class Foreign {
       get() {
         return {}
       }
     }
-    const fake = Object.create(Sanitizer.prototype) as Sanitizer
-    for (const sanitizer of [42, true, [], () => {}, new Foreign(), fake, new Map(), Symbol('x'), new String('default')]) {
-      expect(() => sanitize('x', opts({ sanitizer })), String(sanitizer.toString())).toThrow(TypeError)
-      expect(() => sanitizeUnsafe('x', opts({ sanitizer })), String(sanitizer.toString())).toThrow(TypeError)
+    // Read as dictionaries with no known members: `{}` (no duck typing on `get`).
+    for (const sanitizer of [[], () => {}, new Foreign(), new Map(), new String('default')]) {
+      expect(sanitize('<b>x</b><!--c-->', opts({ sanitizer })), String(sanitizer)).toBe('<b>x</b>')
+      expect(sanitizeUnsafe('<b>x</b><!--c-->', opts({ sanitizer })), String(sanitizer)).toBe('<b>x</b><!--c-->')
     }
-    // The brand check is not instanceof: a lookalike throws, a subclass instance works.
+    const arr = Object.assign([], { elements: ['b'] })
+    expect(sanitizeUnsafe('<b>x</b><i>y</i>', opts({ sanitizer: arr }))).toBe('<b>x</b>')
+    class Config {
+      elements = ['i']
+    }
+    expect(sanitize('<b>x</b><i>y</i>', opts({ sanitizer: new Config() }))).toBe('<i>y</i>')
+  })
+
+  test('the brand check: subclasses pass; a lookalike carries the shared marker, and its get() throws', () => {
+    const fake = Object.create(Sanitizer.prototype) as Sanitizer
     expect(fake instanceof Sanitizer).toBe(true)
+    expect(() => fake.get()).toThrow(TypeError)
+    expect(() => sanitize('x', { sanitizer: fake })).toThrow(TypeError)
+    expect(() => sanitizeUnsafe('x', { sanitizer: fake })).toThrow(TypeError)
+    expect(() => new Sanitizer(fake as unknown as SanitizerConfig)).toThrow(TypeError)
     class Mine extends Sanitizer {}
     expect(sanitize('<b>x</b><i>y</i>', { sanitizer: new Mine({ elements: ['b'] }) })).toBe('<b>x</b>')
-    expect(() => fake.get()).toThrow(TypeError)
+  })
+
+  test('another copy of pure-sanity\'s Sanitizer: recognized by Symbol.for(\'pure-sanity.Sanitizer\'), used via get()', () => {
+    const MARK = Symbol.for('pure-sanity.Sanitizer')
+    // The marker is on our prototype, non-enumerable, and returns the configuration.
+    const s = new Sanitizer({ elements: ['b'] })
+    expect(MARK in s).toBe(true)
+    expect(Object.keys(s)).toEqual([])
+    expect(Object.getOwnPropertyDescriptor(Sanitizer.prototype, MARK)?.enumerable).toBe(false)
+    expect((s as unknown as Record<symbol, () => unknown>)[MARK]!()).toEqual(s.get())
+    // A foreign copy: not ours by brand, so its get() gives the configuration, as `new Sanitizer(other.get())`.
+    let calls = 0
+    const other = {
+      [MARK]: () => other.get(),
+      elements: ['i'], // ignored: a Sanitizer is not read as a dictionary
+      get() {
+        calls++
+        return new Sanitizer({ elements: ['b'], attributes: ['data-x'], comments: true, dataAttributes: false }).get()
+      },
+    }
+    expect(sanitize('<b>x</b><i>y</i><!--c-->', opts({ sanitizer: other }))).toBe('<b>x</b><!--c-->')
+    expect(sanitizeUnsafe('<b>x</b><i>y</i><!--c-->', opts({ sanitizer: other }))).toBe('<b>x</b><!--c-->')
+    expect(sanitize('<b data-x=1 data-y=2>x</b>', opts({ sanitizer: other }))).toBe('<b data-x="1">x</b>')
+    expect(new Sanitizer(other as unknown as SanitizerConfig).get()).toEqual(new Sanitizer(other.get() as SanitizerConfig).get())
+    expect(calls).toBe(5)
+    // A get() that throws, or none: TypeError.
+    const broken = {
+      [MARK]: true,
+      get() {
+        throw new Error('boom')
+      },
+    }
+    for (const sanitizer of [broken, { [MARK]: true }]) {
+      expect(() => sanitize('x', opts({ sanitizer }))).toThrow(TypeError)
+      expect(() => sanitizeUnsafe('x', opts({ sanitizer }))).toThrow(TypeError)
+      expect(() => new Sanitizer(sanitizer as unknown as SanitizerConfig)).toThrow(TypeError)
+    }
   })
 
   test('html must be a string', () => {
@@ -254,7 +330,7 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     expect(sanitizeUnsafe('<td>x</td>', { context: 'tr' })).toBe('<td>x</td>')
     expect(sanitize('a<b>c', { context: 'textarea' })).toBe('a&lt;b&gt;c')
     expect(sanitize('x', {})).toBe('x')
-    expect(sanitize('x', opts({ context: undefined }))).toBe('x')
+    expect(sanitize('x', { context: undefined })).toBe('x')
     expect(sanitize('x', opts(null))).toBe('x')
     expect(sanitize('x', undefined)).toBe('x')
     for (const context of [

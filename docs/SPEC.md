@@ -267,8 +267,13 @@ Shared rules:
 
 - **Patterns.** Wherever an extension takes a `Pattern`, it is a string
   matched against the whole value: either exact, or a glob in which every
-  `*` matches any run of characters, possibly empty (`'lang-*'`).
-  Matching is case-sensitive; `*` cannot be escaped; there is no RegExp.
+  unescaped `*` matches any run of characters, possibly empty
+  (`'lang-*'`). `\*` matches a literal `*` and `\\` a literal `\` (in JS
+  source, `'a\\*b'` matches `a*b`); a `\` followed by anything else, or a
+  trailing `\`, is invalid (`TypeError` when the config is validated). A
+  pattern whose only `*`s are escaped is an exact string. Matching is
+  case-sensitive and linear; there is no RegExp. Host lists and scheme
+  keys are not patterns and have no escapes.
 - **Types.** Lists take any iterable object. Name → value maps
   (`$setAttributes`, `schemes`, the object form of `properties`) take
   plain objects only: a `Map`, array or class instance throws `TypeError`.

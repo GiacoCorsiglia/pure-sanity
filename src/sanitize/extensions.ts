@@ -67,6 +67,33 @@ import type { Pattern, StylePolicy, UrlPolicy, ValueRule } from '../api.ts'
 
 // ---- Patterns ----
 
+/**
+ * A pattern's literal segments, unescaped: one segment if it is exact, else
+ * the parts between its unescaped `*`s. `\*` is a literal `*` and `\\` a
+ * literal `\`; any other `\` (or a trailing one) throws a TypeError, so a
+ * pattern's meaning is never ambiguous.
+ */
+export function patternSegments(p: string, where = 'Pattern'): string[] {
+  if (!p.includes('\\')) return p.split('*')
+  const segs: string[] = []
+  let seg = ''
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i]!
+    if (c === '*') {
+      segs.push(seg)
+      seg = ''
+    } else if (c === '\\') {
+      const next = p[++i]
+      if (next !== '*' && next !== '\\') {
+        fail(where, `${JSON.stringify(p)}: a backslash must be followed by * or \\ (at index ${i - 1})`)
+      }
+      seg += next
+    } else seg += c
+  }
+  segs.push(seg)
+  return segs
+}
+
 /** A compiled list of patterns: exact strings in a Set, globs as their literal segments. */
 export class PatternSet {
   private readonly exact = new Set<string>()
@@ -74,8 +101,9 @@ export class PatternSet {
 
   constructor(patterns: readonly string[]) {
     for (const p of patterns) {
-      if (p.includes('*')) this.globs.push(p.split('*'))
-      else this.exact.add(p)
+      const segs = patternSegments(p)
+      if (segs.length > 1) this.globs.push(segs)
+      else this.exact.add(segs[0]!)
     }
   }
 
@@ -89,7 +117,8 @@ export class PatternSet {
 /**
  * Glob match for a pattern split on `*` (at least two segments): the first
  * segment is a prefix, the last a suffix, the others found left to right.
- * Leftmost matching is exact for `*`-only globs, so no backtracking.
+ * Leftmost matching is exact for `*`-only globs (segments are literal, an
+ * escaped `*` included), so no backtracking.
  */
 function globMatch(segs: readonly string[], s: string): boolean {
   const first = segs[0]!
@@ -376,6 +405,13 @@ function boolean(v: unknown, where: string): boolean | undefined {
   return v
 }
 
+/** A list of patterns: strings, each with valid escapes (see patternSegments). */
+function patterns(v: unknown, where: string): string[] {
+  const list = strings(v, where)
+  for (const p of list) patternSegments(p, where)
+  return list
+}
+
 function domString(v: unknown, where: string): string {
   if (typeof v === 'symbol') fail(where, 'cannot convert a Symbol to a string')
   return String(v)
@@ -480,7 +516,7 @@ function stylePolicy(v: Record<string, unknown>, where: string): StylePolicy {
   else {
     // fromEntries defines properties, so a '__proto__' key stays a key (and is rejected below).
     const entries = plainRecord(props, `${where}.properties`, 'an iterable object of names or an object of name -> patterns')
-    properties = Object.fromEntries(entries.map(([k, x]) => [k, strings(x, `${where}.properties[${JSON.stringify(k)}]`)]))
+    properties = Object.fromEntries(entries.map(([k, x]) => [k, patterns(x, `${where}.properties[${JSON.stringify(k)}]`)]))
   }
   for (const name of Array.isArray(properties) ? properties : Object.keys(properties)) {
     if (name.startsWith('--') ? name.length === 2 : !STANDARD_PROPERTY.test(name)) {
@@ -506,7 +542,7 @@ function valueRule(raw: unknown, attribute: { name: string; namespace: string | 
     case 'exact':
     case 'tokens':
       if (v.allow === undefined) fail(where, 'required member allow is undefined')
-      return { type: type as 'exact' | 'tokens', allow: strings(v.allow, `${where}.allow`) }
+      return { type: type as 'exact' | 'tokens', allow: patterns(v.allow, `${where}.allow`) }
     case 'url':
       return { type: 'url', ...urlPolicy(v, where) }
     default:

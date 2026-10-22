@@ -135,13 +135,19 @@ interface SanitizerElementNamespaceWithAttributes extends SanitizerElementNamesp
 
 /**
  * A string matched against a whole value: exact, or a glob in which every
- * `*` matches any run of characters, possibly empty. Case-sensitive; `*`
- * cannot be escaped; there is no RegExp, so configs stay data and matching
- * stays linear (docs/SPEC.md, "Extensions", Patterns).
+ * unescaped `*` matches any run of characters, possibly empty. `\*` matches
+ * a literal `*` and `\\` a literal `\`; a `\` before anything else, or at
+ * the end, throws a `TypeError` (so a pattern's meaning is never ambiguous).
+ * A pattern whose only `*`s are escaped is exact. Case-sensitive; there is
+ * no RegExp, so configs stay data and matching stays linear (docs/SPEC.md,
+ * "Extensions", Patterns).
  *
  * @example
  * 'btn'      // exactly "btn"
  * 'lang-*'   // "lang-", "lang-en", …
+ * 'a\\*b'    // (JS source) exactly "a*b"
+ * 'a\\**'    // (JS source) "a*", "a*b", …
+ * 'C:\\\\*'  // (JS source) "C:\", "C:\x", …
  */
 type Pattern = string
 

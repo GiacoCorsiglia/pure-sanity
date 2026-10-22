@@ -1028,6 +1028,62 @@ describe('$value: exact', () => {
   })
 })
 
+describe('pattern escapes', () => {
+  const exact = (...allow: string[]) => use({ attributes: [{ name: 'title', $value: { type: 'exact', allow } }] })
+  const keep = (s: ReturnType<typeof use>, v: string) => s.sanitize(`<p title="${v}">x</p>`) !== '<p>x</p>'
+  test('\\* matches a literal *, and is exact when no * is unescaped', () => {
+    const s = exact('a\\*b')
+    expect(keep(s, 'a*b')).toBe(true)
+    for (const v of ['ab', 'axb', 'a**b', 'a\\*b']) expect(keep(s, v)).toBe(false)
+  })
+  test('\\\\ matches a literal backslash', () => {
+    const s = exact('C:\\\\x', 'd\\\\*')
+    expect(keep(s, 'C:\\x')).toBe(true)
+    expect(keep(s, 'C:\\\\x')).toBe(false)
+    expect(keep(s, 'C:x')).toBe(false)
+    // An escaped backslash then a wildcard *.
+    expect(keep(s, 'd\\')).toBe(true)
+    expect(keep(s, 'd\\anything')).toBe(true)
+    expect(keep(s, 'd')).toBe(false)
+  })
+  test('escaped and wildcard * mixed', () => {
+    const s = exact('\\**\\*', '*-\\*-*')
+    for (const v of ['**', '*abc*', '***']) expect(keep(s, v)).toBe(true)
+    for (const v of ['*', 'a*', '*a']) expect(keep(s, v)).toBe(false)
+    for (const v of ['x-*-y', '-*-']) expect(keep(s, v)).toBe(true)
+    expect(keep(s, 'x-y-z')).toBe(false)
+    const t = use({ attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['\\*', 'is-\\*-*'] } }] })
+    expect(t.sanitize('<p class="* ** is-*-on is-x-on x">a</p>')).toBe('<p class="* is-*-on">a</p>')
+  })
+  test('invalid escapes throw TypeError at validation', () => {
+    for (const p of ['\\a', 'a\\', '\\', 'x\\-*', '\\\\\\']) {
+      bad({ attributes: [{ name: 'title', $value: { type: 'exact', allow: [p] } }] })
+      bad({ attributes: [{ name: 'class', $value: { type: 'tokens', allow: new Set(['ok', p]) } }] })
+      bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: { color: [p] } } }] })
+    }
+    expect(() => new Sanitizer({ attributes: [{ name: 'title', $value: { type: 'exact', allow: ['a\\b'] } }] })).toThrow(/backslash/)
+    expect(() => new Sanitizer({}).allowAttribute({ name: 'title', $value: { type: 'exact', allow: ['a\\'] } })).toThrow(TypeError)
+    expect(() => new Sanitizer({}).allowElement({ name: 'p', attributes: [{ name: 'title', $value: { type: 'tokens', allow: ['\\x'] } }] })).toThrow(TypeError)
+    // Host lists are not patterns: their own syntax, unchanged.
+    expect(() => use({ $urls: { schemes: { https: ['*.example.com'] } } })).not.toThrow()
+  })
+  test('escaped globs stay linear', () => {
+    const g = exact('*a\\**a\\**a\\**a\\**a\\**b')
+    const t0 = performance.now()
+    expect(g.sanitize(`<p title="${'a*'.repeat(50_000)}">x</p>`)).toBe('<p>x</p>')
+    expect(performance.now() - t0).toBeLessThan(2000)
+  })
+  test('CSS value patterns', () => {
+    const s = use({
+      elements: [{ name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: { '--x': ['a\\*b', 'c\\\\*'], width: ['calc(1px \\* *)'] } } }] }],
+    })
+    expect(s.sanitize('<p style="--x:a*b">x</p>')).toBe('<p style="--x: a*b;">x</p>')
+    expect(s.sanitize('<p style="--x:axb">x</p>')).toBe('<p>x</p>')
+    expect(s.sanitize('<p style="width: calc(1px * 2)">x</p>')).toBe('<p style="width: calc(1px * 2);">x</p>')
+    expect(s.sanitize('<p style="width: calc(1px + 2px)">x</p>')).toBe('<p>x</p>')
+  })
+})
+
 describe('$value: tokens', () => {
   const s = use({
     elements: ['p', { name: 'a', attributes: ['href', { name: 'rel', $value: { type: 'tokens', allow: ['nofollow', 'noopener', 'noreferrer'] } }] }],

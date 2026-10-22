@@ -639,7 +639,8 @@ Section 7 is the spec; this is how it is built and what it found.
   whether an allowed value needs a look; rules are an index per attribute
   id (global) and per (element entry × attribute id), so the element's
   rule beats the global one by lookup order. Patterns compile to a `Set`
-  of exact strings plus `*`-split globs (prefix, suffix, then leftmost
+  of exact strings plus globs split on unescaped `*` into unescaped literal
+  segments (prefix, suffix, then leftmost
   `indexOf` per segment: linear, no backtracking; a 100 KB value against
   `*a*a*…*b` is tested). URL policies compile to `UrlChecker`; style rules
   to the CSS module's `CompiledCssPolicy` (glob value predicates, a
@@ -1313,6 +1314,7 @@ type ValueRule =
   | ({ type: 'style' } & StylePolicy)
 
 /** Exact string, or a glob where `*` matches any run of characters ('lang-*').
+ *  `\*` is a literal `*`, `\\` a literal `\`; any other `\` throws TypeError.
  *  No RegExp: configs stay data (JSON works), like the spec's, and matching stays linear. */
 type Pattern = string
 
@@ -1654,7 +1656,10 @@ reading; see "Public API (step 5): implementation" in section 3):
    or `$urls`.
 8. A `style` rule (or `$urls` on style) that leaves no declaration drops the
    attribute; `tokens` that leaves no token drops it; kept tokens are joined
-   by single spaces. Matching is case-sensitive; `*` has no escape.
+   by single spaces. Matching is case-sensitive. In patterns `\*` is a
+   literal `*` and `\\` a literal `\`; any other `\` (or a trailing one)
+   throws `TypeError` at validation; a pattern whose only `*`s are escaped
+   is exact.
 9. Style property names must be lowercase standard names or custom
    properties (`TypeError` otherwise); a property mapped to `[]` allows no
    value.

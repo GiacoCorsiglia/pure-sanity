@@ -905,7 +905,14 @@ describe('extension validation (TypeError)', () => {
     bad({ $urls: { schemes: { https: true, HTTPS: true } } })
     bad({ $urls: { schemes: { Https: ['a.example'], hTTPS: true } } })
     // Values: true or a list of hosts (any iterable object, not a string).
-    for (const v of [false, 1, 'a.example', null, {}, [1]]) bad({ $urls: { schemes: { https: v } } })
+    for (const v of [1, 'a.example', null, {}, [1]]) bad({ $urls: { schemes: { https: v } } })
+    // false is the same as leaving the key out (still validated as a scheme name); get() drops it.
+    const f = use({ $urls: { schemes: { https: true, HTTP: false, mailto: false } } })
+    expect(config(f.sanitizer).$urls).toEqual({ schemes: { https: true } })
+    expect(f.sanitizeUnsafe('<a href="http://a.example/">x</a><a href="mailto:x@a.example">y</a>')).toBe('<a>x</a><a>y</a>')
+    expect(config(use({ $urls: { schemes: { javascript: false } } }).sanitizer).$urls).toEqual({ schemes: {} })
+    expect(use({ $urls: { schemes: { javascript: false } } }).sanitizeUnsafe('<a href="https://a.example/">x</a>')).toBe('<a>x</a>')
+    bad({ $urls: { schemes: { 'https:': false } } })
     expect(config(use({ $urls: { schemes: { HTTPS: new Set(['A.example']), Foo: true, 'web+x': true } } } as unknown as SanitizerConfig).sanitizer).$urls)
       .toEqual({ schemes: { https: ['a.example'], foo: true, 'web+x': true } })
     // Scheme names that are Object.prototype members stay plain keys.

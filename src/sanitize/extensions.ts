@@ -225,7 +225,9 @@ export class UrlChecker {
     const schemes = policy.schemes
     this.schemes = schemes === undefined
       ? null
-      : new Map(Object.entries(schemes).map(([k, v]) => [k, v === true ? null : new HostMatcher(v)]))
+      : new Map(
+          Object.entries(schemes).flatMap(([k, v]) => (v === false ? [] : [[k, v === true ? null : new HostMatcher(v)] as const])),
+        )
     this.relative = policy.relative ?? true
     const pr = policy.schemeRelative ?? false
     this.schemeRelative = typeof pr === 'boolean' ? pr : new HostMatcher(pr)
@@ -451,16 +453,17 @@ function urlPolicy(raw: unknown, where: string): UrlPolicy {
   if (v.schemes !== undefined) {
     const at = `${where}.schemes`
     const schemes: [string, true | string[]][] = []
-    for (const [key, value] of plainRecord(v.schemes, at, 'an object of scheme -> true or hosts')) {
+    for (const [key, value] of plainRecord(v.schemes, at, 'an object of scheme -> boolean or hosts')) {
       const s = key.replace(/[A-Z]+/g, (u) => u.toLowerCase())
       if (!/^[a-z][a-z0-9+.-]*$/.test(s)) fail(at, `${JSON.stringify(key)} is not a scheme (no ":")`)
       if (schemes.some(([k]) => k === s)) fail(at, `${JSON.stringify(key)} is given twice`)
       const w = `${at}[${JSON.stringify(key)}]`
+      if (value === false) continue // the same as leaving the key out
       if (value === true) schemes.push([s, true])
       else if (isIterable(value)) {
         if (HOSTLESS_SCHEMES.has(s)) fail(w, `${s}: URLs have no host, so a host list cannot match`)
         schemes.push([s, hostList(value, w)])
-      } else fail(w, 'expected true or an iterable object of hosts')
+      } else fail(w, 'expected a boolean or an iterable object of hosts')
     }
     // fromEntries defines properties: any scheme name stays an own key.
     out.schemes = Object.fromEntries(schemes)

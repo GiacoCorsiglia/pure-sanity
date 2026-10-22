@@ -1334,7 +1334,7 @@ interface UrlPolicy {
    *  { https: ['www.youtube.com'], mailto: true }. A host list on a scheme without hosts
    *  (mailto, tel, sms, data, javascript, about, blob) throws. Unset: any scheme but
    *  javascript. {}: no absolute URLs. */
-  schemes?: Record<string, true | string[]>
+  schemes?: Record<string, boolean | string[]>
   /** Scheme-less relative URLs ('/a', 'a', '#x', '?q'). Default true. */
   relative?: boolean
   /** '//host/…': true (any host), false, or a host list (matched with an https: base).

@@ -293,8 +293,8 @@ Shared rules:
 $urls?: UrlPolicy
 
 interface UrlPolicy {
-  // scheme -> true (any URL with it) or a host list: { https: ['example.com'], mailto: true }
-  schemes?: Record<string, true | string[]>
+  // scheme -> true (any URL with it), a host list, or false (= absent): { https: ['example.com'], mailto: true }
+  schemes?: Record<string, boolean | string[]>
   relative?: boolean                   // '/a', 'a', '#x', '?q'. Default true
   schemeRelative?: boolean | string[] // '//host/…': any host, none, or a host list. Default false
 }
@@ -326,9 +326,12 @@ The default policy for every URL-valued attribute and for URLs inside
 `schemes` is a name → value map (plain object). Keys are scheme names
 without the colon, ASCII-lowercased; a key that isn't a scheme
 (`'https:'`, empty, other characters) throws `TypeError`, as do two keys
-that are equal after lowercasing. Values are `true` or a host list (any
-iterable object of strings, not a string); `false` or anything else
-throws `TypeError`. A host list on a scheme whose URLs have no host
+that are equal after lowercasing. Values are `true`, a host list (any
+iterable object of strings, not a string), or `false`, which is the same
+as leaving the key out (`get()` drops it); anything else throws
+`TypeError`. `schemes` is an allowlist: `{ javascript: false }` allows no
+absolute URLs at all, not "everything but `javascript`" (for that, leave
+`schemes` unset). A host list on a scheme whose URLs have no host
 throws `TypeError` rather than never matching: `mailto`, `tel`, `sms`,
 `data`, `javascript`, `about` and `blob`. (`mailto` is reserved:
 matching the recipient's domain may be added later.) Other schemes,
@@ -399,9 +402,9 @@ other types are ignored.
 
 | `type` | Members | Effect |
 |---|---|---|
-| `exact` | `allow: Pattern[]` | Keep the attribute only if its whole value matches a pattern |
-| `tokens` | `allow: Pattern[]` | Split the value on ASCII whitespace; keep tokens matching a pattern, joined by single spaces; remove the attribute if none remain |
-| `url` | the `UrlPolicy` members (`schemes`, `relative`, `schemeRelative`) | The value is one URL under this policy, which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
+| `exact` | `allow: Pattern[]` | Keep the attribute only if its whole value matches a pattern. Patterns match the decoded value (after character references), so `'a&b'` matches `title="a&amp;b"` |
+| `tokens` | `allow: Pattern[]` | Split the decoded value on ASCII whitespace; keep the tokens matching a pattern, in their original order and with duplicates (a token rule only filters), joined by single spaces; remove the attribute if none remain |
+| `url` | the `UrlPolicy` members (`schemes`, `relative`, `schemeRelative`) | The value is one URL under this policy (on `srcset`, `imagesrcset`, `ping` and `archive`, every URL in the list, in that attribute's syntax), which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
 | `style` | `properties`, `urls?`, `important?` | Only on `style` (else `TypeError`): filter the value as CSS declarations, below |
 
 **`style` rule.**
@@ -426,7 +429,10 @@ list of declarations"). Each declaration is kept only if:
 3. It passes the CSS filter in "Deviations from the specs" §4.
 4. Every URL in it passes the URL policy.
 
-`important: false` drops `!important` from kept declarations. If no
+`important: false` drops `!important` from kept declarations. The default
+is `true` because an allowed `style` attribute without a `style` rule keeps
+`!important` (as the spec keeps the whole value): a rule that narrows the
+properties shouldn't also change their priority. If no
 declaration is kept, the attribute is removed. The output is the kept
 declarations re-serialized canonically (§4), never the source text.
 

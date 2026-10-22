@@ -184,23 +184,27 @@ type HostList = string[]
  */
 interface UrlPolicy {
   /**
-   * Absolute URLs (with a scheme). A plain object mapping each allowed
-   * scheme, without the colon, to `true` (any URL with that scheme) or a
-   * host list (only URLs that parse and have a host matching an entry;
-   * unparsable and host-less ones are removed).
+   * Absolute URLs (with a scheme). An allowlist: a plain object mapping each
+   * allowed scheme, without the colon, to `true` (any URL with that scheme)
+   * or a host list (only URLs that parse and have a host matching an entry;
+   * unparsable and host-less ones are removed). `false` is the same as
+   * leaving the key out, so `{ https: true, http: allowInsecure }` works,
+   * but `{ javascript: false }` is not "everything but javascript": it
+   * allows no absolute URLs (to allow everything but `javascript`, leave
+   * `schemes` unset).
    *
    * Default (unset): any scheme but `javascript`. `{}`: no absolute URLs.
    *
    * Keys are ASCII-lowercased; a key that is not a scheme (`'https:'`, empty)
    * or equals another after lowercasing throws a `TypeError`, as does a value
-   * other than `true` or a host list (`false` included). A host list on a
+   * other than a boolean or a host list. `get()` leaves out `false` keys. A host list on a
    * scheme whose URLs have no host (`mailto`, `tel`, `sms`, `data`,
    * `javascript`, `about`, `blob`) throws a `TypeError`.
    *
    * `javascript` is allowed only as an explicit key, and only
    * `sanitizeUnsafe()` honors it; `sanitize()` ignores it.
    */
-  schemes?: Record<string, true | HostList>
+  schemes?: Record<string, boolean | HostList>
   /**
    * Scheme-less relative URLs (`'/a'`, `'a'`, `'#x'`, `'?q'`), not
    * host-checked: they resolve against the page's own URL. (If the config

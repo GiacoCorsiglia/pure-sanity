@@ -1469,8 +1469,11 @@ Rules:
     `'SCRIPT'`, `'style'`, … all throw). `options` `null` or `undefined`
     means the defaults. The list holds the contexts
     whose fragment parsing differs from `body`'s (insertion mode, tokenizer
-    state or form element pointer) and that sanitizer output can go into,
-    plus `script`; the other raw-text elements (`style`, `xmp`, `iframe`,
+    state, form element pointer, or a `select`-context rule) and that
+    sanitizer output can go into, plus `script`, plus `td`, `th` and
+    `caption`, which parse exactly like `body` (a cell context resets to
+    "in body"; "in caption" differs only while a `caption` is open) but are
+    kept so callers can name the element they have; the other raw-text elements (`style`, `xmp`, `iframe`,
     `noembed`, `noframes`, `plaintext`, `noscript`) and `head`/`frameset`
     are left out on purpose. Per the HTML fragment parsing algorithm:
     `html` parses into `head` and `body` (the output is `<head>…</head>

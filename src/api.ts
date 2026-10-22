@@ -382,7 +382,11 @@ export interface SanitizeOptions {
    * input is parsed as its children, and the output is guaranteed to parse
    * back to the checked tree there (docs/SPEC.md, "Context"). Default
    * `'body'`; every element not listed (`div`, `p`, `li`, custom elements,
-   * …) parses exactly like `body`, so use `'body'` for it.
+   * …) parses exactly like `body`, so use `'body'` for it. `'td'`, `'th'`
+   * and `'caption'` also parse exactly like `body`; they're listed so you
+   * can name the element you have. `'select'`: `<input>` and `<select>`
+   * start tags are ignored. SVG and MathML containers aren't supported
+   * contexts: the round-trip guarantee doesn't cover output inserted there.
    *
    * `'html'`: the output is `<head>…</head><body>…</body>`. `'form'`: nested
    * `<form>` start tags are ignored. `'textarea'`, `'title'`: everything is

@@ -193,25 +193,34 @@ is the fragment parsing context, both for sanitizing and for the round-trip
 check, so the guarantee "this string parses to the tree we checked" holds
 only when the output is inserted into an element of that kind.
 
-The list holds every context whose fragment parsing differs from `body`'s
-(insertion mode, tokenizer state or form element pointer) and that output
-can sensibly go into. Every other element (`div`, `p`, `li`, `section`,
-custom elements, …) parses exactly like `body`: use `'body'`, the default.
+The list holds the contexts whose fragment parsing differs from `body`'s
+(insertion mode, tokenizer state, form element pointer, or a rule specific
+to the context element) and that output can sensibly go into, plus `td`,
+`th` and `caption` for convenience: they parse exactly like `body`, but
+it's easier to name the element you have. Every other element (`div`, `p`,
+`li`, `section`, custom elements, …) also parses exactly like `body`: use
+`'body'`, the default.
 
 | `context` | Parses like |
 |---|---|
-| `body` (default) | ordinary flow content |
-| `html` | content parses into `<head>` and `<body>`; the output is `<head>…</head><body>…</body>` |
+| `body` (default) | "in body": ordinary flow content |
+| `td`, `th`, `caption` | exactly like `body` (the spec's "reset the insertion mode" gives "in body" when the context is a cell, and "in caption" differs only while a `<caption>` is open, which as the context it never is) |
+| `html` | "before head": content parses into `<head>` and `<body>`; the output is `<head>…</head><body>…</body>` |
 | `form` | `body`, but the form element pointer is set, so nested `<form>` start tags are ignored |
-| `table`, `caption`, `colgroup`, `tbody`, `thead`, `tfoot`, `tr`, `td`, `th` | the matching table insertion modes |
-| `select` | "in select" |
-| `template` | template contents |
+| `table` | "in table" |
+| `tbody`, `thead`, `tfoot` | "in table body" |
+| `tr` | "in row" |
+| `colgroup` | "in column group" |
+| `select` | `body`, except that `<input>` and `<select>` start tags are ignored (the spec's rules for a `select` context element; there is no "in select" mode since customizable `<select>`) |
+| `template` | "in template" |
 | `textarea`, `title` | RCDATA: everything is text; markup comes out escaped |
 | `script` | script data. `sanitize` returns `''` (`setHTML` does nothing on a `<script>`); `sanitizeUnsafe` returns the input as raw script text, as `setHTMLUnsafe` would insert it |
 
 Deliberately absent: `style`, `xmp`, `iframe`, `noembed`, `noframes`,
 `plaintext`, `noscript` (raw text that isn't HTML), and `head`, `frameset`.
-Foreign (SVG, MathML) contexts are not supported.
+Foreign (SVG, MathML) contexts are not supported: output inserted into an
+SVG or MathML element (with `innerHTML`, say) is parsed in a context we
+never checked, so the round-trip guarantee doesn't cover it.
 
 ## Extensions
 

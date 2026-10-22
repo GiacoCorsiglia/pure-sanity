@@ -629,26 +629,29 @@ but covers the same ground. Features that require running user code
 during sanitizing (hooks, callbacks, transforms) are not offered: they
 prevent the single-pass, allocation-light design, and the spec has none.
 
+Checked against DOMPurify 3.4.17 (via isomorphic-dompurify) and
+sanitize-html 2.18.1.
+
 | Need | DOMPurify | sanitize-html | pure-sanity |
 |---|---|---|---|
 | Allowed elements | `ALLOWED_TAGS`, `ADD_TAGS` | `allowedTags` | `elements` (spec) |
 | Forbidden elements | `FORBID_TAGS` | (not listing them) | `removeElements` (spec) |
-| Keep content of removed element | `KEEP_CONTENT` (default on) | the default for disallowed tags | `replaceWithChildrenElements` (spec); unlisted elements are removed *with* their content |
-| Allowed attributes | `ALLOWED_ATTR`, `ADD_ATTR` | `allowedAttributes` | `attributes`, per-element `attributes` (spec) |
-| `data-*` attributes | `ALLOW_DATA_ATTR` | `data-*` in `allowedAttributes` | `dataAttributes` (spec) |
-| Comments | — | removed | `comments` (spec) |
-| URL schemes | `ALLOWED_URI_REGEXP` | `allowedSchemes`, `allowedSchemesByTag` | `$urls.schemes`, `$value: { type: 'url' }` per attribute |
-| Allowed hosts | (hook) | `allowedIframeHostnames`, `allowedScriptHostnames` | `$urls.hosts`, per attribute via `type: 'url'` |
-| Class allowlist | (hook) | `allowedClasses` | `$value: { type: 'tokens' }` on `class` |
-| Inline style filtering | (none) | `allowedStyles` (regex) | `$value: { type: 'style' }` (globs, parsed CSS, URLs checked) |
+| Keep content of removed element | `KEEP_CONTENT` (default on), except `FORBID_CONTENTS` (`script`, `style`, `svg`, `math`, `iframe`, `template`, …) | the default (`disallowedTagsMode: 'discard'`), except `nonTextTags` (`script`, `style`, `textarea`, `option`, `xmp`) | `replaceWithChildrenElements` (spec); unlisted elements are removed *with* their content |
+| Allowed attributes | `ALLOWED_ATTR`, `ADD_ATTR`, `FORBID_ATTR` | `allowedAttributes` (per tag, `'*'` for all) | `attributes`, per-element `attributes` (spec) |
+| `data-*` attributes | `ALLOW_DATA_ATTR` (default on) | `'data-*'` in `allowedAttributes` | `dataAttributes` (spec) |
+| Comments | removed; `ADD_TAGS: ['#comment']` keeps those without markup | always removed (no option) | `comments` (spec) |
+| URL schemes | `ALLOWED_URI_REGEXP`, `ALLOW_UNKNOWN_PROTOCOLS` | `allowedSchemes`, `allowedSchemesByTag`, `allowProtocolRelative` | `$urls.schemes`, `$value: { type: 'url' }` per attribute |
+| Allowed hosts | (hook) | `iframe`/`script` `src` only: `allowedIframeHostnames`, `allowedIframeDomains`, `allowedScriptHostnames`, `allowedScriptDomains` | `$urls.hosts`, per attribute via `type: 'url'` |
+| Class allowlist | (hook) | `allowedClasses` (names, globs, regexes) | `$value: { type: 'tokens' }` on `class` |
+| Inline style filtering | (none: an allowed `style` is kept as is) | `allowedStyles` (regexes per property) | `$value: { type: 'style' }` (globs, parsed CSS, URLs checked) |
 | Force attributes (`rel="noopener"`) | (hook) | `transformTags` | `$setAttributes` |
-| Allow scripts/iframes | `ADD_TAGS` | `allowVulnerableTags` | `sanitizeUnsafe` with an allowlist |
-| Hooks, `transformTags`, `exclusiveFilter`, `textFilter` | ✓ | ✓ | not supported |
-| DOM output (`RETURN_DOM`) | ✓ | — | not supported (strings only) |
-| Escape or unwrap unlisted tags (`disallowedTagsMode`) | — | ✓ | not supported: unlisted elements are removed with their content, as in the spec; list them in `replaceWithChildrenElements` to keep content |
+| Allow scripts/iframes | `ADD_TAGS` | `allowedTags` (`allowVulnerableTags` only silences the warning) | `sanitizeUnsafe` with an allowlist |
+| Callbacks | `addHook` | `transformTags`, `exclusiveFilter`, `textFilter`, `onOpenTag`, `onCloseTag` | not supported |
+| DOM output | `RETURN_DOM`, `RETURN_DOM_FRAGMENT` | — | not supported (strings only) |
+| Escape or unwrap unlisted tags | — (`KEEP_CONTENT` unwraps) | `disallowedTagsMode`: `'discard'` (default, keeps text), `'completelyDiscard'`, `'escape'`, `'recursiveEscape'` | not supported: unlisted elements are removed with their content, as in the spec; list them in `replaceWithChildrenElements` to keep content |
 | Tag renaming | — | `transformTags` | not supported |
-| Parser options (`xmlMode`, …) | — | `parser` | not supported: always the HTML parser |
-| `<style>` stylesheet sanitizing | — | — | not supported: an allowed `<style>` is kept unchanged, as in the spec |
+| Parser options | `PARSER_MEDIA_TYPE` (`'application/xhtml+xml'`) | `parser` (htmlparser2 options: `lowerCaseTags`, `decodeEntities`, …) | not supported: always the HTML parser |
+| `<style>` stylesheet sanitizing | — (`<style>` is allowed by default, content unfiltered) | — (content kept if `style` is allowed) | not supported: an allowed `<style>` is kept unchanged, as in the spec |
 | Nesting limit | — | `nestingLimit` | fixed at 256 (§3) |
 
 ## Appendix: event handler attributes

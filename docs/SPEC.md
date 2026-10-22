@@ -370,7 +370,8 @@ order given) and canonical host entries (in the order given).
 - **A list of URLs:** `srcset` and `imagesrcset` (URLs extracted as HTML's
   "parse a srcset attribute" does); `ping` and `archive` (separated by
   ASCII whitespace). If **any** URL in the list fails, the whole attribute
-  is removed.
+  is removed. Every other attribute, including any with a `url` rule, is
+  checked as one URL (under review: docs/OPEN-QUESTIONS.md, 1).
 - **CSS:** `style`, and the SVG presentation attributes that take `url()`:
   `fill`, `stroke`, `clip-path`, `mask`, `filter`, `marker-start`,
   `marker-mid`, `marker-end`, `cursor`. These go through the CSS filter

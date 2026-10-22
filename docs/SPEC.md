@@ -295,7 +295,7 @@ interface UrlPolicy {
   // scheme -> true (any URL with it) or a host list: { https: ['example.com'], mailto: true }
   schemes?: Record<string, true | string[]>
   relative?: boolean                   // '/a', 'a', '#x', '?q'. Default true
-  protocolRelative?: boolean | string[] // '//host/…': any host, none, or a host list. Default true
+  protocolRelative?: boolean | string[] // '//host/…': any host, none, or a host list. Default false
 }
 ```
 
@@ -309,11 +309,18 @@ The default policy for every URL-valued attribute and for URLs inside
    entry (below); values that don't parse or have no host are rejected.
    `schemes: {}` allows no absolute URLs.
 2. **Relative.** It needs `relative` (default true). Relative values
-   aren't host-checked (they stay on the page's host).
-3. **Protocol-relative.** `protocolRelative: true` (the default) allows
-   any; `false` none; a host list, those whose host, after parsing against
+   aren't host-checked: they resolve against the page's own URL. If the
+   config allows `<base href>`, the output can change that URL, and every
+   relative URL can then point anywhere; the default config doesn't allow
+   `<base>`.
+3. **Protocol-relative.** `protocolRelative: false` (the default) allows
+   none; `true` any; a host list, those whose host, after parsing against
    the base `https:` (so https's default port applies), matches an entry.
-   `schemes` doesn't apply to them, nor its host lists.
+   `schemes` doesn't apply to them, nor its host lists: a protocol-relative
+   URL takes the page's scheme, which could be `https:`, `http:`, `file:`
+   (`//host/share` is a Windows network share there) or an app's own
+   scheme, so only its host can be checked. The default is `false` so that
+   a host list in `schemes` can't be bypassed with `//other.host/`.
 
 `schemes` is a name → value map (plain object). Keys are scheme names
 without the colon, ASCII-lowercased; a key that isn't a scheme

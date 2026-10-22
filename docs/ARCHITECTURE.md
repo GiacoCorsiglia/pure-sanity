@@ -1338,7 +1338,8 @@ interface UrlPolicy {
   /** Scheme-less relative URLs ('/a', 'a', '#x', '?q'). Default true. */
   relative?: boolean
   /** '//host/…': true (any host), false, or a host list (matched with an https: base).
-   *  Default true. */
+   *  Default false: their scheme is the page's (https, http, file, an app's), so only
+   *  the host can be checked, and a host list in schemes must not be bypassable. */
   protocolRelative?: boolean | string[]
 }
 // A host list: exact hosts or '*.example.com' (subdomains only), each optionally with a
@@ -1623,9 +1624,10 @@ reading; see "Public API (step 5): implementation" in section 3):
    host list on a scheme whose URLs never have a host (`mailto`, `tel`,
    `sms`, `data`, `javascript`, `about`, `blob`) throws `TypeError` instead
    of never matching; `mailto` is reserved for recipient-domain matching
-   later. `protocolRelative` is `true`, `false` or its own host list,
-   matched against the URL resolved with an `https:` base. Relative URLs
-   are not host-checked (they stay on the page's host). Ports are compared:
+   later. `protocolRelative` is `true`, `false` (the default) or its own
+   host list, matched against the URL resolved with an `https:` base.
+   Relative URLs are not host-checked (they stay on the page's host, unless
+   the config allows `<base href>`). Ports are compared:
    an entry without a port (`'example.com'`) matches only URLs whose port is
    empty after URL parsing (none, or the scheme's default, so
    `https://example.com:443/` matches and `https://example.com:8080/` does

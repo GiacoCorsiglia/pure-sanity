@@ -1185,7 +1185,10 @@ describe('$value: url and $urls', () => {
     const s = use({ $urls: { schemes: { https: ['a.example'] }, protocolRelative: ['b.example'] } })
     expect(s.sanitizeUnsafe('<a href="//a.example/">1</a><a href="//b.example/">2</a><a href="https://b.example/">3</a>'))
       .toBe('<a>1</a><a href="//b.example/">2</a><a>3</a>')
-    expect(use({ $urls: { schemes: {} } }).sanitizeUnsafe('<a href="//b.example/">x</a>')).toBe('<a href="//b.example/">x</a>')
+    expect(use({ $urls: { schemes: {}, protocolRelative: true } }).sanitizeUnsafe('<a href="//b.example/">x</a>')).toBe('<a href="//b.example/">x</a>')
+    // Default false: a host list in schemes can't be bypassed with a protocol-relative URL.
+    expect(use({ $urls: { schemes: { https: ['a.example'] } } }).sanitizeUnsafe('<a href="//evil.example/">x</a>')).toBe('<a>x</a>')
+    expect(use({ $urls: {} }).sanitizeUnsafe('<a href="//b.example/">x</a>')).toBe('<a>x</a>')
   })
   test('hosts and ports', () => {
     const check = (hosts: string[], ok: string[], no: string[]) => {
@@ -1277,9 +1280,9 @@ describe('$value: style, and $urls in style values', () => {
     expect(s.sanitize('<p style="background-image: url(https://img.example/a.png)">x</p>')).toBe('<p style="background-image: url(https://img.example/a.png);">x</p>')
     expect(s.sanitize('<p style="background-image: url(https://evil.example/a.png)">x</p>')).toBe('<p>x</p>')
     expect(s.sanitize('<p style="background-image: url(data:image/png;base64,AA)">x</p>')).toBe('<p>x</p>')
-    // div's own urls: https, no relative, any host (protocol-relative allowed by default).
+    // div's own urls: https, no relative, any host (protocol-relative off by default).
     expect(s.sanitize('<div style="background: url(https://evil.example/a.png)">x</div>')).toBe('<div style="background: url(https://evil.example/a.png);">x</div>')
-    expect(s.sanitize('<div style="background: url(//evil.example/a.png)">x</div>')).toBe('<div style="background: url(//evil.example/a.png);">x</div>')
+    expect(s.sanitize('<div style="background: url(//evil.example/a.png)">x</div>')).toBe('<div>x</div>')
   })
   test('without a style rule, $urls still checks url() (any property, re-serialized)', () => {
     expect(s.sanitize('<span style="color:red;background:url(https://img.example/a.png)">x</span>'))

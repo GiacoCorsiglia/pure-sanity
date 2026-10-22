@@ -227,7 +227,7 @@ export class UrlChecker {
       ? null
       : new Map(Object.entries(schemes).map(([k, v]) => [k, v === true ? null : new HostMatcher(v)]))
     this.relative = policy.relative ?? true
-    const pr = policy.protocolRelative ?? true
+    const pr = policy.protocolRelative ?? false
     this.protocolRelative = typeof pr === 'boolean' ? pr : new HostMatcher(pr)
   }
 

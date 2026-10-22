@@ -200,13 +200,20 @@ interface UrlPolicy {
    * `sanitizeUnsafe()` honors it; `sanitize()` ignores it.
    */
   schemes?: Record<string, true | HostList>
-  /** Scheme-less relative URLs (`'/a'`, `'a'`, `'#x'`, `'?q'`), not host-checked. Default `true`. */
+  /**
+   * Scheme-less relative URLs (`'/a'`, `'a'`, `'#x'`, `'?q'`), not
+   * host-checked: they resolve against the page's own URL. (If the config
+   * allows `<base href>`, the output can change that URL, and relative
+   * URLs can then point anywhere.) Default `true`.
+   */
   relative?: boolean
   /**
    * Protocol-relative URLs (`'//host/…'`, also `\\host`, `/\host`):
    * `true` any host, `false` none, or a host list matched against the URL
-   * resolved with an `https:` base. `schemes` doesn't apply to them.
-   * Default `true`.
+   * resolved with an `https:` base. `schemes` doesn't apply to them: their
+   * scheme is the page's, which could be `https:`, `http:`, `file:` or an
+   * app's own, so only the host can be checked. Default `false`, so a host
+   * list in `schemes` can't be bypassed with `//other.host/`.
    */
   protocolRelative?: boolean | HostList
 }

@@ -160,9 +160,10 @@ each allowed scheme (no colon) to `true` (any URL with it) or a host list
 (`{ https: ['example.com'], mailto: true }`); unset, anything but
 `javascript:` is allowed, and `{}` allows no absolute URLs. A host list
 on a scheme without hosts (`mailto`, `tel`, `data`, …) throws. Relative
-URLs are allowed unless `relative: false`; `//host` URLs unless
-`protocolRelative: false`, or only those matching a host list given as
-`protocolRelative`. Host entries are exact or `'*.example.com'` for
+URLs are allowed unless `relative: false`; `//host` URLs only with
+`protocolRelative: true`, or those matching a host list given as
+`protocolRelative` (off by default: their scheme is the page's, so a host
+list in `schemes` doesn't cover them). Host entries are exact or `'*.example.com'` for
 subdomains, optionally with a port (`'example.com:8080'`), compared after
 WHATWG URL parsing: an entry without a port matches only URLs with no
 port or the scheme's default, one with a port only that port.

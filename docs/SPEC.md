@@ -227,10 +227,10 @@ Shared rules:
   `*` matches any run of characters, possibly empty (`'lang-*'`).
   Matching is case-sensitive; `*` cannot be escaped; there is no RegExp.
 - **Types.** Lists take any iterable object. Name → value maps
-  (`$setAttributes`, the object form of `properties`) take plain objects
-  only: a `Map`, array or class instance throws `TypeError`. List items
-  and map values must be strings and flags booleans (no coercion:
-  `relative: 'false'` throws).
+  (`$setAttributes`, `schemes`, the object form of `properties`) take
+  plain objects only: a `Map`, array or class instance throws `TypeError`.
+  List items and `$setAttributes` values must be strings and flags
+  booleans (no coercion: `relative: 'false'` throws).
 - **URLs.** Wherever a URL is checked, its scheme is found as the WHATWG
   URL parser would find it: leading and trailing C0 controls and spaces
   stripped, ASCII tabs and newlines removed, then `ALPHA *(ALPHA / DIGIT
@@ -244,44 +244,64 @@ Shared rules:
 $urls?: UrlPolicy
 
 interface UrlPolicy {
-  schemes?: string[]          // allowed schemes, no colon: ['https', 'mailto']
-  relative?: boolean          // '/a', 'a', '#x', '?q'. Default true
-  protocolRelative?: boolean  // '//host/…'. Default true
-  hosts?: string[]            // 'example.com', '*.example.com', 'example.com:8080'
+  // scheme -> true (any URL with it) or a host list: { https: ['example.com'], mailto: true }
+  schemes?: Record<string, true | string[]>
+  relative?: boolean                   // '/a', 'a', '#x', '?q'. Default true
+  protocolRelative?: boolean | string[] // '//host/…': any host, none, or a host list. Default true
 }
 ```
 
 The default policy for every URL-valued attribute and for URLs inside
 `style` values. A value is allowed when:
 
-1. **Scheme.** It has a scheme listed in `schemes`; if `schemes` is unset,
-   any scheme except `javascript`. Entries are ASCII-lowercased; one with
-   a colon (`'https:'`) or that isn't a scheme throws `TypeError`.
-   `'javascript'` in `schemes` is ignored by `sanitize` (as
-   `javascriptURLs` is) and honored by `sanitizeUnsafe`.
-2. **Relative / protocol-relative.** A relative value needs `relative`
-   (default true); a protocol-relative one needs `protocolRelative`
-   (default true).
-3. **Hosts.** If `hosts` is set, an absolute or protocol-relative value
-   must parse with the WHATWG URL parser (protocol-relative values against
-   the base `https:`) and match an entry. Relative values aren't
-   host-checked (they stay on the page's host). Values that don't parse,
-   or have no host (`mailto:`, `data:`), are rejected.
-   - An entry is a host, or `*.` and a host (any subdomain of that host,
-     not the host itself), optionally followed by `:port`. Entries are
-     canonicalized with the URL parser: `'WWW.Example.COM'` →
-     `'www.example.com'`, `'bücher.de'` → `'xn--bcher-kva.de'`, `'0x7f.1'`
-     → `'127.0.0.1'`, `':08080'` → `':8080'`. IPv6 hosts are bracketed
-     (`'[::1]:8080'`). An entry with a scheme, path, query, fragment,
-     credentials, a `*` anywhere but a leading `*.`, or a port that is
-     empty, not ASCII digits, or above 65535, throws `TypeError`.
-   - An entry **without a port** matches only URLs whose port is empty
-     after parsing (none written, or the scheme's default): `example.com`
-     matches `https://example.com:443/` but not `https://example.com:8080/`.
-   - An entry **with a port** matches URLs whose port is that port, written
-     or as the scheme's default. An entry keeps a default port the URL
-     parser would drop: `'example.com:443'` matches `https://example.com/`
-     and `http://example.com:443/`, but not `http://example.com/`.
+1. **Absolute** (it has a scheme). If `schemes` is unset, any scheme
+   except `javascript`. Otherwise the scheme must be a key of `schemes`:
+   with `true`, any URL with that scheme passes; with a host list, the
+   value must parse with the WHATWG URL parser and have a host matching an
+   entry (below); values that don't parse or have no host are rejected.
+   `schemes: {}` allows no absolute URLs.
+2. **Relative.** It needs `relative` (default true). Relative values
+   aren't host-checked (they stay on the page's host).
+3. **Protocol-relative.** `protocolRelative: true` (the default) allows
+   any; `false` none; a host list, those whose host, after parsing against
+   the base `https:` (so https's default port applies), matches an entry.
+   `schemes` doesn't apply to them, nor its host lists.
+
+`schemes` is a name → value map (plain object). Keys are scheme names
+without the colon, ASCII-lowercased; a key that isn't a scheme
+(`'https:'`, empty, other characters) throws `TypeError`, as do two keys
+that are equal after lowercasing. Values are `true` or a host list (any
+iterable object of strings, not a string); `false` or anything else
+throws `TypeError`. A host list on a scheme whose URLs have no host
+throws `TypeError` rather than never matching: `mailto`, `tel`, `sms`,
+`data`, `javascript`, `about` and `blob`. (`mailto` is reserved:
+matching the recipient's domain may be added later.) Other schemes,
+custom ones included (`foo://host/`), take host lists.
+
+The `javascript` scheme is only allowed as an explicit key
+(`javascript: true`), and only `sanitizeUnsafe` honors it: `sanitize`
+ignores the key (as it ignores `javascriptURLs`).
+
+**Host lists.**
+
+- An entry is a host, or `*.` and a host (any subdomain of that host,
+  not the host itself), optionally followed by `:port`. Entries are
+  canonicalized with the URL parser: `'WWW.Example.COM'` →
+  `'www.example.com'`, `'bücher.de'` → `'xn--bcher-kva.de'`, `'0x7f.1'`
+  → `'127.0.0.1'`, `':08080'` → `':8080'`. IPv6 hosts are bracketed
+  (`'[::1]:8080'`). An entry with a scheme, path, query, fragment,
+  credentials, a `*` anywhere but a leading `*.`, or a port that is
+  empty, not ASCII digits, or above 65535, throws `TypeError`.
+- An entry **without a port** matches only URLs whose port is empty
+  after parsing (none written, or the scheme's default): `example.com`
+  matches `https://example.com:443/` but not `https://example.com:8080/`.
+- An entry **with a port** matches URLs whose port is that port, written
+  or as the scheme's default. An entry keeps a default port the URL
+  parser would drop: `'example.com:443'` matches `https://example.com/`
+  and `http://example.com:443/`, but not `http://example.com/`.
+
+`get()` returns the policy canonicalized: lowercase scheme keys (in the
+order given) and canonical host entries (in the order given).
 
 **Where `$urls` applies.** By attribute name, on any element:
 
@@ -325,7 +345,7 @@ other types are ignored.
 |---|---|---|
 | `exact` | `allow: Pattern[]` | Keep the attribute only if its whole value matches a pattern |
 | `tokens` | `allow: Pattern[]` | Split the value on ASCII whitespace; keep tokens matching a pattern, joined by single spaces; remove the attribute if none remain |
-| `url` | the `UrlPolicy` members | The value is one URL under this policy, which replaces `$urls` for this attribute. Valid on any attribute (e.g. a custom `data-src`) |
+| `url` | the `UrlPolicy` members (`schemes`, `relative`, `protocolRelative`) | The value is one URL under this policy, which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
 | `style` | `properties`, `urls?`, `important?` | Only on `style` (else `TypeError`): filter the value as CSS declarations, below |
 
 **`style` rule.**
@@ -333,7 +353,7 @@ other types are ignored.
 ```ts
 interface StylePolicy {
   properties: string[] | Record<string, Pattern[]>
-  urls?: UrlPolicy      // default: $urls; neither: any scheme but javascript
+  urls?: UrlPolicy      // for url(), image-set(), …: default $urls; neither: any scheme but javascript
   important?: boolean   // keep `!important`. Default true
 }
 ```
@@ -409,8 +429,9 @@ them.
   nothing and return `false` (as the spec's `allowElement` does for
   per-element lists there).
 - **`removeUnsafe()`** runs the spec's algorithm, then, in remove-list
-  mode, sets `$onAttributes: false`; removes `'javascript'` from every
-  `schemes` list (`$urls`, `url` rules, `style` rules' `urls`); and deletes
+  mode, sets `$onAttributes: false`; deletes the `javascript` key from
+  every `schemes` map (`$urls`, `url` rules, `style` rules' `urls`; a map
+  left empty then allows no absolute URLs); and deletes
   the `$setAttributes` entries `sanitize` would skip. It returns `true` if
   anything changed. This is exactly what `sanitize` applies to its copy,
   so after `s.removeUnsafe()`, `sanitizeUnsafe(h, { sanitizer: s })`
@@ -664,8 +685,8 @@ sanitize-html 2.18.1.
 | Allowed attributes | `ALLOWED_ATTR`, `ADD_ATTR`, `FORBID_ATTR` | `allowedAttributes` (per tag, `'*'` for all) | `attributes`, per-element `attributes` (spec) |
 | `data-*` attributes | `ALLOW_DATA_ATTR` (default on) | `'data-*'` in `allowedAttributes` | `dataAttributes` (spec) |
 | Comments | removed; `ADD_TAGS: ['#comment']` keeps those without markup | always removed (no option) | `comments` (spec) |
-| URL schemes | `ALLOWED_URI_REGEXP`, `ALLOW_UNKNOWN_PROTOCOLS` | `allowedSchemes`, `allowedSchemesByTag`, `allowProtocolRelative` | `$urls.schemes`, `$value: { type: 'url' }` per attribute |
-| Allowed hosts | (hook) | `iframe`/`script` `src` only: `allowedIframeHostnames`, `allowedIframeDomains`, `allowedScriptHostnames`, `allowedScriptDomains` | `$urls.hosts`, per attribute via `type: 'url'` |
+| URL schemes | `ALLOWED_URI_REGEXP`, `ALLOW_UNKNOWN_PROTOCOLS` | `allowedSchemes`, `allowedSchemesByTag`, `allowProtocolRelative` | `$urls.schemes` keys, `$urls.protocolRelative`, `$value: { type: 'url' }` per attribute |
+| Allowed hosts | (hook) | `iframe`/`script` `src` only: `allowedIframeHostnames`, `allowedIframeDomains`, `allowedScriptHostnames`, `allowedScriptDomains` | a host list per scheme (`$urls.schemes: { https: ['www.youtube.com'] }`) or for `protocolRelative`, per attribute via `type: 'url'` |
 | Class allowlist | (hook) | `allowedClasses` (names, globs, regexes) | `$value: { type: 'tokens' }` on `class` |
 | Inline style filtering | (none: an allowed `style` is kept as is) | `allowedStyles` (regexes per property) | `$value: { type: 'style' }` (globs, parsed CSS, URLs checked) |
 | Force attributes (`rel="noopener"`) | (hook) | `transformTags` | `$setAttributes` |

@@ -434,7 +434,7 @@ describe('Sanitizer modifiers: the spec algorithms and return values', () => {
       () => s.allowElement(null as never),
       () => s.allowElement({ name: 'p', $setAttributes: { 'a b': 'x' } }),
       () => s.allowAttribute({ name: 'title', $value: { type: 'style', properties: [] } }),
-      () => s.allowAttribute({ name: 'href', $value: { type: 'url', schemes: ['https:'] } }),
+      () => s.allowAttribute({ name: 'href', $value: { type: 'url', schemes: { 'https:': true } } }),
       () => s.removeProcessingInstruction({ name: 'x' } as never),
       () => s.allowAttribute(Symbol('x') as never),
     ]) {
@@ -451,8 +451,8 @@ describe('Sanitizer modifiers: the spec algorithms and return values', () => {
   test('arguments: unknown keys are ignored, as in configs', () => {
     const calls: [(s: Sanitizer) => boolean, (s: Sanitizer) => boolean][] = [
       [(s) => s.allowElement({ name: 'p', attribute: [], $value: 1 } as never), (s) => s.allowElement({ name: 'p' })],
-      [(s) => s.allowElement({ name: 'a', attributes: [{ name: 'href', ns: null, $value: { type: 'url', schemes: ['https'], allow: [] } }] } as never),
-        (s) => s.allowElement({ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] })],
+      [(s) => s.allowElement({ name: 'a', attributes: [{ name: 'href', ns: null, $value: { type: 'url', schemes: { https: true }, allow: [] } }] } as never),
+        (s) => s.allowElement({ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] })],
       [(s) => s.removeElement({ name: 'p', attributes: [] } as never), (s) => s.removeElement('p')],
       [(s) => s.replaceElementWithChildren({ name: 'p', $setAttributes: { a: 'b' } } as never), (s) => s.replaceElementWithChildren('p')],
       [(s) => s.allowAttribute({ name: 'href', ns: null } as never), (s) => s.allowAttribute('href')],
@@ -539,7 +539,7 @@ describe('get()', () => {
 
   test('$ extensions included as stored, and isolated', () => {
     const s = new Sanitizer({
-      elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['HTTPS'], hosts: ['Example.COM'] } }], $setAttributes: { REL: 'nofollow' } }],
+      elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { HTTPS: ['Example.COM'], mailto: true } } }], $setAttributes: { REL: 'nofollow' } }],
       attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['x'] } }],
       dataAttributes: false,
       $urls: { relative: false },
@@ -551,7 +551,7 @@ describe('get()', () => {
       dataAttributes: false,
       elements: [{
         name: 'a', namespace: HTML_NS,
-        attributes: [{ name: 'href', namespace: null, $value: { type: 'url', schemes: ['https'], hosts: ['example.com'] } }],
+        attributes: [{ name: 'href', namespace: null, $value: { type: 'url', schemes: { https: ['example.com'], mailto: true } } }],
         $setAttributes: { rel: 'nofollow' },
       }],
       javascriptURLs: true,
@@ -567,8 +567,8 @@ describe('get()', () => {
   test('round trip: new Sanitizer(s.get()) has the same configuration and behavior', () => {
     const configs: (SanitizerConfig | undefined)[] = [
       undefined, {}, { removeElements: ['b'], removeAttributes: ['id'], replaceWithChildrenElements: ['i'] },
-      { elements: ['p', { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }], $setAttributes: { rel: 'x' } }],
-        attributes: ['title'], dataAttributes: false, $urls: { hosts: ['*.example.com'] } },
+      { elements: ['p', { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }], $setAttributes: { rel: 'x' } }],
+        attributes: ['title'], dataAttributes: false, $urls: { schemes: { https: ['*.example.com'], mailto: true }, protocolRelative: ['*.example.com'] } },
     ]
     const html = '<p title=t id=i>a<b>b</b><i>c</i><a href="https://a.example.com/" rel=y>d</a><a href="http://x/">e</a><!--f--></p>'
     for (const c of configs) {
@@ -596,11 +596,11 @@ describe('$ extensions and the modifiers', () => {
   const links = '<a href="https://x.example/">a</a><a href="mailto:m@x.example">b</a><a href="/r">c</a>'
 
   test('an entry carries its extension data; replacing it replaces the data wholesale', () => {
-    const s = new Sanitizer({ elements: ['a'], attributes: [href({ schemes: ['https'] })] })
+    const s = new Sanitizer({ elements: ['a'], attributes: [href({ schemes: { https: true } })] })
     expect(sanitize(links, { sanitizer: s })).toBe('<a href="https://x.example/">a</a><a>b</a><a href="/r">c</a>')
     // The same entry: no change. A different $value: replaced (true).
-    expect(s.allowAttribute(href({ schemes: ['https'] }))).toBe(false)
-    expect(s.allowAttribute(href({ schemes: ['mailto'] }))).toBe(true)
+    expect(s.allowAttribute(href({ schemes: { https: true } }))).toBe(false)
+    expect(s.allowAttribute(href({ schemes: { mailto: true } }))).toBe(true)
     expect(sanitize(links, { sanitizer: s })).toBe('<a>a</a><a href="mailto:m@x.example">b</a><a href="/r">c</a>')
     // A plain allowAttribute('href') drops the old $value.
     expect(s.allowAttribute('href')).toBe(true)
@@ -610,7 +610,7 @@ describe('$ extensions and the modifiers', () => {
   })
 
   test('removing an entry removes its extension data', () => {
-    const s = new Sanitizer({ elements: ['a'], attributes: [href({ schemes: ['https'] })] })
+    const s = new Sanitizer({ elements: ['a'], attributes: [href({ schemes: { https: true } })] })
     expect(s.removeAttribute('href')).toBe(true)
     expect(s.allowAttribute('href')).toBe(true)
     expect(config(s).attributes).toEqual([{ name: 'href', namespace: null }])
@@ -618,9 +618,9 @@ describe('$ extensions and the modifiers', () => {
   })
 
   test('allowElement replaces the element entry, $setAttributes and per-element $value included', () => {
-    const s = new Sanitizer({ elements: [{ name: 'a', attributes: [href({ schemes: ['https'] })], $setAttributes: { rel: 'nofollow' } }] })
+    const s = new Sanitizer({ elements: [{ name: 'a', attributes: [href({ schemes: { https: true } })], $setAttributes: { rel: 'nofollow' } }] })
     expect(sanitize(links, { sanitizer: s })).toBe('<a href="https://x.example/" rel="nofollow">a</a><a rel="nofollow">b</a><a href="/r" rel="nofollow">c</a>')
-    expect(s.allowElement({ name: 'a', attributes: [href({ schemes: ['https'] })], $setAttributes: { rel: 'nofollow' } })).toBe(false)
+    expect(s.allowElement({ name: 'a', attributes: [href({ schemes: { https: true } })], $setAttributes: { rel: 'nofollow' } })).toBe(false)
     expect(s.allowElement({ name: 'a', attributes: ['href'] })).toBe(true)
     expect(config(s).elements).toEqual([{ name: 'a', namespace: HTML_NS, attributes: [{ name: 'href', namespace: null }] }])
     expect(sanitize(links, { sanitizer: s })).toBe(links)
@@ -636,35 +636,35 @@ describe('$ extensions and the modifiers', () => {
   test('with a global remove list there is nowhere to keep a $value or $setAttributes: false, no change', () => {
     const s = new Sanitizer({ removeAttributes: ['href'], removeElements: ['a'] })
     const before = s.get()
-    expect(s.allowAttribute(href({ schemes: ['https'] }))).toBe(false)
+    expect(s.allowAttribute(href({ schemes: { https: true } }))).toBe(false)
     expect(s.allowElement({ name: 'a', $setAttributes: { rel: 'x' } })).toBe(false)
     expect(s.get()).toEqual(before)
   })
 
   test('$urls is never touched by the modifiers', () => {
-    const s = new Sanitizer({ $urls: { schemes: ['https'] } })
+    const s = new Sanitizer({ $urls: { schemes: { https: true } } })
     s.removeElement('a')
     s.allowElement('a')
     s.removeAttribute('href')
     s.allowAttribute('href')
     s.setComments(false)
     s.removeUnsafe()
-    expect(config(s).$urls).toEqual({ schemes: ['https'] })
+    expect(config(s).$urls).toEqual({ schemes: { https: true } })
     expect(sanitize('<a href="http://x/">a</a>', { sanitizer: s })).toBe('<a>a</a>')
   })
 
   test('removeUnsafe() also removes the unsafe $ data: javascript schemes and unsafe $setAttributes', () => {
     const s = new Sanitizer({
-      elements: [{ name: 'a', attributes: [href({ schemes: ['javascript', 'https'] })], $setAttributes: { onclick: 'x()', rel: 'nofollow' } }],
-      $urls: { schemes: ['javascript'] },
+      elements: [{ name: 'a', attributes: [href({ schemes: { javascript: true, https: true } })], $setAttributes: { onclick: 'x()', rel: 'nofollow' } }],
+      $urls: { schemes: { javascript: true } },
     })
     expect(sanitizeUnsafe('<a href="javascript:y()">a</a>', { sanitizer: s })).toBe('<a href="javascript:y()" onclick="x()" rel="nofollow">a</a>')
     expect(sanitize('<a href="javascript:y()">a</a>', { sanitizer: s })).toBe('<a rel="nofollow">a</a>')
     expect(s.removeUnsafe()).toBe(true)
     const after = config(s)
     expect(after).toMatchObject({
-      elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }], $setAttributes: { rel: 'nofollow' } }],
-      $urls: { schemes: [] },
+      elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }], $setAttributes: { rel: 'nofollow' } }],
+      $urls: { schemes: {} },
       javascriptURLs: false,
     })
     expect(names(after.removeAttributes)).toContain('onclick')
@@ -679,15 +679,15 @@ describe('$ extensions and the modifiers', () => {
     const plain = new Sanitizer({ elements: ['p'], attributes: [], javascriptURLs: false })
     plain.removeUnsafe()
     expect(plain.removeUnsafe()).toBe(false)
-    const urls = new Sanitizer({ elements: ['a'], attributes: ['href'], javascriptURLs: false, $urls: { schemes: ['javascript', 'https'] } })
+    const urls = new Sanitizer({ elements: ['a'], attributes: ['href'], javascriptURLs: false, $urls: { schemes: { javascript: true, https: true } } })
     urls.removeUnsafe()
-    urls.allowAttribute({ name: 'href', $value: { type: 'url', schemes: ['JavaScript'] } })
+    urls.allowAttribute({ name: 'href', $value: { type: 'url', schemes: { JavaScript: true } } })
     expect(urls.removeUnsafe()).toBe(true)
-    expect(config(urls).attributes).toEqual([{ name: 'href', namespace: null, $value: { type: 'url', schemes: [] } }])
+    expect(config(urls).attributes).toEqual([{ name: 'href', namespace: null, $value: { type: 'url', schemes: {} } }])
     expect(urls.removeUnsafe()).toBe(false)
-    const style = new Sanitizer({ elements: ['p'], attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { schemes: ['javascript'] } } }], javascriptURLs: false })
+    const style = new Sanitizer({ elements: ['p'], attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { schemes: { javascript: true } } } }], javascriptURLs: false })
     style.removeUnsafe()
-    expect(config(style).attributes).toEqual([{ name: 'style', namespace: null, $value: { type: 'style', properties: ['background'], urls: { schemes: [] } } }])
+    expect(config(style).attributes).toEqual([{ name: 'style', namespace: null, $value: { type: 'style', properties: ['background'], urls: { schemes: {} } } }])
     const set = new Sanitizer({ elements: ['p'], attributes: [], javascriptURLs: false })
     set.removeUnsafe()
     expect(set.allowElement({ name: 'a', $setAttributes: { href: 'javascript:x', title: 't' } })).toBe(true)
@@ -753,28 +753,30 @@ describe('unknown keys are ignored, at every level (rule 4)', () => {
   })
 
   test('unknown $ keys, at the top and on entries', () => {
-    ignored({ $url: { schemes: ['javascript'] } }, {})
+    ignored({ $url: { schemes: { javascript: true } } }, {})
     ignored({ $value: { type: 'exact', allow: [] } }, {})
     ignored({ $setAttributes: { onclick: 'x()' } }, {})
     ignored({ $future: 1, elements: ['a', 'p'] }, { elements: ['a', 'p'] })
-    ignored({ elements: [{ name: 'a', $urls: { schemes: [] }, $set: { rel: 'x' } }] }, { elements: ['a'] })
+    ignored({ elements: [{ name: 'a', $urls: { schemes: {} }, $set: { rel: 'x' } }] }, { elements: ['a'] })
     ignored({ elements: [{ name: 'p', attributes: [{ name: 'title', $values: { type: 'exact', allow: [] } }] }] }, { elements: [{ name: 'p', attributes: ['title'] }] })
   })
 
   test('extension levels: only known members are read, never echoed by get()', () => {
     ignored({ $urls: { scheme: ['https'] } }, { $urls: {} })
-    ignored({ $urls: { schemes: ['https'], host: ['a.com'], $x: 1 } }, { $urls: { schemes: ['https'] } })
+    ignored({ $urls: { schemes: { https: true }, host: ['a.com'], $x: 1 } }, { $urls: { schemes: { https: true } } })
+    // The old `hosts` member is an unknown key now.
+    ignored({ $urls: { schemes: { https: true }, hosts: ['a.com'] } }, { $urls: { schemes: { https: true } } })
     ignored({ attributes: [{ name: 'href', $value: { type: 'url', host: ['a.com'] } }] }, { attributes: [{ name: 'href', $value: { type: 'url' } }] })
     ignored({ attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['a'], deny: ['a'] } }] }, { attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['a'] } }] })
-    ignored({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['color'], url: { schemes: [] } } }] },
+    ignored({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['color'], url: { schemes: {} } } }] },
       { attributes: [{ name: 'style', $value: { type: 'style', properties: ['color'] } }] })
     ignored({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { host: ['x.com'] } } }] },
       { attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: {} } }] })
     // Another type's members don't apply: an exact rule with `schemes`, a url rule with `allow`.
-    ignored({ attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ltr'], schemes: ['javascript'], properties: [] } }] },
+    ignored({ attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ltr'], schemes: { javascript: true }, properties: [] } }] },
       { attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ltr'] } }] })
-    ignored({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'], allow: ['javascript:*'], important: true } }] }] },
-      { elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] }] })
+    ignored({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true }, allow: ['javascript:*'], important: true } }] }] },
+      { elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] }] })
   })
 
   test('known keys keep their validation: an unknown key never excuses an invalid known one', () => {
@@ -795,7 +797,7 @@ describe('extension validation (TypeError)', () => {
   test('$value', () => {
     for (const $value of [null, 'url', [], { type: 'regex', allow: [] }, { allow: [] }, { type: 'exact' }, { type: 'tokens', allow: 'a' },
       { type: 'tokens', allow: [1] }, { type: 'exact', allow: [/x/] }, { type: 'url', schemes: 'https' },
-      { type: 'url', schemes: ['https:'] }, { type: 'url', relative: 1 }, { type: 'url', protocolRelative: 'no' }]) {
+      { type: 'url', schemes: { 'https:': true } }, { type: 'url', relative: 1 }, { type: 'url', protocolRelative: 'no' }]) {
       bad({ attributes: [{ name: 'href', $value }] })
     }
   })
@@ -820,43 +822,83 @@ describe('extension validation (TypeError)', () => {
     expect(() => use(style({ properties: ['color', '--Custom', '-webkit-box'], important: false }) as SanitizerConfig)).not.toThrow()
   })
 
+  test('schemes: a plain object of scheme -> true or a host list', () => {
+    for (const schemes of [['https'], new Map([['https', true]]), new (class { https = true })(), 'https', null, true]) bad({ $urls: { schemes } })
+    for (const key of ['https:', '', '1http', 'ht tp', 'http/', 'é', '-x']) bad({ $urls: { schemes: { [key]: true } } })
+    // Keys equal after ASCII lowercasing.
+    bad({ $urls: { schemes: { https: true, HTTPS: true } } })
+    bad({ $urls: { schemes: { Https: ['a.example'], hTTPS: true } } })
+    // Values: true or a list of hosts (any iterable object, not a string).
+    for (const v of [false, 1, 'a.example', null, {}, [1]]) bad({ $urls: { schemes: { https: v } } })
+    expect(config(use({ $urls: { schemes: { HTTPS: new Set(['A.example']), Foo: true, 'web+x': true } } } as unknown as SanitizerConfig).sanitizer).$urls)
+      .toEqual({ schemes: { https: ['a.example'], foo: true, 'web+x': true } })
+    // Scheme names that are Object.prototype members stay plain keys.
+    expect(config(use({ $urls: { schemes: { constructor: true as const, tostring: ['a.example'] } } }).sanitizer).$urls)
+      .toEqual({ schemes: { constructor: true, tostring: ['a.example'] } })
+    expect(use({ $urls: { schemes: { constructor: true as const } } }).sanitize('<a href="constructor:x">a</a><a href="tostring:x">b</a>'))
+      .toBe('<a href="constructor:x">a</a><a>b</a>')
+    // {}: no absolute URLs at all.
+    expect(use({ $urls: { schemes: {} } }).sanitize('<a href="https://x/">a</a><a href="/y">b</a>')).toBe('<a>a</a><a href="/y">b</a>')
+  })
+
+  test('a host list on a scheme whose URLs have no host throws (mailto is reserved)', () => {
+    for (const scheme of ['mailto', 'tel', 'sms', 'data', 'javascript', 'about', 'blob', 'MailTo']) {
+      bad({ $urls: { schemes: { [scheme]: ['a.example'] } } })
+      bad({ $urls: { schemes: { [scheme]: [] } } })
+      expect(() => use({ $urls: { schemes: { [scheme]: true } } })).not.toThrow()
+    }
+    for (const scheme of ['http', 'https', 'ws', 'wss', 'ftp', 'file', 'foo']) {
+      expect(() => use({ $urls: { schemes: { [scheme]: ['a.example'] } } })).not.toThrow()
+    }
+  })
+
+  test('protocolRelative: a boolean or a host list', () => {
+    for (const v of ['a.example', 1, null, {}, [1], ['a.example/']]) bad({ $urls: { protocolRelative: v } })
+    expect(config(use({ $urls: { protocolRelative: new Set(['A.example:443']) } } as unknown as SanitizerConfig).sanitizer).$urls)
+      .toEqual({ protocolRelative: ['a.example:443'] })
+  })
+
   test('hosts must be hosts, optionally with a port', () => {
     for (const h of ['example.com/', 'a@example.com', '', '*', '*.', 'exa mple.com', '*.*.example.com',
       '//example.com', 'https://example.com', 'example.com?x', 'example.com#x', 'a\\b', 'https://example.com:8080', 'example.com:8080/x']) {
-      bad({ $urls: { hosts: [h] } })
+      bad({ $urls: { schemes: { https: [h] } } })
+      bad({ $urls: { protocolRelative: [h] } })
     }
     // Invalid ports: empty, out of range, not ASCII digits, twice, or without a host.
     for (const h of ['example.com:', 'example.com:65536', 'example.com:99999999999999999999', 'example.com:-1', 'example.com:+80',
       'example.com: 80', 'example.com:8a', 'example.com:0x50', 'example.com:８０', 'example.com:80:80', ':8080', '*.:8080', '*:8080',
       '*.example.com:', '[::1]:', '::1', '::1:8080', '[::1]8080', 'a@example.com:80']) {
-      bad({ $urls: { hosts: [h] } })
+      bad({ $urls: { schemes: { https: [h] } } })
     }
-    expect(() => use({ $urls: { hosts: ['example.com', 'example.com.', '*.example.com', 'xn--bcher-kva.example', '127.0.0.1', '[::1]',
-      'example.com:8080', '*.example.com:8080', '[::1]:8080', '127.0.0.1:1', 'example.com:0', 'example.com:65535', 'example.com:443'] } })).not.toThrow()
+    const ok = ['example.com', 'example.com.', '*.example.com', 'xn--bcher-kva.example', '127.0.0.1', '[::1]',
+      'example.com:8080', '*.example.com:8080', '[::1]:8080', '127.0.0.1:1', 'example.com:0', 'example.com:65535', 'example.com:443']
+    expect(() => use({ $urls: { schemes: { https: ok, foo: ok }, protocolRelative: ok } })).not.toThrow()
   })
 
   test('host ports are canonicalized; a default port is kept', () => {
-    const s = new Sanitizer({ $urls: { hosts: ['Example.COM:08080', 'example.com:443', 'Example.com:80', '[0:0::1]:0080', '*.A.example:00'] } })
-    expect((config(s).$urls as { hosts: string[] }).hosts).toEqual(['example.com:8080', 'example.com:443', 'example.com:80', '[::1]:80', '*.a.example:0'])
+    const hosts = ['Example.COM:08080', 'example.com:443', 'Example.com:80', '[0:0::1]:0080', '*.A.example:00']
+    const canonical = ['example.com:8080', 'example.com:443', 'example.com:80', '[::1]:80', '*.a.example:0']
+    const s = new Sanitizer({ $urls: { schemes: { https: hosts }, protocolRelative: hosts } })
+    expect(config(s).$urls).toEqual({ schemes: { https: canonical }, protocolRelative: canonical })
   })
 
   test('schemes and hosts are canonicalized, not rejected', () => {
-    const s = use({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['HTTPS'],
-      hosts: ['WWW.Example.COM', '*.Bücher.example', '0x7f.1'] } }] }] })
+    const s = use({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url',
+      schemes: { HTTPS: ['WWW.Example.COM', '*.Bücher.example', '0x7f.1'] } } }] }] })
     for (const url of ['https://www.example.com/', 'https://a.xn--bcher-kva.example/', 'https://127.0.0.1/']) {
       expect(s.sanitize(`<a href="${url}">x</a>`), url).toBe(`<a href="${url}">x</a>`)
     }
     expect(s.sanitize('<a href="https://bücher.example/">x</a>')).toBe('<a>x</a>')
   })
 
-  test("'javascript' in schemes: ignored by sanitize(), like javascriptURLs", () => {
+  test('a javascript key in schemes: ignored by sanitize(), like javascriptURLs', () => {
     const html = '<a href="javascript:x()">a</a><a href="https://x/">b</a><img src="javascript:y">'
-    const policy = { schemes: ['https', 'javascript'] }
+    const policy = { schemes: { https: true as const, javascript: true as const } }
     expect(use({ elements: ['a', 'img'], attributes: ['href', 'src'], $urls: policy }).sanitize(html))
       .toBe('<a>a</a><a href="https://x/">b</a><img>')
-    expect(use({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['javascript'] } }] }] })
+    expect(use({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { javascript: true } } }] }] })
       .sanitize(html)).toBe('<a>a</a><a>b</a>')
-    const u = use({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['javascript'] } }] }] })
+    const u = use({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { javascript: true } } }] }] })
     expect(u.sanitizeUnsafe('<a href="javascript:x()">a</a><a href="https://x/">b</a>')).toBe('<a href="javascript:x()">a</a><a>b</a>')
     expect(u.sanitize('<a href="javascript:x()">a</a><a href="https://x/">b</a>')).toBe('<a>a</a><a>b</a>')
   })
@@ -927,10 +969,10 @@ describe('$value: tokens', () => {
 
 describe('$value: url and $urls', () => {
   const s = use({
-    elements: ['p', 'a', 'img', 'blockquote', 'q', { name: 'div', attributes: [{ name: 'data-src', $value: { type: 'url', schemes: ['https'], relative: false } }] }],
+    elements: ['p', 'a', 'img', 'blockquote', 'q', { name: 'div', attributes: [{ name: 'data-src', $value: { type: 'url', schemes: { https: true }, relative: false } }] }],
     attributes: ['href', 'src', 'srcset', 'cite', 'title', 'ping'],
     dataAttributes: false,
-    $urls: { schemes: ['https', 'mailto'], protocolRelative: false },
+    $urls: { schemes: { https: true, mailto: true }, protocolRelative: false },
   })
   const href = (v: string) => s.sanitize(`<a href="${v}">x</a>`)
   test('schemes, as the URL parser reads them', () => {
@@ -972,7 +1014,7 @@ describe('$value: url and $urls', () => {
   })
   test('hosts', () => {
     const h = use({
-      elements: [{ name: 'iframe', attributes: [{ name: 'src', $value: { type: 'url', schemes: ['https'], hosts: ['www.youtube.com', '*.vimeo.com'] } }] }],
+      elements: [{ name: 'iframe', attributes: [{ name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com', '*.vimeo.com'] }, protocolRelative: ['www.youtube.com'] } }] }],
     })
     const src = (v: string) => h.sanitizeUnsafe(`<iframe src="${v}"></iframe>`)
     for (const v of ['https://www.youtube.com/embed/x', 'https://WWW.YOUTUBE.COM/embed/x', 'https://www.youtube.com:443/x', 'https://player.vimeo.com/v',
@@ -986,14 +1028,36 @@ describe('$value: url and $urls', () => {
       expect(src(v), v).toBe('<iframe></iframe>')
     }
     // Relative URLs stay on the page's host: allowed unless relative: false.
-    expect(use({ $urls: { hosts: ['a.example'] } }).sanitizeUnsafe('<img src="/x"><img src="https://b.example/x">'))
+    expect(use({ $urls: { schemes: { https: ['a.example'] } } }).sanitizeUnsafe('<img src="/x"><img src="https://b.example/x">'))
       .toBe('<img src="/x"><img>')
-    // Host-less absolute URLs never match a host list.
-    expect(use({ $urls: { hosts: ['a.example'] } }).sanitizeUnsafe('<a href="mailto:x@a.example">x</a>')).toBe('<a>x</a>')
+    // Each scheme has its own rule: a host list on one, any URL on another, none for unlisted schemes.
+    const mixed = use({ $urls: { schemes: { https: ['a.example'], http: true, mailto: true, foo: ['a.example'] } } })
+    const a = (v: string) => mixed.sanitizeUnsafe(`<a href="${v}">x</a>`)
+    for (const v of ['https://a.example/', 'http://b.example/', 'mailto:x@b.example', 'foo://a.example/x']) expect(a(v), v).toBe(`<a href="${v}">x</a>`)
+    for (const v of ['https://b.example/', 'tel:1', 'foo://b.example/', 'foo:a.example', 'foo:/a.example', 'data:,x']) expect(a(v), v).toBe('<a>x</a>')
+    // A URL with a host-list scheme that doesn't parse, or has no host, is dropped.
+    for (const v of ['https://a.example:99999/', 'https://[::1/', 'file:///a.example/x']) {
+      expect(use({ $urls: { schemes: { https: ['a.example'], file: ['a.example'] } } }).sanitizeUnsafe(`<a href="${v}">x</a>`), v).toBe('<a>x</a>')
+    }
+    expect(use({ $urls: { schemes: { file: ['a.example'] } } }).sanitizeUnsafe('<a href="file://a.example/x">x</a>')).toBe('<a href="file://a.example/x">x</a>')
+  })
+  test('protocol-relative URLs: true, false, or their own host list (https: base)', () => {
+    const pr = (protocolRelative: boolean | string[], v: string) => use({ $urls: { protocolRelative } }).sanitizeUnsafe(`<a href="${v}">x</a>`)
+    expect(pr(true, '//any.example/')).toBe('<a href="//any.example/">x</a>')
+    expect(pr(false, '//any.example/')).toBe('<a>x</a>')
+    expect(pr([], '//any.example/')).toBe('<a>x</a>')
+    for (const v of ['//a.example/x', '//a.example:443/', '\\\\a.example/', '//b.a.example/']) expect(pr(['a.example', '*.a.example'], v), v).toBe(`<a href="${v}">x</a>`)
+    for (const v of ['//b.example/', '//a.example:80/', '//a.example@b.example/', '//a.example:99999/']) expect(pr(['a.example', '*.a.example'], v), v).toBe('<a>x</a>')
+    expect(pr(['a.example:8080'], '//a.example:8080/')).toBe('<a href="//a.example:8080/">x</a>')
+    // Independent of schemes: a host list on https doesn't reach protocol-relative URLs, nor the other way around.
+    const s = use({ $urls: { schemes: { https: ['a.example'] }, protocolRelative: ['b.example'] } })
+    expect(s.sanitizeUnsafe('<a href="//a.example/">1</a><a href="//b.example/">2</a><a href="https://b.example/">3</a>'))
+      .toBe('<a>1</a><a href="//b.example/">2</a><a>3</a>')
+    expect(use({ $urls: { schemes: {} } }).sanitizeUnsafe('<a href="//b.example/">x</a>')).toBe('<a href="//b.example/">x</a>')
   })
   test('hosts and ports', () => {
     const check = (hosts: string[], ok: string[], no: string[]) => {
-      const s = use({ $urls: { hosts } })
+      const s = use({ $urls: { schemes: { http: hosts, https: hosts, wss: hosts, foo: hosts }, protocolRelative: hosts } })
       for (const v of ok) expect(s.sanitizeUnsafe(`<a href="${v}">x</a>`), `${hosts} ${v}`).toBe(`<a href="${v}">x</a>`)
       for (const v of no) expect(s.sanitizeUnsafe(`<a href="${v}">x</a>`), `${hosts} ${v}`).toBe('<a>x</a>')
     }
@@ -1019,10 +1083,10 @@ describe('$value: url and $urls', () => {
     check(['[::1]:8080'], ['https://[::1]:8080/', 'http://[0:0::1]:8080/'], ['https://[::1]/', 'https://[::1]:8081/', 'https://[::2]:8080/'])
     check(['[::1]'], ['https://[::1]/', 'https://[::1]:443/'], ['https://[::1]:8080/'])
     // srcset and CSS url() share the check.
-    const s = use({ $urls: { hosts: ['img.example:8443'] } })
+    const s = use({ $urls: { schemes: { https: ['img.example:8443'] } } })
     expect(s.sanitizeUnsafe('<img srcset="https://img.example:8443/a.png 1x, https://img.example/b.png 2x">')).toBe('<img>')
     expect(s.sanitizeUnsafe('<img srcset="https://img.example:8443/a.png 1x">')).toBe('<img srcset="https://img.example:8443/a.png 1x">')
-    const css = use({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { hosts: ['img.example:8443'] } } }] })
+    const css = use({ attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { schemes: { https: ['img.example:8443'] } } } }] })
     expect(css.sanitizeUnsafe('<p style="background: url(https://img.example:8443/a.png)">x</p>')).toBe('<p style="background: url(https://img.example:8443/a.png);">x</p>')
     expect(css.sanitizeUnsafe('<p style="background: url(https://img.example/a.png)">x</p>')).toBe('<p>x</p>')
     expect(css.sanitizeUnsafe('<p style="background: url(https://img.example:8080/a.png)">x</p>')).toBe('<p>x</p>')
@@ -1036,11 +1100,11 @@ describe('$value: url and $urls', () => {
   test('href animations go under any URL policy', () => {
     const svg = '<svg><a href="/x"><set attributeName="href" to="javascript:alert(1)"></set></a></svg>'
     expect(use({}).sanitizeUnsafe(svg)).toContain('attributeName="href"')
-    expect(use({ $urls: { schemes: ['https'] } }).sanitizeUnsafe(svg)).not.toContain('attributeName')
+    expect(use({ $urls: { schemes: { https: true } } }).sanitizeUnsafe(svg)).not.toContain('attributeName')
     expect(use({ attributes: [{ name: 'data-u', $value: { type: 'url' } }], dataAttributes: false }).sanitizeUnsafe(svg)).not.toContain('attributeName')
   })
   test('xlink:href and SVG presentation attributes', () => {
-    const s = use({ $urls: { schemes: ['https'], hosts: ['a.example'] } })
+    const s = use({ $urls: { schemes: { https: ['a.example'] } } })
     const u = { sanitize: (html: string) => s.sanitizeUnsafe(html) }
     expect(u.sanitize('<svg><a xlink:href="https://a.example/">x</a><a xlink:href="https://b.example/">y</a></svg>'))
       .toBe('<svg><a xlink:href="https://a.example/">x</a><a>y</a></svg>')
@@ -1055,9 +1119,9 @@ describe('$value: style, and $urls in style values', () => {
     elements: [
       { name: 'span', attributes: ['style'] },
       { name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: { color: ['red', 'blue', '#*'], 'background-image': ['*'], 'font-weight': ['bold'] }, important: false } }] },
-      { name: 'div', attributes: [{ name: 'style', $value: { type: 'style', properties: ['margin', 'background', '--accent'], urls: { schemes: ['https'], relative: false } } }] },
+      { name: 'div', attributes: [{ name: 'style', $value: { type: 'style', properties: ['margin', 'background', '--accent'], urls: { schemes: { https: true }, relative: false } } }] },
     ],
-    $urls: { schemes: ['https', 'data'], hosts: ['img.example'] },
+    $urls: { schemes: { https: ['img.example'] } },
   })
   test('properties and value patterns, on the canonical re-serialization', () => {
     expect(s.sanitize('<p style="COLOR: Red; color:blue !important; margin:0; c\\6flor: #fff; font-weight: bold">x</p>'))
@@ -1234,17 +1298,17 @@ describe('$onAttributes', () => {
 
 describe('value rules follow the spec\'s list rules', () => {
   test('an attribute listed globally and per element throws, $value or not (as in setHTML)', () => {
-    bad({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['mailto'] } }] }],
-      attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] })
+    bad({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { mailto: true } } }] }],
+      attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] })
     bad({ elements: [{ name: 'pre', attributes: ['class'] }], attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['lead'] } }] })
-    bad({ attributes: [{ name: 'data-src', $value: { type: 'url', schemes: ['https'] } }], dataAttributes: true })
+    bad({ attributes: [{ name: 'data-src', $value: { type: 'url', schemes: { https: true } } }], dataAttributes: true })
   })
   test('per-element rules apply to their element only', () => {
     const s = use({
       elements: [
         { name: 'p', attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['lead'] } }] },
         { name: 'code', attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['language-*'] } }] },
-        { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https', 'mailto'] } }] },
+        { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true, mailto: true } } }] },
       ],
       attributes: ['title'],
     })
@@ -1259,7 +1323,7 @@ describe('extension values convert as WebIDL types do', () => {
   const plain: SanitizerConfig = {
     elements: [{ name: 'p', attributes: [{ name: 'dir', $value: { type: 'exact', allow: ['ltr'] } }, { name: 'class', $value: { type: 'tokens', allow: ['a', 'c'] } },
       { name: 'style', $value: { type: 'style', properties: { color: ['red'] } } }] }, { name: 'a', attributes: ['href'], $setAttributes: { rel: 'nofollow' } }],
-    $urls: { schemes: ['https'], hosts: ['a.example'] },
+    $urls: { schemes: { https: ['a.example'] } },
   }
   const expected = use(plain).sanitize(html)
   function* gen<T>(...xs: T[]) {
@@ -1267,17 +1331,19 @@ describe('extension values convert as WebIDL types do', () => {
   }
   test('lists: any iterable object (Set, generator, custom iterable), as plain arrays in get()', () => {
     const iterable = { *[Symbol.iterator]() {
-      yield 'https'
+      yield 'a.example'
     } }
     const s = use({
       elements: [{ name: 'p', attributes: [{ name: 'dir', $value: { type: 'exact', allow: new Set(['ltr']) } }, { name: 'class', $value: { type: 'tokens', allow: gen('a', 'c') } },
         { name: 'style', $value: { type: 'style', properties: { color: new Set(['red']) } } }] }, { name: 'a', attributes: ['href'], $setAttributes: { rel: 'nofollow' } }],
-      $urls: { schemes: iterable, hosts: new Set(['a.example']) },
+      $urls: { schemes: { https: iterable } },
     } as unknown as SanitizerConfig)
     expect(s.sanitize(html)).toBe(expected)
     expect(s.sanitizer.get()).toEqual(new Sanitizer(plain).get())
-    const urls = config(s.sanitizer).$urls as { schemes: unknown; hosts: unknown }
-    expect(Array.isArray(urls.schemes) && Array.isArray(urls.hosts)).toBe(true)
+    const urls = config(s.sanitizer).$urls as { schemes: { https: unknown } }
+    expect(Array.isArray(urls.schemes.https)).toBe(true)
+    const pr = config(use({ $urls: { protocolRelative: new Set(['a.example']) } } as unknown as SanitizerConfig).sanitizer).$urls as { protocolRelative: unknown }
+    expect(pr.protocolRelative).toEqual(['a.example'])
     // StylePolicy.properties: an iterable is the list form.
     const list = use({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Set(['color']) } }] } as unknown as SanitizerConfig)
     expect(list.sanitize('<p style="color:blue;margin:0">x</p>')).toBe('<p style="color: blue;">x</p>')
@@ -1288,15 +1354,16 @@ describe('extension values convert as WebIDL types do', () => {
     for (const allow of ['ltr', 1, null, true, { 0: 'ltr', length: 1 }, new Set([1]), { [Symbol.iterator]: () => gen<unknown>('a', 2) }]) {
       bad({ attributes: [{ name: 'dir', $value: { type: 'exact', allow } }] })
     }
-    bad({ $urls: { hosts: 'a.example' } })
+    bad({ $urls: { schemes: { https: 'a.example' } } })
+    bad({ $urls: { protocolRelative: 'a.example' } })
     // A String object is an iterable object: a list of its characters, as WebIDL converts it.
-    expect(config(use({ $urls: { schemes: new String('ab') } } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({ schemes: ['a', 'b'] })
+    expect(config(use({ $urls: { schemes: { https: new String('ab') } } } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({ schemes: { https: ['a', 'b'] } })
     bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: { color: 'red' } } }] })
     bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: 'color' } }] })
     // A Map is iterable, so it is a list (of [key, value] pairs, which are not strings).
     bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Map([['color', ['red']]]) } }] })
   })
-  test('records ($setAttributes, properties as an object): plain objects only', () => {
+  test('records ($setAttributes, schemes, properties as an object): plain objects only', () => {
     const hidden = Object.defineProperty({ rel: 'nofollow' }, 'title', { value: 'x', enumerable: false })
     for (const set of [hidden, Object.assign(Object.create(null) as object, { rel: 'nofollow' })]) {
       const s = use({ elements: [{ name: 'a', $setAttributes: set }] } as unknown as SanitizerConfig)
@@ -1313,12 +1380,15 @@ describe('extension values convert as WebIDL types do', () => {
       color = ['red']
     }
     bad({ attributes: [{ name: 'style', $value: { type: 'style', properties: new Props() } }] })
+    for (const schemes of [new Map([['https', true]]), new (class { https = true })(), [['https', true]]]) bad({ $urls: { schemes } })
+    expect(config(use({ $urls: { schemes: Object.assign(Object.create(null) as object, { https: true }) } } as unknown as SanitizerConfig).sanitizer).$urls)
+      .toEqual({ schemes: { https: true } })
   })
   test('dictionaries: any object, reading known members only', () => {
     class Policy {
-      schemes = ['https']
-      get hosts() {
-        return ['a.example']
+      schemes = { https: ['a.example'] }
+      get protocolRelative() {
+        return false
       }
     }
     class Rule {
@@ -1328,18 +1398,18 @@ describe('extension values convert as WebIDL types do', () => {
     const s = use({ ...plain, $urls: new Policy(), elements: [{ name: 'p', attributes: [{ name: 'dir', $value: { type: 'exact', allow: ['ltr'] } }, { name: 'class', $value: new Rule() },
       { name: 'style', $value: { type: 'style', properties: { color: ['red'] } } }] }, { name: 'a', attributes: ['href'], $setAttributes: { rel: 'nofollow' } }] } as unknown as SanitizerConfig)
     expect(s.sanitize(html)).toBe(expected)
-    expect(config(s.sanitizer).$urls).toEqual({ schemes: ['https'], hosts: ['a.example'] })
+    expect(config(s.sanitizer).$urls).toEqual({ schemes: { https: ['a.example'] }, protocolRelative: false })
     // null is an empty dictionary.
     expect(config(use({ $urls: null } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({})
     // Unknown members are ignored, enumerable or not, own or inherited.
     expect(config(use({ $urls: Object.assign(new Policy(), { host: ['x'] }) } as unknown as SanitizerConfig).sanitizer).$urls)
-      .toEqual({ schemes: ['https'], hosts: ['a.example'] })
+      .toEqual({ schemes: { https: ['a.example'] }, protocolRelative: false })
     expect(config(use({ $urls: Object.defineProperty({}, 'host', { value: 1, enumerable: false }) } as unknown as SanitizerConfig).sanitizer).$urls).toEqual({})
     for (const v of ['https', 1, true]) bad({ $urls: v })
   })
   test('scalars stay strict: no ToString or ToBoolean', () => {
     bad({ $urls: { relative: 'false' } })
-    bad({ $urls: { hosts: [new String('a.example')] } })
+    bad({ $urls: { schemes: { https: [new String('a.example')] } } })
     bad({ elements: [{ name: 'a', $setAttributes: { rel: 1 } }] })
   })
 })
@@ -1347,8 +1417,9 @@ describe('extension values convert as WebIDL types do', () => {
 describe('configs are JSON', () => {
   const CONFIGS: SanitizerConfig[] = [
     {},
-    { elements: ['p', { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }], $setAttributes: { rel: 'nofollow' } }], attributes: ['title'] },
-    { removeElements: ['b'], $urls: { schemes: ['https'], hosts: ['*.example.com'], protocolRelative: false } },
+    { elements: ['p', { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }], $setAttributes: { rel: 'nofollow' } }], attributes: ['title'] },
+    { removeElements: ['b'], $urls: { schemes: { https: ['*.example.com'] }, protocolRelative: false } },
+    { $urls: { schemes: { https: true, mailto: true }, protocolRelative: ['*.example.com'] } },
     { attributes: [{ name: 'style', $value: { type: 'style', properties: { color: ['red'] }, urls: { relative: false }, important: false } }, { name: 'class', $value: { type: 'tokens', allow: ['x-*'] } }] },
   ]
   const INPUTS = ['<p title=t class="x-1 y" style="color:red;color:blue !important">a<a href="https://a.example.com/" rel=x>b</a><b>c</b></p>',
@@ -1370,9 +1441,9 @@ describe('configs are JSON', () => {
     const embeds = use({
       elements: [
         'p', 'em', 'strong',
-        { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] },
+        { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] },
         { name: 'iframe', attributes: [
-          { name: 'src', $value: { type: 'url', schemes: ['https'], hosts: ['www.youtube.com'] } },
+          { name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com'] }, protocolRelative: false } },
           'allowfullscreen',
         ] },
       ],
@@ -1409,7 +1480,7 @@ const API_CONFIGS: [string, SanitizerConfig | undefined][] = [
       { name: 'math', namespace: 'http://www.w3.org/1998/Math/MathML' }, { name: 'mi', namespace: 'http://www.w3.org/1998/Math/MathML' }],
     attributes: ['href', 'src', 'srcset', 'action', 'formaction', { name: 'xlink:href', namespace: XLINK_NS },
       { name: 'class', $value: { type: 'tokens', allow: ['*'] } }, { name: 'style', $value: { type: 'style', properties: ['color', 'background', '--x'] } }],
-    $urls: { schemes: ['https'], hosts: ['ok.example'] },
+    $urls: { schemes: { https: ['ok.example'] }, protocolRelative: ['ok.example'] },
   }],
 ]
 

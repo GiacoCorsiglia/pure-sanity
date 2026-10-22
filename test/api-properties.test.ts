@@ -76,11 +76,12 @@ const input = fc.oneof(
 )
 
 const PATTERNS = ['a', 'b', 'x-*', '*', 'lang-*', '*-y', 'a*b', 'red', 'blue', '0', '1px', '*px']
+const hostList = fc.subarray(['a.example', '*.b.example', 'c.example', 'a.example:8443', '*.b.example:443'])
+const anyOrHosts = fc.oneof(fc.constant(true as const), hostList)
 const urlPolicy: fc.Arbitrary<UrlPolicy> = fc.record({
-  schemes: fc.subarray(['https', 'http', 'mailto', 'data', 'ftp']),
+  schemes: fc.record({ https: anyOrHosts, http: anyOrHosts, ftp: anyOrHosts, mailto: fc.constant(true as const), data: fc.constant(true as const) }, { requiredKeys: [] }),
   relative: fc.boolean(),
-  protocolRelative: fc.boolean(),
-  hosts: fc.subarray(['a.example', '*.b.example', 'c.example', 'a.example:8443', '*.b.example:443']),
+  protocolRelative: fc.oneof(fc.boolean(), hostList),
 }, { requiredKeys: [] })
 const patterns = fc.subarray(PATTERNS)
 const styleRule = fc.record({
@@ -133,7 +134,7 @@ const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc.record({
   return c as SanitizerConfig
 })
 
-/** configArbitrary with 'javascript' added to some `schemes` lists ($urls, url rules, style rules' urls). */
+/** configArbitrary with a `javascript: true` key added to some `schemes` maps ($urls, url rules, style rules' urls). */
 const unsafeConfigArbitrary: fc.Arbitrary<SanitizerConfig> = fc.tuple(configArbitrary, fc.integer({ min: 0, max: 0x3fffffff })).map(([config, mask]) => {
   const c = structuredClone(config)
   let i = 0
@@ -141,7 +142,7 @@ const unsafeConfigArbitrary: fc.Arbitrary<SanitizerConfig> = fc.tuple(configArbi
     if (Array.isArray(v)) v.forEach(visit)
     else if (typeof v === 'object' && v !== null) {
       const o = v as Record<string, unknown>
-      if (Array.isArray(o.schemes) && (mask >> (i++ % 30)) & 1) o.schemes = [...(o.schemes as string[]), 'javascript']
+      if (typeof o.schemes === 'object' && o.schemes !== null && (mask >> (i++ % 30)) & 1) o.schemes = { ...o.schemes, javascript: true }
       Object.values(o).forEach(visit)
     }
   }
@@ -203,15 +204,16 @@ function oracleAllows(p: UrlPolicy, value: string): boolean {
   }
   // A portless entry needs an empty port; one with a port, that port or the scheme's default.
   const defaultPort = (u: URL) => ({ 'http:': '80', 'https:': '443', 'ws:': '80', 'wss:': '443', 'ftp:': '21' } as Record<string, string>)[u.protocol] ?? ''
-  const hostOk = (u: URL) => p.hosts === undefined || p.hosts.some((entry) => {
+  const hostOk = (hosts: true | boolean | string[], u: URL) => typeof hosts === 'boolean' ? hosts : u.hostname !== '' && hosts.some((entry) => {
     const [h, port = ''] = entry.split(':') as [string, string?]
     if (port === '' ? u.port !== '' : (u.port || defaultPort(u)) !== port) return false
     return h.startsWith('*.') ? u.hostname.endsWith(h.slice(1)) && u.hostname.length > h.length - 1 : u.hostname === h
   })
   if (abs !== undefined) {
     const scheme = abs.protocol.slice(0, -1)
-    if (p.schemes !== undefined ? !p.schemes.includes(scheme) : scheme === 'javascript') return false
-    return hostOk(abs)
+    if (p.schemes === undefined) return scheme !== 'javascript'
+    const rule = Object.hasOwn(p.schemes, scheme) ? p.schemes[scheme] : undefined
+    return rule !== undefined && hostOk(rule, abs)
   }
   let r: URL
   try {
@@ -219,7 +221,7 @@ function oracleAllows(p: UrlPolicy, value: string): boolean {
   } catch {
     return true
   }
-  if (r.host !== 'base.invalid') return p.protocolRelative !== false && hostOk(r)
+  if (r.host !== 'base.invalid') return hostOk(p.protocolRelative ?? true, r)
   return p.relative !== false
 }
 
@@ -463,7 +465,7 @@ describe('public API properties', () => {
 
   test('the oracle sees what it checks', () => {
     // Guard against a vacuous oracle: unsanitized markup does violate the policies.
-    const c: SanitizerConfig = { attributes: ['href', { name: 'style', $value: { type: 'style', properties: ['color'] } }], $urls: { schemes: ['https'], hosts: ['a.example'] } }
+    const c: SanitizerConfig = { attributes: ['href', { name: 'style', $value: { type: 'style', properties: ['color'] } }], $urls: { schemes: { https: ['a.example'] } } }
     expect(policyViolations(c, b.parseFragment('<a href="http://a.example/">x</a><a href="https://evil.example/">y</a><a href="&#106;avascript:x">z</a>', 'body'))).toHaveLength(3)
     expect(policyViolations(c, b.parseFragment('<p style="color:red;margin:0;background:url(https://evil.example/)">x</p>', 'body'))).toHaveLength(3)
     expect(unsafeContent(b.parseFragment('<a href=" java\tscript:x" onclick=y>x</a><svg><set attributeName="z:href"></set></svg><script></script>', 'body'))).toHaveLength(4)

@@ -92,11 +92,14 @@ serializer, plus a round-trip check. Output is a string; no node objects.
      list). Extension data belongs to its entry: modifiers replace or
      remove it with the entry, never touch `$urls` (§7 rule 14).
      `removeUnsafe()` also sets `$onAttributes: false` (remove-list mode),
-     drops `'javascript'` from every `schemes` and deletes unsafe
-     `$setAttributes`, so afterwards `sanitizeUnsafe` ≡ `sanitize` (except
-     the `script` context). `UrlPolicy.hosts` compares ports. Lists take
-     any iterable (a string throws); name → value maps (`$setAttributes`,
-     `properties` as an object) take plain objects only; scalars are strict.
+     deletes the `javascript` key from every `schemes` map and deletes
+     unsafe `$setAttributes`, so afterwards `sanitizeUnsafe` ≡ `sanitize`
+     (except the `script` context). `UrlPolicy.schemes` maps each scheme
+     to `true` or a host list (ports compared; a host list on a host-less
+     scheme such as `mailto` throws); `protocolRelative` is a boolean or a
+     host list. Lists take any iterable (a string throws); name → value
+     maps (`$setAttributes`, `schemes`, `properties` as an object) take
+     plain objects only; scalars are strict.
    - **Unknown keys are ignored** everywhere, as WebIDL does (config at
      every level, unknown `$` keys, options; §7 rule 4).
    - **[stricter]** `sanitize` also drops URL values the URL parser fails

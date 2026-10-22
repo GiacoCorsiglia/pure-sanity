@@ -36,7 +36,7 @@ methods (`get()`, `allowElement`, `removeElement`,
 `replaceElementWithChildren`, `allowAttribute`, `removeAttribute`,
 `allowProcessingInstruction`, `removeProcessingInstruction`,
 `setComments`, `setDataAttributes`, `setJavascriptURLs`, `removeUnsafe`).
-`removeUnsafe()` also removes unsafe `$` data (`'javascript'` schemes,
+`removeUnsafe()` also removes unsafe `$` data (`javascript` scheme keys,
 unsafe `$setAttributes`) and sets `$onAttributes: false` without a global
 `attributes` list, so `sanitizeUnsafe` with that Sanitizer then gives what
 `sanitize` gives. Options:
@@ -152,13 +152,17 @@ They only remove more, except `$setAttributes`:
 Patterns are exact strings or globs where `*` matches any run of
 characters (`'lang-*'`); no RegExp, so configs stay data (JSON works;
 lists may be any iterable, as for the spec's members). A URL
-policy is `{ schemes?, relative?, protocolRelative?, hosts? }`: schemes
-lowercase without the colon (default: anything but `javascript:`),
-relative and `//host` URLs allowed unless set to `false`, and hosts exact
-or `'*.example.com'` for subdomains, optionally with a port
-(`'example.com:8080'`), compared after WHATWG URL parsing: an entry
-without a port matches only URLs with no port or the scheme's default,
-one with a port only that port.
+policy is `{ schemes?, relative?, protocolRelative? }`. `schemes` maps
+each allowed scheme (no colon) to `true` (any URL with it) or a host list
+(`{ https: ['example.com'], mailto: true }`); unset, anything but
+`javascript:` is allowed, and `{}` allows no absolute URLs. A host list
+on a scheme without hosts (`mailto`, `tel`, `data`, …) throws. Relative
+URLs are allowed unless `relative: false`; `//host` URLs unless
+`protocolRelative: false`, or only those matching a host list given as
+`protocolRelative`. Host entries are exact or `'*.example.com'` for
+subdomains, optionally with a port (`'example.com:8080'`), compared after
+WHATWG URL parsing: an entry without a port matches only URLs with no
+port or the scheme's default, one with a port only that port.
 An attribute's rule under an element entry beats the global one.
 Extension data belongs to its entry: `allowAttribute('href')` replaces an
 `href` entry that had a `$value` (dropping it), `allowElement(entry)`
@@ -175,7 +179,7 @@ const blog = new Sanitizer({
     { name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: { 'text-align': ['left', 'center', 'right'] } } }] },
   ],
   attributes: ['title', 'src', 'srcset'],
-  $urls: { schemes: ['https', 'mailto'], protocolRelative: false },
+  $urls: { schemes: { https: true, mailto: true }, protocolRelative: false },
 })
 ```
 
@@ -191,9 +195,9 @@ import { Sanitizer, sanitizeUnsafe } from 'pure-sanity'
 const embeds = new Sanitizer({
   elements: [
     'p', 'em', 'strong',
-    { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] },
+    { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] },
     { name: 'iframe', attributes: [
-      { name: 'src', $value: { type: 'url', schemes: ['https'], hosts: ['www.youtube.com'] } },
+      { name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com'] }, protocolRelative: false } },
       'allowfullscreen',
     ] },
   ],

@@ -21,25 +21,31 @@
 // - With a URL policy in force, SVG animations of `href` are removed even
 //   when `javascriptURLs` allows them, and SVG/CSS presentation attributes
 //   that hold `url()` (`fill`, `mask`, …) are checked like style values.
-// - With `hosts`, an absolute URL must parse and have a listed host:
-//   host-less URLs (`data:`, `mailto:`) and unparsable ones are dropped.
+// - `schemes` maps each allowed scheme to `true` (any URL with it) or a
+//   host list (only URLs that parse and have a matching host; host-less
+//   and unparsable ones are dropped). A host list on a scheme whose URLs
+//   never have a host (`mailto`, `tel`, `sms`, `data`, `javascript`,
+//   `about`, `blob`) throws rather than silently matching nothing (mailto
+//   is reserved for recipient-domain matching). `protocolRelative` takes a
+//   host list too, matched against the URL resolved with an https: base.
 //   A host entry without a port matches only URLs whose port is empty after
 //   URL parsing (none, or the scheme's default); one with a port matches
 //   URLs whose port, or else their scheme's default port, is that port, so
 //   'example.com:443' matches 'https://example.com/' and
 //   'http://example.com:443/' (the entry keeps its port: the URL parser
 //   would drop 443 as https's default).
-// - Schemes are ASCII-lowercased and host patterns canonicalized by the URL
-//   parser; only entries that aren't a scheme or a host[:port] at all throw.
+// - Scheme keys are ASCII-lowercased (two keys equal after that throw) and
+//   host patterns canonicalized by the URL parser; only keys and entries
+//   that aren't a scheme or a host[:port] at all throw.
 // - Extension values convert as WebIDL would convert their types: lists
-//   (`allow`, `schemes`, `hosts`, property and pattern lists) from any
-//   iterable object, records (`$setAttributes`, `properties` as a map) from
-//   any object's own enumerable string keys, dictionaries from any object
-//   (null: empty), with unknown members ignored. `properties`
-//   is a list if iterable, else a record. Scalars stay strict: list items
+//   (`allow`, host lists, property and pattern lists) from any iterable
+//   object, dictionaries from any object (null: empty), with unknown
+//   members ignored. Our own name -> value maps (`$setAttributes`,
+//   `schemes`, `properties` as a map) are plain objects only. `properties`
+//   is a list if iterable, else a map. Scalars stay strict: list items
 //   and record values must be strings, flags booleans (no ToString or
 //   ToBoolean, so 'false' is not silently true).
-// - `'javascript'` in `schemes` is ignored by `sanitize()`, like
+// - A `javascript` key in `schemes` is ignored by `sanitize()`, like
 //   `javascriptURLs`; `sanitizeUnsafe()` honors it. Likewise `sanitize()`
 //   drops the `$setAttributes` entries "remove unsafe" would remove (event
 //   handlers, javascript: URL values, href animations); `sanitizeUnsafe()`
@@ -63,22 +69,28 @@ import { HTML_NS } from './constants.ts'
  */
 export type Pattern = string
 
+/**
+ * Allowed hosts: exact, or '*.example.com' (subdomains only), each
+ * optionally with a port ('example.com:8080', '[::1]:8080'), compared
+ * after WHATWG URL parsing. An entry without a port matches only URLs with
+ * no port or the scheme's default one; an entry with a port matches only
+ * that port (explicit, or the scheme's default).
+ */
+export type HostList = string[]
+
 export interface UrlPolicy {
-  /** Allowed schemes, lowercase, no colon (e.g. ['https', 'mailto']). Unset: any but javascript:. */
-  schemes?: string[]
+  /**
+   * Allowed schemes (no colon; ASCII case-insensitive): scheme -> true (any
+   * URL with that scheme) or a host list (only URLs whose host matches an
+   * entry), e.g. { https: ['example.com'], mailto: true }. A host list on
+   * a scheme without hosts (mailto, tel, sms, data, javascript, about,
+   * blob) throws. Unset: any scheme but javascript. `{}`: no absolute URLs.
+   */
+  schemes?: Record<string, true | HostList>
   /** Scheme-less relative URLs ('/a', 'a', '#x', '?q'). Default true. */
   relative?: boolean
-  /** '//host/…'. Default true. */
-  protocolRelative?: boolean
-  /**
-   * Allowed hosts for absolute and protocol-relative URLs: exact, or
-   * '*.example.com' (subdomains only), each optionally with a port
-   * ('example.com:8080', '[::1]:8080'). Unset: any host. Hosts are compared
-   * after WHATWG URL parsing. An entry without a port matches only URLs
-   * with no port or the scheme's default one; an entry with a port matches
-   * only that port (explicit, or the scheme's default).
-   */
-  hosts?: string[]
+  /** '//host/…': true (any host), false, or a host list. Default true. */
+  protocolRelative?: boolean | HostList
 }
 
 export interface StylePolicy {
@@ -186,7 +198,7 @@ export function urlScheme(value: string): string | null {
   return null
 }
 
-/** Base for resolving protocol-relative URLs (its host is never compared). */
+/** Base for resolving protocol-relative URLs: https:, so its default port applies (its host is never compared). */
 const BASE = 'https://base.invalid/'
 
 /** The WHATWG URL standard's special schemes' default ports, by `URL.protocol`. */
@@ -195,35 +207,68 @@ const DEFAULT_PORTS: Record<string, string> = { 'http:': '80', 'https:': '443', 
 /** A canonical host entry: '*.' for subdomains, a hostname, ':' and a port. */
 const HOST_ENTRY = /^(\*\.)?(\[[^\]]*\]|[^:]*)(?::(\d+))?$/
 
-/** A compiled UrlPolicy. */
-export class UrlChecker {
-  private readonly schemes: Set<string> | null
-  private readonly relative: boolean
-  private readonly protocolRelative: boolean
-  /** Exact hosts as `hostKey`s; null: any host. */
-  private readonly hosts: Set<string> | null
+/** A compiled host list. */
+class HostMatcher {
+  /** Exact hosts as `hostKey`s. */
+  private readonly hosts = new Set<string>()
   /** '*.suffix' entries: ['.suffix', port or '']. */
-  private readonly suffixes: [string, string][]
+  private readonly suffixes: [string, string][] = []
 
-  constructor(policy: UrlPolicy) {
-    this.schemes = policy.schemes === undefined ? null : new Set(policy.schemes)
-    this.relative = policy.relative ?? true
-    this.protocolRelative = policy.protocolRelative ?? true
-    this.hosts = policy.hosts === undefined ? null : new Set()
-    this.suffixes = []
-    for (const h of policy.hosts ?? []) {
+  constructor(entries: readonly string[]) {
+    for (const h of entries) {
       const [, wildcard, host, port = ''] = HOST_ENTRY.exec(h)!
       if (wildcard !== undefined) this.suffixes.push(['.' + host!, port])
-      else this.hosts!.add(hostKey(host!, port))
+      else this.hosts.add(hostKey(host!, port))
     }
+  }
+
+  /** Does the URL (resolved against `base`) parse and have a matching host? */
+  allows(value: string, base: string | undefined): boolean {
+    let url: URL
+    try {
+      url = new URL(value, base)
+    } catch {
+      return false
+    }
+    const host = url.hostname
+    if (host === '') return false
+    // Portless entries match an empty port; entries with a port, the
+    // explicit port or else the scheme's default.
+    const port = url.port
+    const effective = port !== '' ? port : DEFAULT_PORTS[url.protocol] ?? ''
+    if ((port === '' && this.hosts.has(host)) || (effective !== '' && this.hosts.has(hostKey(host, effective)))) return true
+    for (const [s, p] of this.suffixes) {
+      if ((p === '' ? port === '' : p === effective) && host.length > s.length && host.endsWith(s)) return true
+    }
+    return false
+  }
+}
+
+/** A compiled UrlPolicy. */
+export class UrlChecker {
+  /** Scheme -> null (any URL) or its host list; null: any scheme but javascript. */
+  private readonly schemes: Map<string, HostMatcher | null> | null
+  private readonly relative: boolean
+  /** true: any host; false: none. */
+  private readonly protocolRelative: boolean | HostMatcher
+
+  constructor(policy: UrlPolicy) {
+    const schemes = policy.schemes
+    this.schemes = schemes === undefined
+      ? null
+      : new Map(Object.entries(schemes).map(([k, v]) => [k, v === true ? null : new HostMatcher(v)]))
+    this.relative = policy.relative ?? true
+    const pr = policy.protocolRelative ?? true
+    this.protocolRelative = typeof pr === 'boolean' ? pr : new HostMatcher(pr)
   }
 
   /** Does one URL (an attribute value, or a URL from a list, srcset or CSS) pass? */
   allows(value: string): boolean {
     const scheme = urlScheme(value)
     if (scheme !== null) {
-      if (this.schemes !== null ? !this.schemes.has(scheme) : scheme === 'javascript') return false
-      return this.hosts === null || this.hostAllowed(value, undefined)
+      if (this.schemes === null) return scheme !== 'javascript'
+      const hosts = this.schemes.get(scheme)
+      return hosts === null || (hosts !== undefined && hosts.allows(value, undefined))
     }
     // Scheme-less: protocol-relative if it starts with two slashes of
     // either kind (as the URL parser reads it against a special base).
@@ -238,28 +283,8 @@ export class UrlChecker {
       slashes++
     }
     if (slashes < 2) return this.relative
-    return this.protocolRelative && (this.hosts === null || this.hostAllowed(value, BASE))
-  }
-
-  private hostAllowed(value: string, base: string | undefined): boolean {
-    let url: URL
-    try {
-      url = new URL(value, base)
-    } catch {
-      return false
-    }
-    const host = url.hostname
-    if (host === '') return false
-    // Portless entries match an empty port; entries with a port, the
-    // explicit port or else the scheme's default.
-    const port = url.port
-    const effective = port !== '' ? port : DEFAULT_PORTS[url.protocol] ?? ''
-    const hosts = this.hosts!
-    if ((port === '' && hosts.has(host)) || (effective !== '' && hosts.has(hostKey(host, effective)))) return true
-    for (const [s, p] of this.suffixes) {
-      if ((p === '' ? port === '' : p === effective) && host.length > s.length && host.endsWith(s)) return true
-    }
-    return false
+    const pr = this.protocolRelative
+    return typeof pr === 'boolean' ? pr : pr.allows(value, BASE)
   }
 }
 
@@ -439,21 +464,37 @@ function plainName(e: unknown): unknown {
   return out
 }
 
+/** Schemes whose URLs never have a host: a host list on them throws (mailto is reserved for recipient-domain matching). */
+const HOSTLESS_SCHEMES: ReadonlySet<string> = new Set(['mailto', 'tel', 'sms', 'data', 'javascript', 'about', 'blob'])
+
+const hostList = (v: unknown, where: string): string[] => strings(v, where).map((h) => checkHost(h, where))
+
 function urlPolicy(raw: unknown, where: string): UrlPolicy {
   const v = dict(raw, where)
   const out: UrlPolicy = {}
   if (v.schemes !== undefined) {
-    out.schemes = strings(v.schemes, `${where}.schemes`).map((raw) => {
-      const s = raw.replace(/[A-Z]+/g, (u) => u.toLowerCase())
-      if (!/^[a-z][a-z0-9+.-]*$/.test(s)) fail(`${where}.schemes`, `${JSON.stringify(raw)} is not a scheme (no ":")`)
-      return s
-    })
+    const at = `${where}.schemes`
+    const schemes: [string, true | string[]][] = []
+    for (const [key, value] of plainRecord(v.schemes, at, 'an object of scheme -> true or hosts')) {
+      const s = key.replace(/[A-Z]+/g, (u) => u.toLowerCase())
+      if (!/^[a-z][a-z0-9+.-]*$/.test(s)) fail(at, `${JSON.stringify(key)} is not a scheme (no ":")`)
+      if (schemes.some(([k]) => k === s)) fail(at, `${JSON.stringify(key)} is given twice`)
+      const w = `${at}[${JSON.stringify(key)}]`
+      if (value === true) schemes.push([s, true])
+      else if (isIterable(value)) {
+        if (HOSTLESS_SCHEMES.has(s)) fail(w, `${s}: URLs have no host, so a host list cannot match`)
+        schemes.push([s, hostList(value, w)])
+      } else fail(w, 'expected true or an iterable object of hosts')
+    }
+    // fromEntries defines properties: any scheme name stays an own key.
+    out.schemes = Object.fromEntries(schemes)
   }
   const relative = boolean(v.relative, `${where}.relative`)
   if (relative !== undefined) out.relative = relative
-  const protocolRelative = boolean(v.protocolRelative, `${where}.protocolRelative`)
-  if (protocolRelative !== undefined) out.protocolRelative = protocolRelative
-  if (v.hosts !== undefined) out.hosts = strings(v.hosts, `${where}.hosts`).map((h) => checkHost(h, `${where}.hosts`))
+  const pr = v.protocolRelative
+  if (typeof pr === 'boolean') out.protocolRelative = pr
+  else if (isIterable(pr)) out.protocolRelative = hostList(pr, `${where}.protocolRelative`)
+  else if (pr !== undefined) fail(`${where}.protocolRelative`, 'expected a boolean or an iterable object of hosts')
   return out
 }
 
@@ -554,9 +595,11 @@ export function unsafeSet([name, value]: [string, string]): boolean {
   return name.startsWith('on') || urlScheme(value) === 'javascript' || (name === 'attributename' && /^(?:[^:]*:)?href$/.test(value))
 }
 
-/** A URL policy without 'javascript' in `schemes` (the safe methods ignore it, like javascriptURLs); the same object if it has none. */
+/** A URL policy without the `javascript` scheme key (the safe methods ignore it, like javascriptURLs); the same object if it has none. */
 export function safeUrls<T extends UrlPolicy>(p: T): T {
-  return p.schemes?.includes('javascript') ? { ...p, schemes: p.schemes.filter((s) => s !== 'javascript') } : p
+  if (p.schemes === undefined || !Object.hasOwn(p.schemes, 'javascript')) return p
+  const { javascript: _, ...schemes } = p.schemes
+  return { ...p, schemes }
 }
 
 /** A value rule without the 'javascript' scheme; the same object if it has none. */

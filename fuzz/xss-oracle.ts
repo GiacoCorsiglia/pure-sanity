@@ -97,7 +97,7 @@ const EXTENSIONS: SanitizerConfig = {
     { name: 'href', namespace: 'http://www.w3.org/1999/xlink' },
     { name: 'class', $value: { type: 'tokens', allow: ['*'] } },
     { name: 'style', $value: { type: 'style', properties: ['color', 'background', 'background-image', 'animation', '--x'] } }],
-  $urls: { schemes: ['https', 'mailto'], hosts: ['ok.example', '*.ok.example'] },
+  $urls: { schemes: { https: ['ok.example', '*.ok.example'], mailto: true }, protocolRelative: ['ok.example', '*.ok.example'] },
 }
 
 const CONFIGS: Record<string, SanitizeOptions['sanitizer']> = {

@@ -56,7 +56,7 @@ const publicExtensions = { sanitizer: new Sanitizer({
   elements: ['p', 'b', 'i', 'em', 'strong', 'ul', 'ol', 'li', 'br', 'img', 'div', 'span', 'table', 'tr', 'td', 'tbody',
     { name: 'a', attributes: ['href', 'title'], $setAttributes: { rel: 'noopener nofollow' } }],
   attributes: ['src', { name: 'class', $value: { type: 'tokens', allow: ['lead', 'lang-*'] } }],
-  $urls: { schemes: ['https', 'mailto'] },
+  $urls: { schemes: { https: true, mailto: true } },
   comments: false,
   dataAttributes: false,
 }) }

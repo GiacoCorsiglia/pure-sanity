@@ -294,7 +294,7 @@ export class Sanitizer {
    * safe baseline's elements and the event handler attributes are removed
    * (their entries' `$` data with them), javascriptURLs set to false,
    * `$onAttributes` set to false without a global attributes list,
-   * 'javascript' removed from every URL policy's schemes, and the
+   * the `javascript` key deleted from every URL policy's `schemes`, and the
    * `$setAttributes` entries sanitize() would skip (event handlers,
    * javascript: URL values, href animations) removed. Afterwards
    * sanitizeUnsafe() with this Sanitizer gives what sanitize() gives.

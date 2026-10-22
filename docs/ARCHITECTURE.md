@@ -630,7 +630,7 @@ Section 7 is the spec; this is how it is built and what it found.
   until a modifier changes the configuration; a dictionary on every call):
   for `sanitize`, a copy goes through `removeUnsafeWithExtensions` (the
   spec's "remove unsafe", then `$onAttributes: false` in remove-list mode,
-  no `'javascript'` scheme in URL policies and no unsafe
+  no `javascript` scheme key in URL policies and no unsafe
   `$setAttributes`; `Sanitizer.removeUnsafe()` runs the same
   function on the configuration itself); `extensionsOf` collects the `$` data
   into the compiler's maps. `CompiledSanitizer` then compiles the extensions
@@ -659,10 +659,11 @@ Section 7 is the spec; this is how it is built and what it found.
   agency and reconstruction share the range, so they carry them too.
 - **URLs.** `UrlChecker.allows` finds the scheme as the WHATWG URL parser
   does (leading C0/space stripped, tabs and newlines ignored), checks it
-  against `schemes` (unset: anything but `javascript`), and parses with the
-  built-in `URL` only when `hosts` is set (absolute URLs as is,
-  protocol-relative ones against a fixed `https:` base), comparing the
-  hostname and the port (section 7, "Resolved in implementation" 5). Two leading
+  against the `schemes` map (unset: anything but `javascript`), and parses
+  with the built-in `URL` only for a scheme mapped to a host list, or a
+  protocol-relative URL under a `protocolRelative` host list (against a
+  fixed `https:` base), comparing the hostname and the port (section 7,
+  "Resolved in implementation" 5). Two leading
   slashes of either kind make a URL protocol-relative (`\\evil`, `/\evil`).
   URL syntax is by attribute name: `srcset`/`imagesrcset` follow the HTML
   "parse a srcset attribute" URL extraction, `ping`/`archive` are
@@ -1317,19 +1318,22 @@ interface StylePolicy {
 }
 
 interface UrlPolicy {
-  /** Allowed schemes, lowercase, no colon (e.g. ['https', 'mailto']). Unset: any but javascript:. */
-  schemes?: string[]
+  /** Allowed schemes (no colon; keys ASCII-lowercased): scheme -> true (any URL with that
+   *  scheme) or a host list (only URLs whose host matches an entry), e.g.
+   *  { https: ['www.youtube.com'], mailto: true }. A host list on a scheme without hosts
+   *  (mailto, tel, sms, data, javascript, about, blob) throws. Unset: any scheme but
+   *  javascript. {}: no absolute URLs. */
+  schemes?: Record<string, true | string[]>
   /** Scheme-less relative URLs ('/a', 'a', '#x', '?q'). Default true. */
   relative?: boolean
-  /** '//host/…'. Default true. */
-  protocolRelative?: boolean
-  /** Allowed hosts for absolute and protocol-relative URLs: exact, or '*.example.com'
-   *  (subdomains only), each optionally with a port ('example.com:8080', '[::1]:8080').
-   *  Unset: any host. Hosts are compared after WHATWG URL parsing. An entry without
-   *  a port matches only URLs with an empty port (none, or the scheme's default); one
-   *  with a port matches only that port (explicit, or the scheme's default). */
-  hosts?: string[]
+  /** '//host/…': true (any host), false, or a host list (matched with an https: base).
+   *  Default true. */
+  protocolRelative?: boolean | string[]
 }
+// A host list: exact hosts or '*.example.com' (subdomains only), each optionally with a
+// port ('example.com:8080', '[::1]:8080'), compared after WHATWG URL parsing. An entry
+// without a port matches only URLs with an empty port (none, or the scheme's default);
+// one with a port matches only that port (explicit, or the scheme's default).
 
 // SanitizerElement, SanitizerAttribute, SanitizerPI: as in the spec (string or {name, namespace} / {target}).
 ```
@@ -1361,7 +1365,7 @@ Rules:
    `sanitize(html, { sanitizer: { elements: ['p'] } })` removes them, as
    `setHTML` does. `new Sanitizer()` is the built-in safe default config,
    the same as no sanitizer under `sanitize`. `javascriptURLs: true` and
-   `'javascript'` in `schemes` are ignored by `sanitize` and honored by
+   a `javascript` key in `schemes` are ignored by `sanitize` and honored by
    `sanitizeUnsafe`. Unsafe output is fully executable when rendered into a
    page server-side (scripts included, unlike `innerHTML`). There are no
    "allow scripts/iframes from these hosts" keys: `sanitizeUnsafe` with an
@@ -1521,8 +1525,9 @@ Rules:
     (entries it removes take their data with them) extended to the `$`
     data: `$onAttributes` is set to false in remove-list mode (so event
     handlers the built-in list does not name yet are dropped too),
-    `'javascript'` is removed from every `schemes` list (`$urls`,
-    `url` rules, style rules' `urls`) and the `$setAttributes` entries
+    the `javascript` key is deleted from every `schemes` map (`$urls`,
+    `url` rules, style rules' `urls`; a map left empty then allows no
+    absolute URLs) and the `$setAttributes` entries
     `sanitize` skips ("Resolved in implementation" 6, below) are deleted; it returns true if any of it
     changed the configuration. It is the function `sanitize` applies to
     its copy, so afterwards `sanitizeUnsafe(html, { sanitizer: s })` equals
@@ -1533,8 +1538,8 @@ Rules:
     sets `javascriptURLs` (false if unchanged), which only
     `sanitizeUnsafe` honors. `get()` returns
     the canonical configuration with the `$` members as stored (the
-    validated forms: lowercase `$setAttributes` names and schemes,
-    canonical hosts), lists sorted as the spec's `get()` sorts them, as a
+    validated forms: lowercase `$setAttributes` names and scheme keys,
+    canonical host entries, both in the order given), lists sorted as the spec's `get()` sorts them, as a
     fresh deep copy; `new Sanitizer(s.get())` has the same configuration.
     The constructor copies its argument: changing the object later changes
     nothing.
@@ -1546,9 +1551,9 @@ Recipe, embeds from one host (the allowlist is the only protection here: no
 const embeds = new Sanitizer({
   elements: [
     'p', 'em', 'strong',
-    { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: ['https'] } }] },
+    { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] },
     { name: 'iframe', attributes: [
-      { name: 'src', $value: { type: 'url', schemes: ['https'], hosts: ['www.youtube.com'] } },
+      { name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com'] }, protocolRelative: false } },
       'allowfullscreen',
     ] },
   ],
@@ -1588,8 +1593,17 @@ reading; see "Public API (step 5): implementation" in section 3):
    presentation attributes that take `url()` (`fill`, `stroke`, `clip-path`,
    `mask`, `filter`, `marker-*`, `cursor`) are checked (and re-serialized
    when they contain `(`; a value with `;`, `{` or `}` is dropped).
-5. `hosts`: an absolute URL must parse and have a listed host, so host-less
-   URLs (`data:`, `mailto:`) and unparsable ones are dropped; relative URLs
+5. `schemes` maps each allowed scheme to `true` (any URL with it) or a
+   host list: a URL with that scheme must then parse and have a host
+   matching an entry, so unparsable and host-less ones are dropped. Each
+   scheme has its own rule, so `{ https: [...], mailto: true }` keeps
+   `mailto:` (the old flat `hosts` list silently rejected it, and borrowed
+   itself for protocol-relative URLs through a hidden `https:` base). A
+   host list on a scheme whose URLs never have a host (`mailto`, `tel`,
+   `sms`, `data`, `javascript`, `about`, `blob`) throws `TypeError` instead
+   of never matching; `mailto` is reserved for recipient-domain matching
+   later. `protocolRelative` is `true`, `false` or its own host list,
+   matched against the URL resolved with an `https:` base. Relative URLs
    are not host-checked (they stay on the page's host). Ports are compared:
    an entry without a port (`'example.com'`) matches only URLs whose port is
    empty after URL parsing (none, or the scheme's default, so
@@ -1602,13 +1616,16 @@ reading; see "Public API (step 5): implementation" in section 3):
    `http://example.com/`. Host patterns are canonicalized with the WHATWG
    `URL` parser (`'WWW.Example.COM'` → `'www.example.com'`, `'bücher.de'` →
    `'xn--bcher-kva.de'`, `'0x7f.1'` → `'127.0.0.1'`, `':08080'` → `':8080'`)
-   and schemes ASCII-lowercased; only entries that are not a host[:port] at
-   all (a scheme, path, credentials, a `*` other than a leading `*.`, an
-   empty port or one that is not ASCII digits or above 65535) or not a
-   scheme (e.g. `'https:'`) throw `TypeError`.
-6. `'javascript'` in `schemes` is treated like `javascriptURLs`: ignored by
-   `sanitize` (the scheme stays disallowed), honored by `sanitizeUnsafe`;
-   `Sanitizer.removeUnsafe()` removes it (rule 14). The `$setAttributes`
+   and scheme keys ASCII-lowercased (two keys equal after that throw); only
+   entries that are not a host[:port] at all (a scheme, path, credentials, a
+   `*` other than a leading `*.`, an empty port or one that is not ASCII
+   digits or above 65535), keys that are not a scheme (e.g. `'https:'`),
+   and values other than `true` or a list (`false` included) throw
+   `TypeError`.
+6. A `javascript` key in `schemes` (the only way to allow the scheme under
+   a policy) is treated like `javascriptURLs`: ignored by `sanitize` (the
+   scheme stays disallowed), honored by `sanitizeUnsafe`;
+   `Sanitizer.removeUnsafe()` deletes the key (rule 14). The `$setAttributes`
    entries `sanitize` skips (rule 3) and `removeUnsafe()` deletes are
    decided by name and value alone: an `on*` name, a value whose URL scheme is
    `javascript` on *any* attribute, or an `attributeName` value naming an
@@ -1623,10 +1640,10 @@ reading; see "Public API (step 5): implementation" in section 3):
    properties (`TypeError` otherwise); a property mapped to `[]` allows no
    value.
 10. Extension values convert as WebIDL would convert their types, like the
-    spec members: lists (`allow`, `schemes`, `hosts`, `properties` and its
+    spec members: lists (`allow`, host lists, `properties` and its
     pattern lists) take any iterable object (a string is not an object:
-    `TypeError`); name -> value maps (`$setAttributes`, `properties` as a
-    map) are our own fields and take plain objects only (a `Map`, array or
+    `TypeError`); name -> value maps (`$setAttributes`, `schemes`,
+    `properties` as a map) are our own fields and take plain objects only (a `Map`, array or
     class instance throws `TypeError` rather than reading as empty);
     dictionaries (`$urls`, `$value`, style policies) take any object
     (`null` is empty), reading known members and ignoring the rest (rule
@@ -2175,7 +2192,7 @@ cause (section 8 has the loops R1–R10 and the fixes D1–D5):
 
 `fuzz/xss-oracle.ts` sanitizes inputs with `sanitize()` under three
 `sanitizer` options (none: the default; a Sanitizer with an
-extension-heavy config: `$urls` hosts, `tokens` and `style` rules,
+extension-heavy config: `$urls` host lists, `tokens` and `style` rules,
 `$setAttributes` and SVG/MathML links; and `new Sanitizer({})`, i.e.
 everything "remove unsafe" leaves, comments and data attributes included) in a `div`
 context, dedupes the outputs and puts them into a page in batches of 40,

@@ -112,8 +112,8 @@ export function removeUnsafeOnAttributes(c: CanonicalConfig & { $onAttributes?: 
 /**
  * "Remove unsafe" for a configuration with `$` data, in place: the spec's
  * algorithm, then the same for the extensions: `$onAttributes` set to false
- * in remove-list mode, 'javascript' dropped from
- * every URL policy's schemes (`$urls`, `url` rules, style rules' `urls`),
+ * in remove-list mode, the `javascript` key deleted from
+ * every URL policy's `schemes` (`$urls`, `url` rules, style rules' `urls`),
  * and the `$setAttributes` entries the spec's part would remove (event
  * handlers, javascript: URL values, href animations). True if anything
  * changed. Sanitizer.removeUnsafe() runs it on the configuration, sanitize()

@@ -283,7 +283,8 @@ Shared rules:
   URL parser would find it: leading and trailing C0 controls and spaces
   stripped, ASCII tabs and newlines removed, then `ALPHA *(ALPHA / DIGIT
   / "+" / "-" / ".") ":"`, ASCII-lowercased. A value with no scheme is
-  *protocol-relative* if it starts with two slashes, either `/` or `\`
+  *scheme-relative* (the URL Standard's term; also called protocol-relative)
+  if it starts with two slashes, either `/` or `\`
   (`//h`, `\\h`, `/\h`), and otherwise *relative*.
 
 ### `$urls`: a URL policy
@@ -295,7 +296,7 @@ interface UrlPolicy {
   // scheme -> true (any URL with it) or a host list: { https: ['example.com'], mailto: true }
   schemes?: Record<string, true | string[]>
   relative?: boolean                   // '/a', 'a', '#x', '?q'. Default true
-  protocolRelative?: boolean | string[] // '//host/…': any host, none, or a host list. Default false
+  schemeRelative?: boolean | string[] // '//host/…': any host, none, or a host list. Default false
 }
 ```
 
@@ -313,10 +314,10 @@ The default policy for every URL-valued attribute and for URLs inside
    config allows `<base href>`, the output can change that URL, and every
    relative URL can then point anywhere; the default config doesn't allow
    `<base>`.
-3. **Protocol-relative.** `protocolRelative: false` (the default) allows
+3. **Scheme-relative.** `schemeRelative: false` (the default) allows
    none; `true` any; a host list, those whose host, after parsing against
    the base `https:` (so https's default port applies), matches an entry.
-   `schemes` doesn't apply to them, nor its host lists: a protocol-relative
+   `schemes` doesn't apply to them, nor its host lists: a scheme-relative
    URL takes the page's scheme, which could be `https:`, `http:`, `file:`
    (`//host/share` is a Windows network share there) or an app's own
    scheme, so only its host can be checked. The default is `false` so that
@@ -400,7 +401,7 @@ other types are ignored.
 |---|---|---|
 | `exact` | `allow: Pattern[]` | Keep the attribute only if its whole value matches a pattern |
 | `tokens` | `allow: Pattern[]` | Split the value on ASCII whitespace; keep tokens matching a pattern, joined by single spaces; remove the attribute if none remain |
-| `url` | the `UrlPolicy` members (`schemes`, `relative`, `protocolRelative`) | The value is one URL under this policy, which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
+| `url` | the `UrlPolicy` members (`schemes`, `relative`, `schemeRelative`) | The value is one URL under this policy, which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
 | `style` | `properties`, `urls?`, `important?` | Only on `style` (else `TypeError`): filter the value as CSS declarations, below |
 
 **`style` rule.**
@@ -740,8 +741,8 @@ sanitize-html 2.18.1.
 | Allowed attributes | `ALLOWED_ATTR`, `ADD_ATTR`, `FORBID_ATTR` | `allowedAttributes` (per tag, `'*'` for all) | `attributes`, per-element `attributes` (spec) |
 | `data-*` attributes | `ALLOW_DATA_ATTR` (default on) | `'data-*'` in `allowedAttributes` | `dataAttributes` (spec) |
 | Comments | removed; `ADD_TAGS: ['#comment']` keeps those without markup | always removed (no option) | `comments` (spec) |
-| URL schemes | `ALLOWED_URI_REGEXP`, `ALLOW_UNKNOWN_PROTOCOLS` | `allowedSchemes`, `allowedSchemesByTag`, `allowProtocolRelative` | `$urls.schemes` keys, `$urls.protocolRelative`, `$value: { type: 'url' }` per attribute |
-| Allowed hosts | (hook) | `iframe`/`script` `src` only: `allowedIframeHostnames`, `allowedIframeDomains`, `allowedScriptHostnames`, `allowedScriptDomains` | a host list per scheme (`$urls.schemes: { https: ['www.youtube.com'] }`) or for `protocolRelative`, per attribute via `type: 'url'` |
+| URL schemes | `ALLOWED_URI_REGEXP`, `ALLOW_UNKNOWN_PROTOCOLS` | `allowedSchemes`, `allowedSchemesByTag`, `allowProtocolRelative` | `$urls.schemes` keys, `$urls.schemeRelative`, `$value: { type: 'url' }` per attribute |
+| Allowed hosts | (hook) | `iframe`/`script` `src` only: `allowedIframeHostnames`, `allowedIframeDomains`, `allowedScriptHostnames`, `allowedScriptDomains` | a host list per scheme (`$urls.schemes: { https: ['www.youtube.com'] }`) or for `schemeRelative`, per attribute via `type: 'url'` |
 | Class allowlist | (hook) | `allowedClasses` (names, globs, regexes) | `$value: { type: 'tokens' }` on `class` |
 | Inline style filtering | (none: an allowed `style` is kept as is) | `allowedStyles` (regexes per property) | `$value: { type: 'style' }` (globs, parsed CSS, URLs checked) |
 | Force attributes (`rel="noopener"`) | (hook) | `transformTags` | `$setAttributes` |

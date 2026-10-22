@@ -179,7 +179,8 @@ type HostList = string[]
  *
  * @example
  * { schemes: { https: true, mailto: true } }
- * { schemes: { https: ['example.com', '*.example.com'] }, protocolRelative: false }
+ * { schemes: { https: ['example.com', '*.example.com'] } }
+ * { schemes: { https: ['cdn.example'] }, schemeRelative: ['cdn.example'] }
  */
 interface UrlPolicy {
   /**
@@ -208,14 +209,15 @@ interface UrlPolicy {
    */
   relative?: boolean
   /**
-   * Protocol-relative URLs (`'//host/…'`, also `\\host`, `/\host`):
+   * Scheme-relative URLs, also called protocol-relative (`'//host/…'`, also
+   * `\\host`, `/\host`):
    * `true` any host, `false` none, or a host list matched against the URL
    * resolved with an `https:` base. `schemes` doesn't apply to them: their
    * scheme is the page's, which could be `https:`, `http:`, `file:` or an
    * app's own, so only the host can be checked. Default `false`, so a host
    * list in `schemes` can't be bypassed with `//other.host/`.
    */
-  protocolRelative?: boolean | HostList
+  schemeRelative?: boolean | HostList
 }
 
 /**
@@ -359,7 +361,7 @@ export interface SanitizerConfig {
    * rule (`javascript:` URLs removed).
    *
    * @example
-   * $urls: { schemes: { https: true, mailto: true }, protocolRelative: false }
+   * $urls: { schemes: { https: true, mailto: true }, schemeRelative: false }
    */
   $urls?: UrlPolicy
 }

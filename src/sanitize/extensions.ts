@@ -27,7 +27,7 @@
 //   and unparsable ones are dropped). A host list on a scheme whose URLs
 //   never have a host (`mailto`, `tel`, `sms`, `data`, `javascript`,
 //   `about`, `blob`) throws rather than silently matching nothing (mailto
-//   is reserved for recipient-domain matching). `protocolRelative` takes a
+//   is reserved for recipient-domain matching). `schemeRelative` takes a
 //   host list too, matched against the URL resolved with an https: base.
 //   A host entry without a port matches only URLs whose port is empty after
 //   URL parsing (none, or the scheme's default); one with a port matches
@@ -167,7 +167,7 @@ export function urlScheme(value: string): string | null {
   return null
 }
 
-/** Base for resolving protocol-relative URLs: https:, so its default port applies (its host is never compared). */
+/** Base for resolving scheme-relative URLs: https:, so its default port applies (its host is never compared). */
 const BASE = 'https://base.invalid/'
 
 /** The WHATWG URL standard's special schemes' default ports, by `URL.protocol`. */
@@ -219,7 +219,7 @@ export class UrlChecker {
   private readonly schemes: Map<string, HostMatcher | null> | null
   private readonly relative: boolean
   /** true: any host; false: none. */
-  private readonly protocolRelative: boolean | HostMatcher
+  private readonly schemeRelative: boolean | HostMatcher
 
   constructor(policy: UrlPolicy) {
     const schemes = policy.schemes
@@ -227,8 +227,8 @@ export class UrlChecker {
       ? null
       : new Map(Object.entries(schemes).map(([k, v]) => [k, v === true ? null : new HostMatcher(v)]))
     this.relative = policy.relative ?? true
-    const pr = policy.protocolRelative ?? false
-    this.protocolRelative = typeof pr === 'boolean' ? pr : new HostMatcher(pr)
+    const pr = policy.schemeRelative ?? false
+    this.schemeRelative = typeof pr === 'boolean' ? pr : new HostMatcher(pr)
   }
 
   /** Does one URL (an attribute value, or a URL from a list, srcset or CSS) pass? */
@@ -239,7 +239,7 @@ export class UrlChecker {
       const hosts = this.schemes.get(scheme)
       return hosts === null || (hosts !== undefined && hosts.allows(value, undefined))
     }
-    // Scheme-less: protocol-relative if it starts with two slashes of
+    // Scheme-less: scheme-relative if it starts with two slashes of
     // either kind (as the URL parser reads it against a special base).
     let i = 0
     const n = value.length
@@ -252,7 +252,7 @@ export class UrlChecker {
       slashes++
     }
     if (slashes < 2) return this.relative
-    const pr = this.protocolRelative
+    const pr = this.schemeRelative
     return typeof pr === 'boolean' ? pr : pr.allows(value, BASE)
   }
 }
@@ -467,10 +467,10 @@ function urlPolicy(raw: unknown, where: string): UrlPolicy {
   }
   const relative = boolean(v.relative, `${where}.relative`)
   if (relative !== undefined) out.relative = relative
-  const pr = v.protocolRelative
-  if (typeof pr === 'boolean') out.protocolRelative = pr
-  else if (isIterable(pr)) out.protocolRelative = hostList(pr, `${where}.protocolRelative`)
-  else if (pr !== undefined) fail(`${where}.protocolRelative`, 'expected a boolean or an iterable object of hosts')
+  const pr = v.schemeRelative
+  if (typeof pr === 'boolean') out.schemeRelative = pr
+  else if (isIterable(pr)) out.schemeRelative = hostList(pr, `${where}.schemeRelative`)
+  else if (pr !== undefined) fail(`${where}.schemeRelative`, 'expected a boolean or an iterable object of hosts')
   return out
 }
 

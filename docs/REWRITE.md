@@ -106,7 +106,7 @@ serializer, plus a round-trip check. Output is a string; no node objects.
      unsafe `$setAttributes`, so afterwards `sanitizeUnsafe` ≡ `sanitize`
      (except the `script` context). `UrlPolicy.schemes` maps each scheme
      to `true` or a host list (ports compared; a host list on a host-less
-     scheme such as `mailto` throws); `protocolRelative` is a boolean or a
+     scheme such as `mailto` throws); `schemeRelative` is a boolean or a
      host list. Lists take any iterable (a string throws); name → value
      maps (`$setAttributes`, `schemes`, `properties` as an object) take
      plain objects only; scalars are strict.

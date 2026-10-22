@@ -43,8 +43,8 @@ export interface CssPolicy {
   urlSchemes?: readonly string[]
   /** Allow scheme-less URLs (default true). */
   allowRelativeUrls?: boolean
-  /** Allow `//host/...` (default true, as relative URLs; sanitize-html's allowProtocolRelative). */
-  allowProtocolRelativeUrls?: boolean
+  /** Allow `//host/...` (default true, as relative URLs; sanitize-html's allowSchemeRelative). */
+  allowSchemeRelativeUrls?: boolean
   /**
    * Replaces the three options above: each URL (decoded, as the browser's
    * URL parser gets it) is materialized and kept only if this accepts it.
@@ -169,7 +169,7 @@ export class CompiledCssPolicy {
   /** Lowercase schemes. */
   readonly schemes: NameSet = new NameSet()
   readonly allowRelative: boolean
-  readonly allowProtocolRelative: boolean
+  readonly allowSchemeRelative: boolean
   readonly urlCheck: ((url: string) => boolean) | undefined
 
   constructor(policy: CssPolicy) {
@@ -189,7 +189,7 @@ export class CompiledCssPolicy {
     this.allowImportant = policy.allowImportant ?? true
     for (const s of policy.urlSchemes ?? ['http', 'https']) this.schemes.add(s.toLowerCase(), 1)
     this.allowRelative = policy.allowRelativeUrls ?? true
-    this.allowProtocolRelative = policy.allowProtocolRelativeUrls ?? true
+    this.allowSchemeRelative = policy.allowSchemeRelativeUrls ?? true
     this.urlCheck = policy.urlCheck
   }
 }
@@ -363,7 +363,7 @@ function functionClass(p: CssParser, i: number): number {
  * URL-taking function), with the WHATWG URL parser's scheme detection:
  * leading/trailing C0 controls and spaces stripped, tabs and newlines
  * ignored, then ASCII alpha + (alnum | + - .)* + ":" is a scheme; anything
- * else is relative ("//" or "\\" at the start: protocol-relative).
+ * else is relative ("//" or "\\" at the start: scheme-relative).
  */
 function urlAllowed(p: CssParser, i: number, policy: CompiledCssPolicy): boolean {
   if (policy.urlCheck !== undefined) return policy.urlCheck(p.value(i))
@@ -397,7 +397,7 @@ function urlAllowed(p: CssParser, i: number, policy: CompiledCssPolicy): boolean
     }
     break
   }
-  // Relative: protocol-relative if it starts with two slashes (either kind).
+  // Relative: scheme-relative if it starts with two slashes (either kind).
   let slashes = 0
   for (r = q; r < end && slashes < 2; r++) {
     const c = at(r)
@@ -405,7 +405,7 @@ function urlAllowed(p: CssParser, i: number, policy: CompiledCssPolicy): boolean
     if (c !== 0x2f && c !== 0x5c) break
     slashes++
   }
-  return slashes === 2 ? policy.allowProtocolRelative : policy.allowRelative
+  return slashes === 2 ? policy.allowSchemeRelative : policy.allowRelative
 }
 
 function matches(r: RegExp, value: string): boolean {

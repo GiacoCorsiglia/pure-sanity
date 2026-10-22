@@ -155,14 +155,14 @@ They only remove more, except `$setAttributes`:
 Patterns are exact strings or globs where `*` matches any run of
 characters (`'lang-*'`); no RegExp, so configs stay data (JSON works;
 lists may be any iterable, as for the spec's members). A URL
-policy is `{ schemes?, relative?, protocolRelative? }`. `schemes` maps
+policy is `{ schemes?, relative?, schemeRelative? }`. `schemes` maps
 each allowed scheme (no colon) to `true` (any URL with it) or a host list
 (`{ https: ['example.com'], mailto: true }`); unset, anything but
 `javascript:` is allowed, and `{}` allows no absolute URLs. A host list
 on a scheme without hosts (`mailto`, `tel`, `data`, …) throws. Relative
 URLs are allowed unless `relative: false`; `//host` URLs only with
-`protocolRelative: true`, or those matching a host list given as
-`protocolRelative` (off by default: their scheme is the page's, so a host
+`schemeRelative: true`, or those matching a host list given as
+`schemeRelative` (off by default: their scheme is the page's, so a host
 list in `schemes` doesn't cover them). Host entries are exact or `'*.example.com'` for
 subdomains, optionally with a port (`'example.com:8080'`), compared after
 WHATWG URL parsing: an entry without a port matches only URLs with no
@@ -183,7 +183,7 @@ const blog = new Sanitizer({
     { name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: { 'text-align': ['left', 'center', 'right'] } } }] },
   ],
   attributes: ['title', 'src', 'srcset'],
-  $urls: { schemes: { https: true, mailto: true }, protocolRelative: false },
+  $urls: { schemes: { https: true, mailto: true }, schemeRelative: false },
 })
 ```
 
@@ -201,7 +201,7 @@ const embeds = new Sanitizer({
     'p', 'em', 'strong',
     { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] },
     { name: 'iframe', attributes: [
-      { name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com'] }, protocolRelative: false } },
+      { name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com'] }, schemeRelative: false } },
       'allowfullscreen',
     ] },
   ],

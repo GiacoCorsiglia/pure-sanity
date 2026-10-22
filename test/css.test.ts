@@ -247,7 +247,7 @@ describe('filter', () => {
   }
 
   test('URL policy options', () => {
-    const strict = compileCssPolicy({ ...URL_PROPS, allowProtocolRelativeUrls: false, allowRelativeUrls: false })
+    const strict = compileCssPolicy({ ...URL_PROPS, allowSchemeRelativeUrls: false, allowRelativeUrls: false })
     expect(filter('background: url(//evil.example/x)', strict)).toBe('')
     expect(filter('background: url(\\\\evil.example/x)', strict)).toBe('')
     expect(filter('background: url(x.png)', strict)).toBe('')

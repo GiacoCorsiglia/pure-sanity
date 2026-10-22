@@ -81,7 +81,7 @@ const anyOrHosts = fc.oneof(fc.constant(true as const), hostList)
 const urlPolicy: fc.Arbitrary<UrlPolicy> = fc.record({
   schemes: fc.record({ https: anyOrHosts, http: anyOrHosts, ftp: anyOrHosts, mailto: fc.constant(true as const), data: fc.constant(true as const) }, { requiredKeys: [] }),
   relative: fc.boolean(),
-  protocolRelative: fc.oneof(fc.boolean(), hostList),
+  schemeRelative: fc.oneof(fc.boolean(), hostList),
 }, { requiredKeys: [] })
 const patterns = fc.subarray(PATTERNS)
 const styleRule = fc.record({
@@ -221,7 +221,7 @@ function oracleAllows(p: UrlPolicy, value: string): boolean {
   } catch {
     return true
   }
-  if (r.host !== 'base.invalid') return hostOk(p.protocolRelative ?? true, r)
+  if (r.host !== 'base.invalid') return hostOk(p.schemeRelative ?? true, r)
   return p.relative !== false
 }
 

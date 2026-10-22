@@ -662,10 +662,10 @@ Section 7 is the spec; this is how it is built and what it found.
   does (leading C0/space stripped, tabs and newlines ignored), checks it
   against the `schemes` map (unset: anything but `javascript`), and parses
   with the built-in `URL` only for a scheme mapped to a host list, or a
-  protocol-relative URL under a `protocolRelative` host list (against a
+  scheme-relative URL under a `schemeRelative` host list (against a
   fixed `https:` base), comparing the hostname and the port (section 7,
   "Resolved in implementation" 5). Two leading
-  slashes of either kind make a URL protocol-relative (`\\evil`, `/\evil`).
+  slashes of either kind make a URL scheme-relative (`\\evil`, `/\evil`).
   URL syntax is by attribute name: `srcset`/`imagesrcset` follow the HTML
   "parse a srcset attribute" URL extraction, `ping`/`archive` are
   whitespace-separated lists, `style` and the SVG presentation attributes
@@ -1006,7 +1006,7 @@ of declarations"), cssom-1 at `5823c7a` (2026-10-13) for serialization.
   `CssFilter.filter`, with a deliberately minimal internal `CssPolicy`
   (`properties`, per-property `values` regexes on the canonical value,
   `allowImportant`, `urlSchemes` (default http, https),
-  `allowRelativeUrls`, `allowProtocolRelativeUrls`) compiled by
+  `allowRelativeUrls`, `allowSchemeRelativeUrls`) compiled by
   `compileCssPolicy`, plus (step 5) `anyProperty`, predicate value checks
   and a `urlCheck` callback, which is what the public `StylePolicy` /
   `UrlPolicy` compile to. Per declaration: the decoded name (ASCII
@@ -1340,7 +1340,7 @@ interface UrlPolicy {
   /** '//host/…': true (any host), false, or a host list (matched with an https: base).
    *  Default false: their scheme is the page's (https, http, file, an app's), so only
    *  the host can be checked, and a host list in schemes must not be bypassable. */
-  protocolRelative?: boolean | string[]
+  schemeRelative?: boolean | string[]
 }
 // A host list: exact hosts or '*.example.com' (subdomains only), each optionally with a
 // port ('example.com:8080', '[::1]:8080'), compared after WHATWG URL parsing. An entry
@@ -1575,7 +1575,7 @@ const embeds = new Sanitizer({
     'p', 'em', 'strong',
     { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] },
     { name: 'iframe', attributes: [
-      { name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com'] }, protocolRelative: false } },
+      { name: 'src', $value: { type: 'url', schemes: { https: ['www.youtube.com'] }, schemeRelative: false } },
       'allowfullscreen',
     ] },
   ],
@@ -1620,11 +1620,11 @@ reading; see "Public API (step 5): implementation" in section 3):
    matching an entry, so unparsable and host-less ones are dropped. Each
    scheme has its own rule, so `{ https: [...], mailto: true }` keeps
    `mailto:` (the old flat `hosts` list silently rejected it, and borrowed
-   itself for protocol-relative URLs through a hidden `https:` base). A
+   itself for scheme-relative URLs through a hidden `https:` base). A
    host list on a scheme whose URLs never have a host (`mailto`, `tel`,
    `sms`, `data`, `javascript`, `about`, `blob`) throws `TypeError` instead
    of never matching; `mailto` is reserved for recipient-domain matching
-   later. `protocolRelative` is `true`, `false` (the default) or its own
+   later. `schemeRelative` is `true`, `false` (the default) or its own
    host list, matched against the URL resolved with an `https:` base.
    Relative URLs are not host-checked (they stay on the page's host, unless
    the config allows `<base href>`). Ports are compared:

@@ -444,8 +444,19 @@ elements: [{ name: 'a', attributes: ['href'], $setAttributes: { rel: 'noopener',
 ```
 
 Goes on an element entry. On every kept element of that name, after
-filtering, sets each attribute, overwriting a parsed one of the same
-name. Names must match `[a-z_:][a-z0-9_:.-]*`, ASCII case-insensitive, and
+filtering, sets each attribute:
+
+- **Whether or not it is allowed.** A set attribute doesn't need to be on
+  any allowlist; that's the point (`rel` on `a` without letting users
+  write `rel`).
+- **Replacing, never merging.** A parsed attribute of the same name is
+  removed: with `{ rel: 'noopener' }`, `<a rel="nofollow">` becomes
+  `<a rel="noopener">`, not `rel="nofollow noopener"`.
+- **At the end.** Set attributes come after the element's other kept
+  attributes, in the order given: `<a rel="nofollow" href="/y">` becomes
+  `<a href="/y" rel="noopener">`.
+
+ Names must match `[a-z_:][a-z0-9_:.-]*`, ASCII case-insensitive, and
 are lowercased, then adjusted as the parser would adjust them for SVG and
 MathML elements (`viewbox` → `viewBox`, `xlink:title`). A name set twice
 throws `TypeError`; values must be strings.

@@ -110,8 +110,12 @@ interface SanitizerElementNamespaceWithAttributes extends SanitizerElementNamesp
   removeAttributes?: SanitizerAttribute[]
   /**
    * Extension: attributes to set on every kept element of this name,
-   * after filtering, overwriting parsed ones of the same name
-   * (docs/SPEC.md, "`$setAttributes`: attributes to set").
+   * after filtering (docs/SPEC.md, "`$setAttributes`: attributes to set").
+   * They are set whether or not they are allowed; a parsed attribute of the
+   * same name is replaced, never merged with; and they come after the
+   * element's other attributes, in the order given: with
+   * `{ rel: 'noopener' }`, `<a rel="nofollow" href="/y">` becomes
+   * `<a href="/y" rel="noopener">`.
    *
    * A plain object (a `Map`, array or class instance throws a
    * `TypeError`). Names must match `[a-z_:][a-z0-9_:.-]*` (ASCII

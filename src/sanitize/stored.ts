@@ -13,9 +13,10 @@ import {
   convertSanitizerConfig, removeUnsafe,
 } from './config.ts'
 import {
-  type AttributeRule, type ElementExtensions, type PreparedElement, type PreparedExtensions, type UrlPolicy, type ValueRule,
+  type AttributeRule, type ElementExtensions, type PreparedElement, type PreparedExtensions,
   nameKey, prepareAttribute, prepareConfig, prepareElement, prepareName, preparePI, safeRule, safeUrls, unsafeSet,
 } from './extensions.ts'
+import type { UrlPolicy, ValueRule } from '../api.ts'
 
 export interface StoredAttribute extends CanonicalName {
   $value?: ValueRule

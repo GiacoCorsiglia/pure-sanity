@@ -44,8 +44,9 @@ import type { CanonicalConfig, CanonicalName } from './config.ts'
 import { XLINK_NS } from './constants.ts'
 import {
   PatternSet, URL_ATTRIBUTES, UrlChecker, UrlKind, nameKey, srcsetAllowed, urlListAllowed,
-  type ElementExtensions, type PreparedExtensions, type StylePolicy, type UrlPolicy, type ValueRule,
+  type ElementExtensions, type PreparedExtensions,
 } from './extensions.ts'
+import type { StylePolicy, UrlPolicy, ValueRule } from '../api.ts'
 
 const TAG_COUNT = TAG_NAMES.length
 const HTML = NamespaceId.HTML

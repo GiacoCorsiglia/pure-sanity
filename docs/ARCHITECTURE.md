@@ -1205,6 +1205,9 @@ be passed to a browser's `setHTML`, which ignores the `$` keys. Wherever the
 spec already has an answer (e.g. unlisted elements are removed with their
 contents), we follow it rather than add an option.
 
+The normative declarations, with their doc comments, are in `src/api.ts`
+(docs/SPEC.md, "API"); the block below is a summary of them.
+
 ```ts
 // The package's exports, all of them:
 export class Sanitizer {                          // ≙ the browser's Sanitizer
@@ -1266,8 +1269,9 @@ export interface SanitizerConfig {
   $urls?: UrlPolicy
 }
 
-// The types below are defined in src/sanitizer.ts and src/sanitize/extensions.ts
-// but not exported from the package: reach them as SanitizerConfig[...].
+// The types below are declared in src/api.ts (the normative public interface,
+// with full doc comments) but not exported from the package: reach them as
+// SanitizerConfig[...].
 
 type PureElementWithAttributes =
   | string

@@ -6,6 +6,15 @@ architecture, the public API and every gate; change how the code says it.
 findings, numbers); section numbers below refer to it. Read the specs
 (whatwg/html at `de953a7`, CSS Syntax 3), not the old code.
 
+**`src/api.ts` is the one thing the rewrite must not change.** It is the
+hand-written public interface, normative together with
+[`SPEC.md`](SPEC.md): every exported signature, entry shape, nested type
+and doc comment. Keep it byte for byte; the rewritten implementation
+imports its public types from it, `src/index.ts` keeps its compile-time
+conformance check (exact type identity of the exported class and
+functions with the declarations), and `dist/index.d.ts` stays generated
+from it alone (`tsdown.config.ts`).
+
 ## What to build
 
 One pass, no DOM: tokenizer → tree builder (sanitizing inside the parser) →
@@ -54,9 +63,10 @@ serializer, plus a round-trip check. Output is a string; no node objects.
    declarations" over the decoded `style` value; allowlists match the parsed
    form; output is a canonical re-serialization; every `url()`/`image-set()`
    through the URL policy.
-8. **Public API** (§7, exactly): a clone of the browser's HTML Sanitizer
-   API. The only exports of `pure-sanity` (ESM, its only entry point; the
-   parser is internal, no parser subpath):
+8. **Public API** (§7, exactly; declared in `src/api.ts`, unchanged): a
+   clone of the browser's HTML Sanitizer API. The only exports of
+   `pure-sanity` (ESM, its only entry point; the parser is internal, no
+   parser subpath):
    - `Sanitizer`: `constructor(config? | 'default')` ("set a configuration"
      with the permissive defaults; no argument or `'default'` = the built-in
      safe default config), `get()`, `allowElement`, `removeElement`,
@@ -135,6 +145,8 @@ serializer, plus a round-trip check. Output is a string; no node objects.
 
 ## Constraints to keep
 
+- **The public interface**: `src/api.ts` unchanged, the implementation
+  checked against it by `pnpm typecheck` (see the top of this brief).
 - **Struct-of-arrays arena**: a node is an index into typed arrays (§2
   "Arena layout"); reparenting is integer writes; ≤ ~48 B per node; strings
   are ranges into the input or the side buffer; attribute records shared by
@@ -169,9 +181,9 @@ PR; the oracles with fixed seeds, nightly with random ones).
 
 | Command | Proves |
 |---|---|
-| `pnpm typecheck` | strict types |
+| `pnpm typecheck` | strict types; the code matches `src/api.ts` exactly (`src/index.ts`, `test/api-types.test.ts`) |
 | `pnpm test` | everything below marked (test) |
-| `pnpm build` | both entries bundle (tsdown) |
+| `pnpm build` | the code bundles, and `dist/index.d.ts` is `src/api.ts` (tsdown) |
 | (test) `test/tokenizer.test.ts` | html5lib tokenizer suite: 7,049 runs, all pass |
 | (test) `test/conformance.test.ts` | WPT tree construction, ratchet: 3,898 / 3,904 |
 | (test) `test/reference.test.ts` | the harness: parse5 against WPT, its own ratchet |

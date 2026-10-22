@@ -63,44 +63,42 @@ and WPT disagree, the deviation is listed below.
 
 ## API
 
-The package has one entry point, ES modules only, no default export:
+The package has one entry point, ES modules only, no default export. It
+exports exactly five names: the class `Sanitizer`, the functions
+`sanitize` (like `setHTML`) and `sanitizeUnsafe` (like `setHTMLUnsafe`),
+and the types `SanitizerConfig` and `SanitizeOptions`.
 
-```ts
-export class Sanitizer {
-  constructor(config?: SanitizerConfig | 'default')
-  get(): SanitizerConfig
-  allowElement(element): boolean
-  removeElement(element): boolean
-  replaceElementWithChildren(element): boolean
-  allowAttribute(attribute): boolean
-  removeAttribute(attribute): boolean
-  allowProcessingInstruction(pi): boolean
-  removeProcessingInstruction(pi): boolean
-  setComments(allow: boolean): boolean
-  setDataAttributes(allow: boolean): boolean
-  setJavascriptURLs(allow: boolean): boolean
-  removeUnsafe(): boolean
-}
-export function sanitize(html: string, options?: SanitizeOptions): string        // like setHTML
-export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // like setHTMLUnsafe
+**The public interface is [`src/api.ts`](../src/api.ts)**, a hand-written
+declaration file that is part of this specification: every exported
+signature, every entry shape (element, attribute and processing
+instruction entries, with `$setAttributes` and `$value`), every nested
+type (`UrlPolicy`, `ValueRule`, `StylePolicy`, `Pattern`, host lists) and
+their doc comments. It is the one thing a rewrite must not change; change
+it only on purpose, together with this document. The implementation takes
+its public types from it and is checked against it at compile time (`pnpm
+typecheck`), and the published `dist/index.d.ts` is generated from it
+alone. Where it and this document disagree, that is a bug in one of them.
 
-export interface SanitizeOptions {
-  sanitizer?: Sanitizer | SanitizerConfig | 'default'
-  context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead'
-          | 'tfoot' | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
-}
+In short:
 
-export interface SanitizerConfig {
-  // The WHATWG SanitizerConfig, unchanged:
-  elements?, removeElements?, replaceWithChildrenElements?,
-  attributes?, removeAttributes?, comments?, dataAttributes?,
-  processingInstructions?, removeProcessingInstructions?, javascriptURLs?
-  // Extensions (see "Extensions"):
-  $urls?: UrlPolicy
-  $onAttributes?: boolean
-  // plus $value on attribute entries and $setAttributes on element entries
-}
-```
+- `new Sanitizer(config?: SanitizerConfig | 'default')`, with `get()` and
+  the spec's eleven modifiers (`allowElement`, `removeElement`,
+  `replaceElementWithChildren`, `allowAttribute`, `removeAttribute`,
+  `allowProcessingInstruction`, `removeProcessingInstruction`,
+  `setComments`, `setDataAttributes`, `setJavascriptURLs`, `removeUnsafe`),
+  each returning a `boolean`. Modifier arguments take the config's entry
+  shapes.
+- `sanitize(html: string, options?: SanitizeOptions): string` and
+  `sanitizeUnsafe(html: string, options?: SanitizeOptions): string`.
+- `SanitizeOptions`: `sanitizer?: Sanitizer | SanitizerConfig | 'default'`
+  and `context?`, one of the 17 strings in "Context".
+- `SanitizerConfig`: the WHATWG `SanitizerConfig`'s keys unchanged
+  (`elements`, `removeElements`, `replaceWithChildrenElements`,
+  `attributes`, `removeAttributes`, `comments`, `dataAttributes`,
+  `processingInstructions`, `removeProcessingInstructions`,
+  `javascriptURLs`), plus the extensions `$urls` and `$onAttributes` at the
+  top, `$value` on attribute entries and `$setAttributes` on element
+  entries (see "Extensions").
 
 ### `Sanitizer`
 

@@ -13,7 +13,7 @@
 import fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
 import { Sanitizer, sanitize, sanitizeUnsafe, type SanitizerConfig, type SanitizeOptions } from '../src/index.ts'
-import type { UrlPolicy, ValueRule } from '../src/sanitizer.ts'
+import type { UrlPolicy, ValueRule } from '../src/api.ts'
 import { CssParser, CssTokenKind as K, ItemKind, ITEM_STRIDE } from '../src/css/index.ts'
 import { EVENT_HANDLER_ATTRIBUTES, SAFE_BASELINE_REMOVE_ELEMENTS } from '../src/sanitize/constants.ts'
 import { Serializer } from '../src/serialize/index.ts'

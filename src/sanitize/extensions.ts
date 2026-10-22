@@ -1,5 +1,6 @@
 // The `$` extensions of SanitizerConfig (docs/ARCHITECTURE.md, section 7):
-// their types, validation, and the compiled forms the engine reads.
+// their validation and the compiled forms the engine reads (their types
+// are the public ones, declared in ../api.ts).
 //
 // A config goes through prepareConfig() (a modifier argument through
 // prepareElement() and friends): unknown keys are ignored at every level, as
@@ -61,69 +62,8 @@
 import { dictionary, toSequence } from './config.ts'
 import { HTML_NS } from './constants.ts'
 
-// ---- Public extension types ----
-
-/**
- * Exact string, or a glob where `*` matches any run of characters
- * ('lang-*'). No RegExp: configs stay data, and matching stays linear.
- */
-export type Pattern = string
-
-/**
- * Allowed hosts: exact, or '*.example.com' (subdomains only), each
- * optionally with a port ('example.com:8080', '[::1]:8080'), compared
- * after WHATWG URL parsing. An entry without a port matches only URLs with
- * no port or the scheme's default one; an entry with a port matches only
- * that port (explicit, or the scheme's default).
- */
-export type HostList = string[]
-
-export interface UrlPolicy {
-  /**
-   * Allowed schemes (no colon; ASCII case-insensitive): scheme -> true (any
-   * URL with that scheme) or a host list (only URLs whose host matches an
-   * entry), e.g. { https: ['example.com'], mailto: true }. A host list on
-   * a scheme without hosts (mailto, tel, sms, data, javascript, about,
-   * blob) throws. Unset: any scheme but javascript. `{}`: no absolute URLs.
-   */
-  schemes?: Record<string, true | HostList>
-  /** Scheme-less relative URLs ('/a', 'a', '#x', '?q'). Default true. */
-  relative?: boolean
-  /** '//host/…': true (any host), false, or a host list. Default true. */
-  protocolRelative?: boolean | HostList
-}
-
-export interface StylePolicy {
-  /**
-   * Allowed properties (parsed, escape-decoded, lowercase names), optionally
-   * with allowed values: patterns matched against the canonical
-   * re-serialized value.
-   */
-  properties: string[] | Record<string, Pattern[]>
-  /** URL policy for url()/image-set()/… in values. Default: $urls. */
-  urls?: UrlPolicy
-  /** Keep `!important`. Default true. */
-  important?: boolean
-}
-
-export type ValueRule =
-  /** Keep the attribute only if its whole value matches one of `allow`. */
-  | { type: 'exact'; allow: Pattern[] }
-  /**
-   * Space-separated token list (class, rel, …): drop tokens not matching
-   * `allow`; drop the attribute if none are left.
-   */
-  | { type: 'tokens'; allow: Pattern[] }
-  /**
-   * The value is a URL under this policy (overrides $urls for this
-   * attribute). Valid on any attribute, e.g. a custom `data-src`.
-   */
-  | ({ type: 'url' } & UrlPolicy)
-  /**
-   * `style` only (else TypeError): filter the value as CSS declarations
-   * (src/css/). Output is re-serialized, never raw.
-   */
-  | ({ type: 'style' } & StylePolicy)
+// The public extension types are declared in ../api.ts (normative).
+import type { Pattern, StylePolicy, UrlPolicy, ValueRule } from '../api.ts'
 
 // ---- Patterns ----
 

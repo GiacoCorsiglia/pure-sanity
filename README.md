@@ -223,8 +223,9 @@ list.
 
 Requires Node ≥ 22.18 (tsdown's minimum) and pnpm (version pinned in
 `packageManager`; pnpm ≥ 9.7 or Corepack switches to it automatically).
-TypeScript 7 (the native compiler) type-checks; tsdown builds ESM + `.d.ts`
-into `dist/index.js`. The parser is internal; `pure-sanity` exports only the
+TypeScript 7 (the native compiler) type-checks; tsdown builds ESM into
+`dist/index.js` and `dist/index.d.ts` from `src/api.ts`, the hand-written
+public interface. The parser is internal; `pure-sanity` exports only the
 sanitizer.
 
 ```sh

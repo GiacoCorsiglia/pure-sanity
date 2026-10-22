@@ -1,0 +1,563 @@
+// pure-sanity: the public interface.
+//
+// NORMATIVE. This file, together with docs/SPEC.md, is the specification of
+// the package's public interface: every exported name, signature, entry
+// shape and doc comment below is part of the contract. It is hand-written
+// and is the source of truth for the implementation's public types:
+//
+// - The implementation imports its public types from here (src/sanitizer.ts,
+//   src/sanitize/extensions.ts, …) and declares none of its own.
+// - src/index.ts checks at compile time that the exported class and
+//   functions match these declarations exactly (`pnpm typecheck` fails on
+//   any difference), and test/api-types.test.ts checks the checks.
+// - The published dist/index.d.ts is generated from this file alone
+//   (tsdown.config.ts), doc comments included.
+//
+// It is the one thing a rewrite must not change (docs/REWRITE.md). Change it
+// only on purpose, together with docs/SPEC.md.
+//
+// Declarations only: this module has no runtime code. Import it with
+// `import type`. The package exports exactly five names: `Sanitizer`,
+// `sanitize`, `sanitizeUnsafe` and the types `SanitizerConfig` and
+// `SanitizeOptions`. The other types are declared here for the
+// implementation and appear in dist/index.d.ts unexported (users reach them
+// as `SanitizerConfig['$urls']` and so on); the export marked internal at
+// the end keeps them out of the package's exports. (The build strips every
+// declaration whose doc comment holds the internal tag, so write that tag
+// nowhere else in this file; test/api-types.test.ts checks.)
+
+// ---- Entries ----
+
+/**
+ * An element name: a string (in the HTML namespace), or a name and a
+ * namespace. `namespace` defaults to the HTML namespace; `null` means no
+ * namespace.
+ *
+ * As in the WHATWG `SanitizerConfig`. Unknown members are ignored.
+ *
+ * @example
+ * 'p'
+ * { name: 'circle', namespace: 'http://www.w3.org/2000/svg' }
+ */
+type SanitizerElement = string | { name: string; namespace?: string | null }
+
+/**
+ * An attribute name: a string (no namespace), or a name and a namespace.
+ * `namespace` defaults to none (`null`).
+ *
+ * As in the WHATWG `SanitizerConfig`. Unknown members are ignored.
+ *
+ * @example
+ * 'href'
+ * { name: 'href', namespace: 'http://www.w3.org/1999/xlink' }
+ */
+type SanitizerAttribute = string | { name: string; namespace?: string | null }
+
+/**
+ * A processing instruction, by target: a string, or `{ target }`.
+ *
+ * Accepted and validated as in the WHATWG `SanitizerConfig`, but processing
+ * instructions are never output (docs/SPEC.md, "Deviations from the specs"
+ * §2).
+ */
+type SanitizerPI = string | { target: string }
+
+/**
+ * An element entry for `SanitizerConfig.elements` and
+ * `Sanitizer.allowElement()`: the WHATWG entry (a name, or a name, a
+ * namespace and per-element attribute lists) plus `$setAttributes`.
+ *
+ * @example
+ * 'p'
+ * { name: 'a', attributes: ['href'], $setAttributes: { rel: 'noopener' } }
+ */
+type PureElementWithAttributes =
+  | string
+  | {
+      name: string
+      /** Default: the HTML namespace. `null`: no namespace. */
+      namespace?: string | null
+      /**
+       * Attributes allowed on this element, in addition to the global ones.
+       * Entries may carry a `$value` rule for this element only.
+       */
+      attributes?: PureAttribute[]
+      /** Attributes removed from this element. */
+      removeAttributes?: SanitizerAttribute[]
+      /**
+       * Extension: attributes to set on every kept element of this name,
+       * after filtering, overwriting parsed ones of the same name
+       * (docs/SPEC.md, "`$setAttributes`: attributes to set").
+       *
+       * A plain object (a `Map`, array or class instance throws a
+       * `TypeError`). Names must match `[a-z_:][a-z0-9_:.-]*` (ASCII
+       * case-insensitive); they are lowercased, then adjusted for SVG and
+       * MathML as the parser adjusts them (`viewbox` → `viewBox`). A name
+       * given twice, or a value that is not a string, throws a `TypeError`.
+       *
+       * The values are trusted: `$value` and `$urls` don't apply to them.
+       * `sanitize()` silently skips the entries "remove unsafe" would remove
+       * (a name starting with `on`, a value whose URL scheme is
+       * `javascript`, an `attributeName` value naming an `href`);
+       * `sanitizeUnsafe()` sets them all.
+       *
+       * @example
+       * { name: 'a', attributes: ['href'], $setAttributes: { rel: 'noopener', target: '_blank' } }
+       */
+      $setAttributes?: Record<string, string>
+    }
+
+/**
+ * An attribute entry for `SanitizerConfig.attributes`, an element entry's
+ * `attributes` and `Sanitizer.allowAttribute()`: the WHATWG entry (a name,
+ * or a name and a namespace) plus `$value`.
+ *
+ * @example
+ * 'title'
+ * { name: 'class', $value: { type: 'tokens', allow: ['btn', 'btn-*'] } }
+ */
+type PureAttribute =
+  | string
+  | {
+      name: string
+      /** Default: no namespace (`null`). */
+      namespace?: string | null
+      /**
+       * Extension: how to read and filter the value (docs/SPEC.md,
+       * "`$value`: attribute value rules"). The attribute must first be
+       * allowed by the config; the rule can only remove it or narrow its
+       * value. One entry per attribute, so at most one rule per attribute.
+       */
+      $value?: ValueRule
+    }
+
+// ---- Extension types ----
+
+/**
+ * A string matched against a whole value: exact, or a glob in which every
+ * `*` matches any run of characters, possibly empty. Case-sensitive; `*`
+ * cannot be escaped; there is no RegExp, so configs stay data and matching
+ * stays linear (docs/SPEC.md, "Extensions", Patterns).
+ *
+ * @example
+ * 'btn'      // exactly "btn"
+ * 'lang-*'   // "lang-", "lang-en", …
+ */
+type Pattern = string
+
+/**
+ * Allowed hosts, each `host`, or `*.host` (any subdomain of the host, not
+ * the host itself), optionally followed by `:port`. Any iterable object of
+ * strings (a string itself throws a `TypeError`).
+ *
+ * Entries are canonicalized with the WHATWG URL parser (`'WWW.Example.COM'`
+ * → `'www.example.com'`, `'bücher.de'` → `'xn--bcher-kva.de'`); IPv6 hosts
+ * are bracketed (`'[::1]:8080'`). An entry without a port matches only URLs
+ * whose port is empty after parsing (none written, or the scheme's default);
+ * an entry with a port matches URLs whose port, written or the scheme's
+ * default, is that port (`'example.com:443'` matches
+ * `https://example.com/`). An entry with a scheme, path, query, fragment,
+ * credentials, a `*` other than a leading `*.`, or a bad port throws a
+ * `TypeError` (docs/SPEC.md, "`$urls`: a URL policy", Host lists).
+ *
+ * @example
+ * ['example.com', '*.example.com', 'localhost:8080']
+ */
+type HostList = string[]
+
+/**
+ * A URL policy: which URL values to keep (docs/SPEC.md, "`$urls`: a URL
+ * policy"). Used as `SanitizerConfig.$urls`, as a `url` value rule and as a
+ * `style` rule's `urls`. Members left unset take their defaults. A failing
+ * attribute is removed.
+ *
+ * @example
+ * { schemes: { https: true, mailto: true } }
+ * { schemes: { https: ['example.com', '*.example.com'] }, protocolRelative: false }
+ */
+interface UrlPolicy {
+  /**
+   * Absolute URLs (with a scheme). A plain object mapping each allowed
+   * scheme, without the colon, to `true` (any URL with that scheme) or a
+   * host list (only URLs that parse and have a host matching an entry;
+   * unparsable and host-less ones are removed).
+   *
+   * Default (unset): any scheme but `javascript`. `{}`: no absolute URLs.
+   *
+   * Keys are ASCII-lowercased; a key that is not a scheme (`'https:'`, empty)
+   * or equals another after lowercasing throws a `TypeError`, as does a value
+   * other than `true` or a host list (`false` included). A host list on a
+   * scheme whose URLs have no host (`mailto`, `tel`, `sms`, `data`,
+   * `javascript`, `about`, `blob`) throws a `TypeError`.
+   *
+   * `javascript` is allowed only as an explicit key, and only
+   * `sanitizeUnsafe()` honors it; `sanitize()` ignores it.
+   */
+  schemes?: Record<string, true | HostList>
+  /** Scheme-less relative URLs (`'/a'`, `'a'`, `'#x'`, `'?q'`), not host-checked. Default `true`. */
+  relative?: boolean
+  /**
+   * Protocol-relative URLs (`'//host/…'`, also `\\host`, `/\host`):
+   * `true` any host, `false` none, or a host list matched against the URL
+   * resolved with an `https:` base. `schemes` doesn't apply to them.
+   * Default `true`.
+   */
+  protocolRelative?: boolean | HostList
+}
+
+/**
+ * A `style` value rule's policy: which CSS declarations to keep
+ * (docs/SPEC.md, "`$value`: attribute value rules", `style` rule). The value
+ * is parsed as a list of declarations; the output is the kept declarations
+ * re-serialized canonically, never the source text. If none is kept, the
+ * attribute is removed.
+ *
+ * @example
+ * { properties: ['color', 'font-weight'] }
+ * { properties: { color: ['red', 'blue'], 'text-align': ['*'] }, important: false }
+ */
+interface StylePolicy {
+  /**
+   * Allowed properties: a list of names, or a plain object mapping each name
+   * to the patterns its value must match (its canonical re-serialized value;
+   * `[]` allows no value). Names must be lowercase standard property names
+   * or custom properties (`--x`); anything else throws a `TypeError`.
+   * Required.
+   */
+  properties: string[] | Record<string, Pattern[]>
+  /**
+   * URL policy for `url()`, `image-set()`, … in values. Default: `$urls`;
+   * with neither, any scheme but `javascript`.
+   */
+  urls?: UrlPolicy
+  /** Keep `!important` on kept declarations. Default `true`. */
+  important?: boolean
+}
+
+/**
+ * An attribute value rule, a union tagged by `type` (docs/SPEC.md,
+ * "`$value`: attribute value rules"). A missing or unknown `type` throws a
+ * `TypeError`; members of other types are ignored.
+ *
+ * @example
+ * { type: 'exact', allow: ['ltr', 'rtl'] }
+ * { type: 'tokens', allow: ['btn', 'btn-*'] }
+ * { type: 'url', schemes: { https: true } }
+ * { type: 'style', properties: ['color'] }
+ */
+type ValueRule =
+  /** Keep the attribute only if its whole value matches one of `allow`. */
+  | { type: 'exact'; allow: Pattern[] }
+  /**
+   * A space-separated token list (`class`, `rel`, …): keep the tokens
+   * matching one of `allow`, joined by single spaces; remove the attribute
+   * if none is left.
+   */
+  | { type: 'tokens'; allow: Pattern[] }
+  /**
+   * The value is one URL under this policy, which replaces `$urls` for this
+   * attribute (unset members take their defaults, not `$urls`'s). Valid on
+   * any attribute, e.g. a custom `data-src`.
+   */
+  | ({ type: 'url' } & UrlPolicy)
+  /**
+   * Only on `style` (else a `TypeError`): filter the value as CSS
+   * declarations.
+   */
+  | ({ type: 'style' } & StylePolicy)
+
+// ---- Config and options ----
+
+/**
+ * The WHATWG `SanitizerConfig`, spec keys unchanged, plus extensions under
+ * `$` keys, which the spec can never define (docs/SPEC.md, "API" and
+ * "Extensions"). The same object can be passed to a browser's `setHTML`,
+ * which ignores the `$` keys.
+ *
+ * Converted as WebIDL converts a dictionary: lists take any iterable object
+ * (a string throws), and unknown keys are ignored at every level, `$` keys
+ * included (TypeScript still flags them in object literals). Invalid values
+ * of known keys, and configs the spec deems invalid (e.g. an element both
+ * allowed and removed), throw a `TypeError` from `new Sanitizer()`, or from
+ * `sanitize()` / `sanitizeUnsafe()` when passed as their `sanitizer`.
+ *
+ * Use either allow lists (`elements`, `attributes`) or remove lists
+ * (`removeElements`, `removeAttributes`), as in the spec.
+ *
+ * @example
+ * const config: SanitizerConfig = {
+ *   elements: ['p', 'b', { name: 'a', attributes: ['href'] }],
+ *   $urls: { schemes: { https: true, mailto: true } },
+ * }
+ */
+export interface SanitizerConfig {
+  // ---- WHATWG SanitizerConfig ----
+  /** Elements to keep; all others are removed with their content (unless replaced with their children). */
+  elements?: PureElementWithAttributes[]
+  /** Elements to remove with their content; all others are kept. */
+  removeElements?: SanitizerElement[]
+  /** Elements to replace with their children (the element goes, its content stays). */
+  replaceWithChildrenElements?: SanitizerElement[]
+  /** Attributes to keep on every element (in addition to per-element ones); all others are removed. */
+  attributes?: PureAttribute[]
+  /** Attributes to remove from every element; all others are kept. */
+  removeAttributes?: SanitizerAttribute[]
+  /**
+   * Keep comments. Unset: the spec's defaults, `false` for a dictionary
+   * passed to `sanitize()`, `true` for `new Sanitizer()` and
+   * `sanitizeUnsafe()` (permissive).
+   */
+  comments?: boolean
+  /**
+   * Keep custom data attributes (`data-*`) the `attributes` list doesn't
+   * name. Only with a global `attributes` list (else a `TypeError`, as in
+   * the spec). Unset: defaults as for `comments`.
+   */
+  dataAttributes?: boolean
+  /** Accepted and validated; processing instructions are still never output. */
+  processingInstructions?: SanitizerPI[]
+  /** Accepted and validated; processing instructions are never output anyway. */
+  removeProcessingInstructions?: SanitizerPI[]
+  /**
+   * Keep `javascript:` URLs in navigating attributes. Honored by
+   * `sanitizeUnsafe()` only, as in the spec: `sanitize()` always removes them.
+   * Unset: defaults as for `comments`.
+   */
+  javascriptURLs?: boolean
+
+  // ---- Extensions ----
+  /**
+   * Whether attributes whose names start with `on` and that no list names
+   * are allowed (docs/SPEC.md, "`$onAttributes`: unknown event handlers").
+   * Default `true` (the spec's behavior). `false`: remove them, unless a list
+   * names them; this also catches non-standard names such as `onboarding`.
+   *
+   * Only without a global `attributes` list: with one, a `TypeError` (as the
+   * spec rejects `dataAttributes` without one). "Remove unsafe" sets it to
+   * `false`, so `sanitize()` always removes unlisted `on*` attributes.
+   */
+  $onAttributes?: boolean
+  /**
+   * The default URL policy for every URL-valued attribute (`href`, `src`,
+   * `action`, `formaction`, `cite`, `poster`, `xlink:href`, `srcset`
+   * candidates, …) on any element, and for URLs in `style` values
+   * (docs/SPEC.md, "`$urls`: a URL policy", which lists the attributes).
+   * A `url` value rule replaces it for its attribute. Unset: only the spec's
+   * rule (`javascript:` URLs removed).
+   *
+   * @example
+   * $urls: { schemes: { https: true, mailto: true }, protocolRelative: false }
+   */
+  $urls?: UrlPolicy
+}
+
+/**
+ * Options for `sanitize()` and `sanitizeUnsafe()`, like the browser's
+ * `SetHTMLOptions` (docs/SPEC.md, "`sanitize` and `sanitizeUnsafe`").
+ * `null` or `undefined` means the defaults; another non-object throws a
+ * `TypeError`. Unknown keys are ignored (TypeScript still flags them in
+ * object literals).
+ */
+export interface SanitizeOptions {
+  /**
+   * The configuration to apply, like `SetHTMLOptions.sanitizer`:
+   *
+   * - absent: `sanitize()` uses the built-in safe default config;
+   *   `sanitizeUnsafe()` removes nothing (parse and serialize only).
+   * - `'default'`: the built-in safe default config, in both functions.
+   * - a `Sanitizer`: its configuration, compiled once per `Sanitizer` and
+   *   function (until a modifier changes it).
+   * - a `SanitizerConfig` dictionary (a plain object, or `null` for `{}`):
+   *   validated and compiled on every call, with the spec's defaults for the
+   *   function (restrictive for `sanitize()`, permissive for
+   *   `sanitizeUnsafe()`); build a `Sanitizer` to reuse a config.
+   *
+   * `sanitize()` then applies "remove unsafe" to (a copy of) it. Anything
+   * else (another string, an invalid dictionary, a browser's native
+   * `Sanitizer`, a class instance) throws a `TypeError`.
+   */
+  sanitizer?: Sanitizer | SanitizerConfig | 'default' | undefined
+  /**
+   * The element the output will be inserted into (HTML namespace): the
+   * input is parsed as its children, and the output is guaranteed to parse
+   * back to the checked tree there (docs/SPEC.md, "Context"). Default
+   * `'body'`; every element not listed (`div`, `p`, `li`, custom elements,
+   * …) parses exactly like `body`, so use `'body'` for it.
+   *
+   * `'html'`: the output is `<head>…</head><body>…</body>`. `'form'`: nested
+   * `<form>` start tags are ignored. `'textarea'`, `'title'`: everything is
+   * text. `'script'`: `sanitize()` returns `''` (`setHTML` does nothing on a
+   * script element), `sanitizeUnsafe()` returns the input as raw script
+   * text. Any other value (exact lowercase strings only) throws a
+   * `TypeError`.
+   *
+   * @example
+   * sanitize('<td>x</td>', { context: 'tr' }) // '<td>x</td>'
+   */
+  context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
+    | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
+}
+
+// ---- The Sanitizer class ----
+
+/**
+ * A sanitizer configuration and the spec's methods to read and modify it,
+ * like the browser's `Sanitizer` (docs/SPEC.md, "`Sanitizer`"). Pass it to
+ * `sanitize()` / `sanitizeUnsafe()` as the `sanitizer` option; its compiled
+ * tables are kept until a modifier changes it. A `Sanitizer` is mutable.
+ *
+ * Each method runs the spec's algorithm of the same name and returns what
+ * it returns: modifiers return `true` if the configuration changed. Their
+ * arguments take the config's entry shapes, `$` members included, are
+ * validated the same way (a `TypeError` if invalid) and are copied. A
+ * modifier that takes an entry replaces the existing entry of that name
+ * wholesale, its `$` data included; removing an entry removes its data
+ * (docs/SPEC.md, "Extensions and the modifiers").
+ *
+ * @example
+ * const s = new Sanitizer({ elements: ['p', 'a'], attributes: ['href'] })
+ * s.allowElement('b')        // true
+ * sanitize('<p onclick="x()">Hi <b>there</b></p>', { sanitizer: s }) // '<p>Hi <b>there</b></p>'
+ */
+export declare class Sanitizer {
+  #private
+  /**
+   * Builds a configuration with "set a configuration" and the spec's
+   * *permissive* defaults: `{}` allows everything (comments, data
+   * attributes, `javascript:` URLs), as `new Sanitizer({})` does in the
+   * browser. No argument, or `'default'`: the built-in safe default config.
+   * `null` is `{}`, as WebIDL converts it. The argument is copied.
+   *
+   * @throws {TypeError} If the config is invalid (extension values
+   *   included), or a string other than `'default'`, or not a plain object.
+   */
+  constructor(config?: SanitizerConfig | 'default')
+  /**
+   * The configuration: canonical, lists sorted as the spec's `get()` sorts
+   * them, `$` data in its validated form (lowercase names and scheme keys,
+   * canonical hosts). A fresh deep copy: `new Sanitizer(s.get())` has the
+   * same configuration as `s`.
+   */
+  get(): SanitizerConfig
+  /**
+   * Allows an element, replacing its existing entry (per-element lists and
+   * `$setAttributes` included). In remove-list mode (no `elements` list), an
+   * entry with per-element attribute lists or `$setAttributes` changes
+   * nothing and returns `false`.
+   *
+   * @throws {TypeError} If the entry is invalid.
+   */
+  allowElement(element: PureElementWithAttributes): boolean
+  /**
+   * Removes an element (with its content), and its entry with its data.
+   *
+   * @throws {TypeError} If the entry is invalid.
+   */
+  removeElement(element: SanitizerElement): boolean
+  /**
+   * Replaces an element with its children.
+   *
+   * @throws {TypeError} If the entry is invalid.
+   */
+  replaceElementWithChildren(element: SanitizerElement): boolean
+  /**
+   * Allows an attribute globally. With an `attributes` list, an entry with
+   * a different `$value` replaces the existing one (`allowAttribute('href')`
+   * drops a rule `href` had). In remove-list mode there is no entry to hold
+   * a `$value`: an entry with one changes nothing and returns `false`.
+   *
+   * @throws {TypeError} If the entry is invalid.
+   */
+  allowAttribute(attribute: PureAttribute): boolean
+  /**
+   * Removes an attribute globally, and its entry with its data.
+   *
+   * @throws {TypeError} If the entry is invalid.
+   */
+  removeAttribute(attribute: SanitizerAttribute): boolean
+  /**
+   * Allows a processing instruction target (no effect on output:
+   * processing instructions are never output).
+   *
+   * @throws {TypeError} If the entry is invalid.
+   */
+  allowProcessingInstruction(pi: SanitizerPI): boolean
+  /**
+   * Removes a processing instruction target.
+   *
+   * @throws {TypeError} If the entry is invalid.
+   */
+  removeProcessingInstruction(pi: SanitizerPI): boolean
+  /** Sets `comments`. */
+  setComments(allow: boolean): boolean
+  /** Sets `dataAttributes`. */
+  setDataAttributes(allow: boolean): boolean
+  /**
+   * Sets `javascriptURLs`, which only `sanitizeUnsafe()` honors
+   * (`sanitize()` always removes `javascript:` URLs).
+   */
+  setJavascriptURLs(allow: boolean): boolean
+  /**
+   * The spec's "remove unsafe", in place, extended to the `$` data: removes
+   * the unsafe elements and the event handler attributes (with their
+   * entries' data), sets `javascriptURLs` to `false`, sets `$onAttributes`
+   * to `false` in remove-list mode, deletes the `javascript` key from every
+   * `schemes` map, and deletes the `$setAttributes` entries `sanitize()`
+   * would skip. Afterwards `sanitizeUnsafe()` with this `Sanitizer` gives
+   * what `sanitize()` gives (except in the `script` context).
+   */
+  removeUnsafe(): boolean
+}
+
+// ---- Functions ----
+
+/**
+ * Sanitizes an HTML fragment, like `element.setHTML(html, options)`
+ * (docs/SPEC.md, "`sanitize` and `sanitizeUnsafe`"): parses `html` as the
+ * children of `options.context`, applies the configuration (default: the
+ * built-in safe default config) and then "remove unsafe", whatever the
+ * configuration says, and returns the serialized result. The output never
+ * contains scripts, event handlers or `javascript:` URLs, and parses back
+ * to the checked tree in that context.
+ *
+ * Returns `''` when the output can't be verified to round-trip, or for
+ * hostile input (more than 256 levels deep is cut; more than 16 × the
+ * input's length + 1,024 nodes gives `''`). `''` is never an error.
+ *
+ * @throws {TypeError} Only if `html` is not a string or `options` is invalid
+ *   (an invalid config dictionary included); never for content.
+ *
+ * @example
+ * sanitize('<p onclick="x()">Hi<script>y()</script></p>') // '<p>Hi</p>'
+ * sanitize(html, { sanitizer: new Sanitizer({ elements: ['p', 'b'] }) })
+ */
+export declare function sanitize(html: string, options?: SanitizeOptions): string
+
+/**
+ * Like `element.setHTMLUnsafe(html, options)` (docs/SPEC.md, "`sanitize`
+ * and `sanitizeUnsafe`"): parses `html` as the children of
+ * `options.context`, applies the configuration as written (a dictionary
+ * gets the spec's permissive defaults: `{}` removes nothing) and returns
+ * the serialized result. Without a `sanitizer`, it only parses and
+ * re-serializes. The output can execute when rendered, scripts included:
+ * use it only with a configuration that is safe for where the output goes.
+ * Failures as for `sanitize()`.
+ *
+ * @throws {TypeError} Only if `html` is not a string or `options` is invalid.
+ *
+ * @example
+ * sanitizeUnsafe('<p>a<p>b') // '<p>a</p><p>b</p>'
+ */
+export declare function sanitizeUnsafe(html: string, options?: SanitizeOptions): string
+
+// ---- Types for the implementation ----
+
+/**
+ * @internal For the implementation only: the published dist/index.d.ts
+ * strips this export (tsdown.config.ts, `stripInternal`), so the package
+ * exports only the five names above.
+ */
+export type {
+  HostList, Pattern, PureAttribute, PureElementWithAttributes, SanitizerAttribute, SanitizerElement, SanitizerPI, StylePolicy,
+  UrlPolicy, ValueRule,
+}

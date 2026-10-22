@@ -81,8 +81,8 @@ export class Sanitizer {
   setJavascriptURLs(allow: boolean): boolean
   removeUnsafe(): boolean
 }
-export function sanitize(html: string, options?: SanitizeOptions): string        // ≙ setHTML
-export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // ≙ setHTMLUnsafe
+export function sanitize(html: string, options?: SanitizeOptions): string        // like setHTML
+export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // like setHTMLUnsafe
 
 export interface SanitizeOptions {
   sanitizer?: Sanitizer | SanitizerConfig | 'default'
@@ -133,11 +133,13 @@ the same name and returns what it returns, with these additions:
 ### `sanitize` and `sanitizeUnsafe`
 
 `sanitize(html, options)` is `setHTML(html, options)` and
-`sanitizeUnsafe(html, options)` is `setHTMLUnsafe(html, options)`, applied
-to a virtual element named by `options.context`, returning what the
-element's `innerHTML` would then serialize to (under the output rules
-below). Both run the spec's "get a sanitizer instance from options" with
-*safe* = true and false respectively, then "set and filter":
+`sanitizeUnsafe(html, options)` is `setHTMLUnsafe(html, options)`. The
+input is parsed with the HTML fragment parsing algorithm, using an element
+named `options.context` in the HTML namespace as the context element, and
+the result is that element's children, serialized as described under
+"Output" below. Both functions run the spec's "get a sanitizer instance
+from options" with *safe* = true and false respectively, then "set and
+filter":
 
 | `options.sanitizer` | `sanitize` | `sanitizeUnsafe` |
 |---|---|---|

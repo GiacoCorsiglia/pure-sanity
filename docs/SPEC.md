@@ -50,14 +50,16 @@ Contents: [The specs](#the-specs) · [API](#api) · [Context](#context) ·
 | [WHATWG HTML](https://html.spec.whatwg.org/): HTML Sanitizer API ("HTML sanitization"; `Sanitizer`, `SanitizerConfig`, `setHTML`, `setHTMLUnsafe`) | whatwg/html `de953a7` (the sanitizer text is unchanged on `main` as of 2026-10) | Everything about configs: conversion, canonicalization, validity, the `Sanitizer` methods, "get a sanitizer instance from options", "set and filter", "remove unsafe", the built-in safe default configuration |
 | WHATWG HTML: parsing HTML documents | same | Tokenizer, tree construction, the HTML fragment parsing algorithm |
 | WHATWG HTML: serializing HTML fragments | same | The output string |
-| [WHATWG URL](https://url.spec.whatwg.org/) | living standard | Every URL check (`javascript:` detection, `$urls`) |
-| [WebIDL](https://webidl.spec.whatwg.org/) | living standard | Converting arguments: dictionaries, sequences, enums |
+| [WHATWG URL](https://url.spec.whatwg.org/) | not pinned: whatever the runtime's built-in `URL` implements | Every URL check (`javascript:` detection, `$urls`) |
+| [WebIDL](https://webidl.spec.whatwg.org/) | living standard (only its long-stable conversions) | Converting arguments: dictionaries, sequences, enums |
 | [CSS Syntax 3](https://drafts.csswg.org/css-syntax-3/) | w3c/csswg-drafts `7b4c69e` (Editor's Draft) | Parsing `style` values for the `style` value rule |
 | [CSSOM 1](https://drafts.csswg.org/cssom-1/) | w3c/csswg-drafts `5823c7a` | The basis for re-serializing filtered `style` values |
 
-Where this document is silent, the spec governs. Where the spec text and
-the [WPT](https://github.com/web-platform-tests/wpt) `sanitizer-api` tests
-disagree, the deviation is listed below.
+Where this document is silent, the spec governs. Conformance is checked
+against the most recent [WPT](https://github.com/web-platform-tests/wpt)
+(`sanitizer-api`, the HTML parser's tree-construction tests and
+`css/css-syntax`), re-vendored with `pnpm update-wpt`. Where the spec text
+and WPT disagree, the deviation is listed below.
 
 ## API
 

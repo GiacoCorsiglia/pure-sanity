@@ -568,19 +568,37 @@ wording would put `!important` back into the value).
 A custom property may hold a string such as `"javascript:x"`: CSS cannot
 use it as a URL except through `url(var(…))`, which is dropped.
 
-**Serialization** (canonical; may change, see "Output stability"): each
-kept declaration is `name: value` or `name: value !important`, followed by
-`;`, joined by single spaces. Values are serialized from the parsed
-component values with CSSOM's "serialize an identifier" and "serialize a
-string", and CSS Syntax 3's `/**/` insertion between token pairs, plus:
+**Serialization.** The output is a re-serialization of the kept
+declarations, never the source text. CSSOM doesn't define how to
+serialize arbitrary component values, so the exact form is ours and may
+change (see "Output stability"). What is normative is that the output
+satisfies these invariants:
+
+1. **Round trip.** Parsing the output as a list of declarations gives the
+   same declarations: the same names, the same `!important` flags, and
+   values that tokenize to the same component values (token types, values,
+   numeric types, units and block structure) as the filtered input.
+2. **Idempotence.** Filtering the output again, under the same rule, gives
+   the output unchanged.
+3. **Browsers agree.** Browsers parse the output to the same declarations
+   (checked by reading `element.style` back in Chromium, Firefox and
+   WebKit).
+
+*Informative: today's form.* Each kept declaration is `name: value` or
+`name: value !important`, followed by `;`, joined by single spaces. Values
+use CSSOM's "serialize an identifier" and "serialize a string" and CSS
+Syntax 3's `/**/` insertion between token pairs, plus what invariant 1
+needed beyond them:
 
 - code points ≥ U+0080 that aren't ident code points are escaped;
-- `<url-token>`s stay unquoted;
+- `<url-token>`s stay unquoted (`url("x")` would re-tokenize as a function);
 - a unit that reads as an exponent has its `e` escaped (`1\65 3`);
-- numbers keep their source text;
+- numbers keep their source text (which keeps value and integer/number
+  type exactly);
 - `/**/` is also inserted between a `<` and a `!` delimiter, and the
-  identifier `--` is written `-\-`;
-- spaces and backslashes in identifiers are hex-escaped;
+  identifier `--` is written `-\-`, two pairs the token-pair table misses;
+- spaces and backslashes in identifiers are hex-escaped (some browsers read
+  other escaped forms back differently);
 - runs of whitespace collapse to one space; unclosed blocks are closed.
 
 ### 5. Everything else

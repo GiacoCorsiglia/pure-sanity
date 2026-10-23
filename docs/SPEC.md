@@ -540,14 +540,12 @@ XSS"). So every output is verified:
    input) and repeat. After 4 sanitize passes without a match, or as soon
    as a pass returns its own input unchanged, return `''`.
 
-Only trees no HTML string can produce reach `''` this way (for example a
-table part the config moved out of its table); ordinary input matches on
-the first pass.
+In practice only trees that no HTML string can produce reach `''` this
+way (for example a table part the config moved out of its table), and
+ordinary input matches on the first pass.
 
 **Serializer rules.** In addition to the spec's serialization algorithm:
 
-- `&` in attribute values is always written `&amp;`. (Nothing in the
-  output is copied from the input unescaped.)
 - U+000D (CR) is written `&#13;` in text and attribute values: a raw CR
   parses back as LF.
 - An extra LF is written after the start tag of `<pre>`, `<textarea>` and

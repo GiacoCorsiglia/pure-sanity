@@ -491,7 +491,9 @@ them.
 
 - Extension data belongs to its entry: `$value` to an attribute entry,
   `$setAttributes` to an element entry. `$urls` and `$onAttributes` are
-  top-level, and only `removeUnsafe()` touches them.
+  top-level, and only `removeUnsafe()` touches them; there are no modifier
+  methods for them. To change one, build a new Sanitizer:
+  `new Sanitizer({ ...s.get(), $urls: … })`.
 - A modifier that takes an entry replaces the existing entry wholesale,
   data included: `allowAttribute('href')` when `href` has a `$value`
   drops the rule and returns `true`; passing the identical entry returns

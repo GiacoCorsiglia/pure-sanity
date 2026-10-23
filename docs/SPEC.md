@@ -589,7 +589,10 @@ newer than the specs we follow, possibly with scripting on.
 - **Event handler list.** "Remove unsafe" removes the attributes in the
   [appendix](#appendix-event-handler-attributes): HTML's index of event
   handler content attributes, plus handlers other specs add or Chromium
-  recognizes.
+  recognizes. `$onAttributes: false` only covers `on*` attributes that no
+  list names, so a config that lists an `on*` attribute by name (the way to
+  keep a false positive such as `onboarding`) trusts it: `sanitize` keeps
+  it unless it is in the appendix.
 - **Navigating URL attributes.** `javascript:` URLs are removed (unless
   `sanitizeUnsafe` with `javascriptURLs: true`) from `a` and `area`
   `href`, `form` `action`, `button` and `input` `formaction`, SVG `a`

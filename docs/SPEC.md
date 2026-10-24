@@ -672,7 +672,8 @@ wording would put `!important` back into the value).
   unicode-range;
 - it contains a function named `expression` (escape-decoded, any case, any
   vendor prefix);
-- it contains a non-ASCII or `\` delimiter token;
+- it contains a non-ASCII or `\` delimiter token (browsers read these back
+  inconsistently, so the round trip can't be guaranteed);
 - a `<url-token>`, or a string argument of `url()`, `src()`, `image()` or
   `image-set()` (any vendor prefix, any depth), fails the URL policy;
 - one of those URL functions contains `var()`, `env()`, `attr()`,

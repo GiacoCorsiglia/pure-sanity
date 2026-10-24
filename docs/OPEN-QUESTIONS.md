@@ -42,3 +42,27 @@ microdata / RDFa / framework attributes) for list-valued URL attributes;
 check how browsers and popular client-side libraries consume custom URL
 lists; measure how often real content has unencoded spaces in single
 URLs; then pick (a), (b), (c) or a combination.
+
+## 2. CSS `attr()` and `var()` outside URL functions
+
+**Today.** The CSS filter (docs/SPEC.md, "Deviations from the specs" §4)
+drops a declaration whose `url()`, `src()`, `image()` or `image-set()`
+contains `var()`, `env()`, `attr()`, `inherit()` or a custom function,
+because those could assemble a URL the filter never sees. Outside URL
+functions they are kept.
+
+**The concern.** Newer CSS lets `attr()` produce typed values directly,
+e.g. `background-image: attr(data-img type(<url>))`, which would read a
+URL from an attribute at render time — possibly a `data-*` value the
+sanitizer only treated as plain text. CSS Values 5 is understood to forbid
+`attr()` from producing `<url>` values (attr-tainting) for this reason,
+but browser enforcement is unverified. `var(--x)` outside `url()` can pick
+up a custom property the page defines; page CSS is trusted, so that is
+probably fine, but a custom property set by sanitized content on an
+ancestor (`style="--x: url(…)"`) is checked by the URL policy only where
+the `<url-token>` appears.
+
+**To investigate.** Read CSS Values 5's `attr()` and arbitrary-substitution
+rules; test `attr(… type(<url>))`, `attr(… url)`, and `var()` chains across
+Chromium, Firefox and WebKit (the CSS oracle can drive this); decide
+whether to drop `attr()` anywhere in a value, or only typed `attr()`.

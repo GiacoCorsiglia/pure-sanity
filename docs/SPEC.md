@@ -625,16 +625,26 @@ newer than the specs we follow, possibly with scripting on.
 
 ### 3. Hostile input protection
 
-- **Depth.** Any node more than 256 levels below the fragment root is
-  dropped with its descendants; text counts as a level. Chromium
-  reparents nodes beyond 512 open elements, so deeper output would parse
-  differently there; 256 leaves headroom for wherever the output is
-  inserted. Parsing itself handles any depth exactly.
-- **Node budget**. If parsing would
-  create more than 16 × the input's length + 1,024 nodes, the result is
-  `''`. Certain inputs make the spec's parser re-create formatting
-  elements over and over (44 KB → 4 million nodes); ordinary documents
-  create far fewer nodes than characters.
+- **Depth.** The fragment root's children are at depth 1, their children
+  at depth 2, and so on; text nodes are counted like elements. Any node
+  deeper than 256 is dropped with its descendants, so text inside the
+  256th nested element (depth 257) is dropped. Chromium reparents nodes
+  beyond 512 open elements, so deeper output would parse differently
+  there; 256 leaves headroom for wherever the output is inserted. Parsing
+  itself handles any depth exactly.
+- **Node budget.** If a parse would create more than 16 × *n* + 1,024
+  nodes, where *n* is the length of the string being parsed in UTF-16 code
+  units (JavaScript's `.length`), the result is `''`. Every node the
+  parser creates counts: elements (including the clones the spec's
+  formatting-element steps make), text, comments, the doctype, processing
+  instructions, template contents, the fragment root and the context
+  element. Each re-parse in the round-trip check has its own budget, from
+  the length of the string it parses. Certain inputs make the spec's
+  parser re-create formatting elements over and over (44 KB → 4 million
+  nodes); ordinary documents create far fewer nodes than characters.
+  Since parsing work is proportional to the nodes created, the budget also
+  bounds processing time (one known super-linear case remains: see
+  `bench/complexity-known.json`).
 
 ### 4. CSS
 

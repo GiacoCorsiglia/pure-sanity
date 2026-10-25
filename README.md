@@ -9,11 +9,14 @@ guaranteed to parse back to the tree it vetted.
 
 **Status:** tokenizer, tree builder, serializer, in-parser sanitizing, the
 round-trip guarantee, CSS for style attributes and the public API are done.
-WPT tree construction passes all but the 6 cases that execute scripts; the
-WPT Sanitizer API suite passes through the public API except 22 of 1,016
-runs and 8 of 142 `Sanitizer` class tests, listed with their reasons
+WPT tree construction passes all but the cases that execute scripts; the
+WPT Sanitizer API suite passes through the public API except for a few
+categories, listed with their reasons in [docs/GATES.md](docs/GATES.md)
 (trees no markup can produce, processing instructions, DOM-only methods,
 a default-config difference in the WPT copy). Not yet published to npm.
+
+The full specification is [docs/SPEC.md](docs/SPEC.md), with the public
+interface in [src/api.ts](src/api.ts).
 
 ## Usage
 
@@ -153,11 +156,13 @@ They only remove more, except `$setAttributes`:
   `sanitizeUnsafe` sets them.
 
 Patterns are exact strings or globs where `*` matches any run of
-characters (`'lang-*'`); no RegExp, so configs stay data (JSON works;
+characters (`'lang-*'`; `\*` and `\\` match a literal `*` and `\`, any
+other backslash throws); no RegExp, so configs stay data (JSON works;
 lists may be any iterable, as for the spec's members). A URL
 policy is `{ schemes?, relative?, schemeRelative? }`. `schemes` maps
 each allowed scheme (no colon) to `true` (any URL with it) or a host list
-(`{ https: ['example.com'], mailto: true }`); unset, anything but
+(`{ https: ['example.com'], mailto: true }`; `false` is the same as
+leaving the scheme out); unset, anything but
 `javascript:` is allowed, and `{}` allows no absolute URLs. A host list
 on a scheme without hosts (`mailto`, `tel`, `data`, …) throws. Relative
 URLs are allowed unless `relative: false`; `//host` URLs only with
@@ -220,7 +225,7 @@ defaults that only remove more: processing instructions are never output,
 `<template for>` loses `for`, nodes nested deeper than 256 levels are
 dropped (Chromium reparents below 512), and output that wouldn't reparse to
 the vetted tree is sanitized again (or dropped). See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), sections 3 and 7, for the full
+[docs/SPEC.md](docs/SPEC.md), "Deviations from the specs", for the full
 list.
 
 ## Development
@@ -246,68 +251,16 @@ pnpm fuzz:xss               # execution oracle: sanitized output never runs scri
 pnpm fuzz:css --skip-known  # CSS browser oracle (Chromium, Firefox, WebKit)
 ```
 
-## Testing strategy
+## Testing
 
-Sanitizers fail when their parser disagrees with the browser that later
-renders the output (mutation XSS). So parser conformance comes first, and real
-browsers are the final judge.
-
-| Tier | What | Command | When |
-|---|---|---|---|
-| 1 | WPT tree-construction suite (1,870 cases × scripting on/off) with a ratchet baseline | `pnpm test` | Every PR |
-| 1 | WPT Sanitizer API suite (`.dat` cases, the `.html` runners' cases, and the `Sanitizer` class tests run as written) through the public API, ratchet baseline; the DOM-free `.html` tests ported | `pnpm test` | Every PR |
-| 2 | Property tests: our tree == parse5's tree on generated inputs; sanitizer output is idempotent and reparses to the vetted tree (generated inputs × configs × contexts); safe output never contains what "remove unsafe" removes; URL and style policies re-checked with the WHATWG `URL` parser; mXSS regressions | `pnpm test` (`FC_RUNS=50000` for more) | Every PR |
-| 3 | Browser oracle: our tree == Chromium/Firefox/WebKit tree; divergences minimized to `fuzz/findings/`; `--skip-known` skips each engine's documented deviations | `pnpm fuzz:browser --skip-known --runs 20000` | Short on PRs, long nightly |
-| 4 | Execution oracle: safe output inserted into Chromium/Firefox/WebKit (innerHTML and page source), events fired, links clicked; nothing may execute | `pnpm fuzz:xss --runs 10000` | Short on PRs, long nightly |
-| 1 (CSS) | css-parsing-tests (91 cases) and WPT css-syntax (326 ported tests), each with a ratchet baseline of reasoned exceptions | `pnpm test` | Every PR |
-| 2 (CSS) | CSS properties: serialization re-tokenizes identically, filter idempotent, no disallowed URL scheme (checked with the WHATWG `URL` parser), injection regressions | `pnpm test` | Every PR |
-| 3 (CSS) | CSS browser oracle: Chromium/Firefox/WebKit's `element.style` == our parse, and our filter output reads back as vetted | `pnpm fuzz:css --skip-known --runs 20000` | Short on PRs, long nightly |
-| — | Memory gate: allocation per call, leaks, retained memory within `THRESHOLDS` | `pnpm bench:memory --check` | Every PR |
-| — | Speed gate: the public API on the bench corpus within 2× its reference score, timed relative to an in-process calibration workload | `pnpm bench --check` | Every PR |
-| — | Complexity gate: ~50 hostile inputs at N, 2N, 4N scale linearly; known super-linear cases in a ratchet list (`bench/complexity-known.json`) | `pnpm bench:complexity --check` | Every PR |
-
-CI (`.github/workflows/ci.yml`) runs all of these on every PR and push (the
-browser oracles in Chromium, Firefox and WebKit, short and with fixed
-seeds) and the oracles with long budgets and random seeds nightly. Gate methods:
-[ARCHITECTURE.md, "Speed and complexity gates"](docs/ARCHITECTURE.md#speed-and-complexity-gates).
-
-### The ratchet baseline
-
-`test/baseline/<impl>.tree-construction.json` lists the WPT cases each
-implementation currently fails. A case outside the list must pass; a case in
-the list must still fail. When you fix cases, run `pnpm baseline` and commit
-the shrunken list — it can only get shorter.
-The CSS and Sanitizer API suites work the same way
-(`test/baseline/css-parsing-tests.json`, `test/baseline/css-wpt.json`,
-`test/baseline/sanitizer-api.json`), mapping each case to the reason it
-fails.
-
-`parse5` runs through the same suite (`test/reference.test.ts`) to validate the
-harness. Its baseline shows where parse5 8.0.1 lags the spec (processing
-instructions, customizable `<select>`), which is where it is excluded as a
-differential oracle.
-
-### Debugging a case
-
-```sh
-node --experimental-strip-types scripts/show-case.ts 'tests1.dat#12'
-node --experimental-strip-types scripts/show-case.ts --impl parse5 'template.dat#3 script-off'
-node --experimental-strip-types scripts/show-case.ts --html '<table><b>x' --context div
-pnpm fuzz:browser --browsers chromium --probe '<table><b>x'   # Chromium vs ours
-pnpm fuzz:xss --probe '<img src=x onerror=alert(1)>'          # does the sanitized output execute?
-```
-
-### Test data
-
-`vendor/wpt/` holds `.dat` files from
-[web-platform-tests](https://github.com/web-platform-tests/wpt) (3-Clause BSD,
-see `vendor/wpt/LICENSE.md`), pinned to the commit in `vendor/wpt/REVISION`.
-Refresh with `pnpm update-wpt [sha]`; it also vendors `css/css-syntax`
-(`vendor/wpt/css-syntax/`) and `sanitizer-api/`. `vendor/css-parsing-tests/`
-holds the CSS Syntax JSON suites of
-[SimonSapin/css-parsing-tests](https://github.com/SimonSapin/css-parsing-tests)
-(CC0, see its `LICENSE`), pinned in `vendor/css-parsing-tests/REVISION`;
-refresh with `pnpm update-css-parsing-tests [sha]`.
+Parser conformance comes first, and real browsers are the final judge:
+WPT and html5lib suites with ratchet baselines, parse5 differentials,
+property tests, browser tree, CSS and execution oracles in Chromium,
+Firefox and WebKit, and memory, speed and complexity gates, all in CI.
+Every gate, what it proves, the ratchet rule, the known failures with
+their reasons, debugging commands and the vendored test data:
+[docs/GATES.md](docs/GATES.md). Design and findings:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Not yet built
 

@@ -2,7 +2,7 @@
 # short browser-oracle runs in Chromium, Firefox and WebKit with fixed seeds
 # (reproducible). Nightly: the oracles with random seeds and longer budgets
 # (the seed is in the log).
-# See README "Testing strategy" and docs/ARCHITECTURE.md "Verification".
+# See docs/GATES.md (the gate checklist) and docs/ARCHITECTURE.md "Verification".
 name: CI
 
 on:

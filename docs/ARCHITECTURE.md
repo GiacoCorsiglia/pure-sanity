@@ -1,7 +1,22 @@
 # Architecture and plan
 
-Rewriting the code? Start with [`REWRITE.md`](REWRITE.md): the brief, the
-constraints and the gate checklist. This file is the full record.
+How pure-sanity is built and why: design, implementation constraints,
+history, findings and numbers. It is not normative for behavior: what the
+library does is [`SPEC.md`](SPEC.md) with [`src/api.ts`](../src/api.ts),
+which win where this file restates them differently; how we know it works
+(every gate, the ratchets, the known failures) is [`GATES.md`](GATES.md);
+deferred decisions are [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md).
+
+**Rewriting.** A rewrite (for concision, or of any part) builds what
+SPEC.md describes, behind `src/api.ts` unchanged (byte for byte: the
+implementation imports its public types from it, `src/index.ts` keeps its
+compile-time conformance check, `dist/index.d.ts` stays generated from it
+alone), under the constraints in "Design principles" below, with every
+gate in GATES.md green. Read the specs (whatwg/html at `de953a7`, CSS
+Syntax 3), not the old code; the component sections say what each part
+must do and what was learned building it. Phase 5b, profiling and fast
+paths (section 5; tokenizer per-token cost; arena packing), comes after
+the rewrite, under the same gates.
 
 ## Goal
 
@@ -46,8 +61,35 @@ speed. These are goals to measure against, not promises.
    state machine over `charCodeAt`; no closures, no per-token objects, no
    polymorphic call sites. Bulk-scan runs of text with `indexOf` / sticky
    regexes, which run at native speed.
-6. **Correctness gates speed.** Every optimization must keep the WPT ratchet
-   green and survive the browser oracle. Never trade conformance for speed.
+6. **Exactness first; correctness gates speed.** Every optimization must
+   keep the WPT ratchet green and survive the browser oracle. Never trade
+   conformance for speed or brevity: a "simplification" that changes any
+   gate result (GATES.md) is a bug.
+7. **Struct-of-arrays arena.** A node is an index into typed arrays
+   (section 2, "Arena layout"); reparenting is integer writes; ≤ ~48 B per
+   node; strings are ranges into the input or the side buffer; attribute
+   records shared by clones are immutable. Iterative walks only (100k-deep
+   input is tested).
+8. **Bounded memory.** Principle 2 in detail ("Memory", "Policy"):
+   reusable, grow-only buffers owned by reusable instances; allocation per
+   call ≈ the output string; buffers over the retain limit (4 MiB per
+   builder, 2 MiB for the serializer) are dropped after the call; no
+   per-token or per-node objects; monomorphic hot loops over integers.
+9. **Hostile input bounded by design, not patched later** (section 8).
+   Every token must cost O(1) amortized (O(log n) at worst) under hostile
+   nesting, with the tree still exactly the spec's. The design (not built
+   yet, so a rewrite must build it in from the start): an indexed stack of
+   open elements (key and category chains with order labels; every scope
+   check, "any other end tag", the `li` loop, "reset the insertion mode"
+   and the foreign end tag O(1)), a linked list of active formatting
+   elements with per-tag and Noah's Ark class tails, name interning,
+   growable `html`/`body` attributes, select bookkeeping off in sanitize
+   mode. Reconstruction amplification (N² nodes from linear input) is
+   inherent to the spec, so the node budget bounds it (SPEC "Deviations"
+   §3; built: `Tree.alloc`'s one bound check, section 8 "Not linear while
+   spec-exact"; tested in `test/node-budget.test.ts`). `maxDepth` (256),
+   content patching neutralized and `selectedcontent` emitted empty are
+   the other decided defaults (section 3).
 
 ## Components
 
@@ -272,13 +314,15 @@ on the stack make "has X in scope" O(1) when X is absent.
 - A config is compiled once (per Sanitizer and method, on first use) into typed-array tables
   (per-tag allow/drop/unwrap, per-attribute allow, URL-attribute set). Per-call
   setup cost ≈ 0.
-- **Disallowed nodes are still parsed and inserted**, then flagged. A dropped
-  `<table>` or `<svg>` still changes how everything after it parses; skipping
-  it during parsing is exactly how mXSS bugs are made.
+- **Disallowed nodes are still parsed**: created and pushed, so the parse
+  continues identically, but never inserted (the spec sanitizes inside the
+  parser; see "Key finding" below). A dropped `<table>` or `<svg>` still
+  changes how everything after it parses; skipping it during parsing is
+  exactly how mXSS bugs are made.
 - URL and other value checks only materialize the strings they must inspect.
 - Default policy: follow the WHATWG Sanitizer API's safe default config, tested
-  by `vendor/wpt/sanitizer-api/*.dat`. DOMPurify- and sanitize-html-compatible
-  presets come later, as configs over the same engine.
+  by `vendor/wpt/sanitizer-api/*.dat`. (DOMPurify- and sanitize-html-compatible
+  presets were planned here; superseded by section 7's `$` extensions.)
 
 #### Decided defaults (accepted by the project owner)
 
@@ -1211,144 +1255,11 @@ be passed to a browser's `setHTML`, which ignores the `$` keys. Wherever the
 spec already has an answer (e.g. unlisted elements are removed with their
 contents), we follow it rather than add an option.
 
-The normative declarations, with their doc comments, are in `src/api.ts`
-(docs/SPEC.md, "API"); the block below is a summary of them.
-
-```ts
-// The package's exports, all of them:
-export class Sanitizer {                          // ≙ the browser's Sanitizer
-  constructor(config?: SanitizerConfig | 'default') // "set a configuration" (permissive defaults; TypeError if invalid);
-                                                  // no argument or 'default': the built-in safe default config
-  get(): SanitizerConfig                          // canonical, lists sorted, `$` data included; a fresh copy
-  allowElement(element: SanitizerElementWithAttributes): boolean
-  removeElement(element: SanitizerElement): boolean
-  replaceElementWithChildren(element: SanitizerElement): boolean
-  allowAttribute(attribute: SanitizerAttribute): boolean
-  removeAttribute(attribute: SanitizerAttribute): boolean
-  allowProcessingInstruction(pi: SanitizerPI): boolean
-  removeProcessingInstruction(pi: SanitizerPI): boolean
-  setComments(allow: boolean): boolean
-  setDataAttributes(allow: boolean): boolean
-  setJavascriptURLs(allow: boolean): boolean      // only sanitizeUnsafe() honors javascriptURLs
-  removeUnsafe(): boolean                         // the spec's, plus the unsafe `$` data (rule 14)
-}
-export function sanitize(html: string, options?: SanitizeOptions): string        // ≙ Element.setHTML
-export function sanitizeUnsafe(html: string, options?: SanitizeOptions): string  // ≙ Element.setHTMLUnsafe
-export type { SanitizerConfig, SanitizeOptions }
-
-export interface SanitizeOptions {
-  /** ≙ SetHTMLOptions.sanitizer: a Sanitizer, a config dictionary (validated and
-   *  compiled per call), or the 'default' preset (the built-in safe default config).
-   *  Absent: sanitize() uses the built-in safe default config, sanitizeUnsafe()
-   *  sanitizes nothing. Anything else (other strings too) throws. */
-  sanitizer?: Sanitizer | SanitizerConfig | 'default'
-  /** The element the output will be inserted into (default 'body'). Any other
-   *  element (div, p, li, custom elements, …) parses exactly like 'body', so use 'body'.
-   *  'script': sanitize() gives '', sanitizeUnsafe() the input as script text. */
-  context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
-          | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'
-}
-
-/** WHATWG SanitizerConfig, spec keys unchanged, plus `$` extensions. */
-export interface SanitizerConfig {
-  // ---- WHATWG SanitizerConfig ----
-  elements?: SanitizerElementWithAttributes[]
-  removeElements?: SanitizerElement[]
-  replaceWithChildrenElements?: SanitizerElement[]
-  attributes?: SanitizerAttribute[]
-  removeAttributes?: SanitizerAttribute[]
-  comments?: boolean
-  dataAttributes?: boolean
-  processingInstructions?: SanitizerPI[]       // accepted; PIs are still never output (decided default 2)
-  removeProcessingInstructions?: SanitizerPI[]
-  javascriptURLs?: boolean                     // honored by sanitizeUnsafe() only, as in the spec
-
-  // ---- Extensions ----
-  /** Whether attributes starting with "on" that no list names are allowed.
-   *  Default true (the spec's behaviour). false: drop them, unless a list names
-   *  them. Only matters without a global `attributes` allowlist (and only allowed
-   *  there: TypeError with one). removeUnsafe() sets it to false (rule 14). */
-  $onAttributes?: boolean
-  /** Default URL policy for every URL-valued attribute (href, src, action, formaction,
-   *  cite, poster, xlink:href, srcset candidates, …) and for url() in style values.
-   *  Unset: the spec's rule only (javascript: removed). */
-  $urls?: UrlPolicy
-}
-
-// The types below are declared in src/api.ts (the normative public interface,
-// with full doc comments) but not exported from the package: reach them as
-// SanitizerConfig[...].
-
-type SanitizerElementWithAttributes =
-  | string
-  | {
-      name: string
-      namespace?: string | null                  // default: HTML
-      attributes?: SanitizerAttribute[]
-      removeAttributes?: SanitizerAttribute[]
-      /** Set after filtering, overwriting parsed values. sanitize() silently skips the
-       *  ones "remove unsafe" would remove; sanitizeUnsafe() sets them all. */
-      $setAttributes?: Record<string, string>
-    }
-
-type SanitizerAttribute =
-  | string
-  | {
-      name: string
-      namespace?: string | null                  // default: none
-      /** How to read and filter the value. One rule per attribute, by construction. */
-      $value?: ValueRule
-    }
-
-type ValueRule =
-  /** Keep the attribute only if its whole value matches one of `allow`. */
-  | { type: 'exact'; allow: Pattern[] }
-  /** Space-separated token list (class, rel, …): drop tokens not matching `allow`;
-   *  drop the attribute if none are left. */
-  | { type: 'tokens'; allow: Pattern[] }
-  /** The value is a URL under this policy (overrides $urls for this attribute).
-   *  Valid on any attribute, e.g. a custom `data-src`. */
-  | ({ type: 'url' } & UrlPolicy)
-  /** `style` only (else TypeError): filter the value as CSS declarations
-   *  (src/css/). Output is re-serialized, never raw. */
-  | ({ type: 'style' } & StylePolicy)
-
-/** Exact string, or a glob where `*` matches any run of characters ('lang-*').
- *  `\*` is a literal `*`, `\\` a literal `\`; any other `\` throws TypeError.
- *  No RegExp: configs stay data (JSON works), like the spec's, and matching stays linear. */
-type Pattern = string
-
-interface StylePolicy {
-  /** Allowed properties (parsed, escape-decoded, lowercase names), optionally with
-   *  allowed values: patterns matched against the canonical re-serialized value. */
-  properties: string[] | Record<string, Pattern[]>
-  /** URL policy for url()/image-set()/… in values. Default: $urls. */
-  urls?: UrlPolicy
-  /** Keep `!important`. Default true. */
-  important?: boolean
-}
-
-interface UrlPolicy {
-  /** Allowed schemes (no colon; keys ASCII-lowercased): scheme -> true (any URL with that
-   *  scheme) or a host list (only URLs whose host matches an entry), e.g.
-   *  { https: ['www.youtube.com'], mailto: true }. A host list on a scheme without hosts
-   *  (mailto, tel, sms, data, javascript, about, blob) throws. Unset: any scheme but
-   *  javascript. {}: no absolute URLs. */
-  schemes?: Record<string, boolean | string[]>
-  /** Scheme-less relative URLs ('/a', 'a', '#x', '?q'). Default true. */
-  relative?: boolean
-  /** '//host/…': true (any host), false, or a host list (matched with an https: base).
-   *  Default false: their scheme is the page's (https, http, file, an app's), so only
-   *  the host can be checked, and a host list in schemes must not be bypassable. */
-  schemeRelative?: boolean | string[]
-}
-// A host list: exact hosts or '*.example.com' (subdomains only), each optionally with a
-// port ('example.com:8080', '[::1]:8080'), compared after WHATWG URL parsing. An entry
-// without a port matches only URLs with an empty port (none, or the scheme's default);
-// one with a port matches only that port (explicit, or the scheme's default).
-
-// SanitizerElement, SanitizerAttribute, SanitizerPI: as in the spec (string or {name, namespace} / {target}).
-```
+The behavior is specified in [`SPEC.md`](SPEC.md) and the declarations,
+with their doc comments, in `src/api.ts`; neither is restated here. The
+rules below are the design record: what was decided with the project
+owner, and why. Where a rule and SPEC.md differ, SPEC.md wins (and the
+rule should be fixed).
 
 Rules:
 
@@ -1479,7 +1390,8 @@ Rules:
 10. **Calls.** `sanitize` and `sanitizeUnsafe` throw a `TypeError` only for a
     non-string `html` or bad option values (unknown option keys are
     ignored, rule 4): a `sanitizer` that is neither a Sanitizer, a valid
-    dictionary nor `'default'` (rule 1, rule 7, rule 9), or a `context`
+    dictionary nor `'default'`, or another copy's Sanitizer whose `get()`
+    throws (rule 1, rule 7, rule 9), or a `context`
     outside the list (exact lowercase strings; `'div'`, `'TR'`,
     `'SCRIPT'`, `'style'`, … all throw). `options` `null` or `undefined`
     means the defaults. The list holds the contexts
@@ -1615,36 +1527,24 @@ reading; see "Public API (step 5): implementation" in section 3):
    presentation attributes that take `url()` (`fill`, `stroke`, `clip-path`,
    `mask`, `filter`, `marker-*`, `cursor`) are checked (and re-serialized
    when they contain `(`; a value with `;`, `{` or `}` is dropped).
-5. `schemes` maps each allowed scheme to `true` (any URL with it) or a
-   host list: a URL with that scheme must then parse and have a host
-   matching an entry, so unparsable and host-less ones are dropped. Each
-   scheme has its own rule, so `{ https: [...], mailto: true }` keeps
-   `mailto:` (the old flat `hosts` list silently rejected it, and borrowed
-   itself for scheme-relative URLs through a hidden `https:` base). A
-   host list on a scheme whose URLs never have a host (`mailto`, `tel`,
-   `sms`, `data`, `javascript`, `about`, `blob`) throws `TypeError` instead
-   of never matching; `mailto` is reserved for recipient-domain matching
-   later. `schemeRelative` is `true`, `false` (the default) or its own
-   host list, matched against the URL resolved with an `https:` base.
-   Relative URLs are not host-checked (they stay on the page's host, unless
-   the config allows `<base href>`). Ports are compared:
-   an entry without a port (`'example.com'`) matches only URLs whose port is
-   empty after URL parsing (none, or the scheme's default, so
-   `https://example.com:443/` matches and `https://example.com:8080/` does
-   not); an entry with a port (`'example.com:8080'`, `'*.example.com:8080'`,
-   `'[::1]:8080'`) matches only URLs whose port, or else their scheme's
-   default port, is that port. An entry keeps a default port (the URL parser
-   would drop `:443` for `https`): `'example.com:443'` means port 443, so it
-   matches `https://example.com/` and `http://example.com:443/` but not
-   `http://example.com/`. Host patterns are canonicalized with the WHATWG
-   `URL` parser (`'WWW.Example.COM'` → `'www.example.com'`, `'bücher.de'` →
-   `'xn--bcher-kva.de'`, `'0x7f.1'` → `'127.0.0.1'`, `':08080'` → `':8080'`)
-   and scheme keys ASCII-lowercased (two keys equal after that throw); only
-   entries that are not a host[:port] at all (a scheme, path, credentials, a
-   `*` other than a leading `*.`, an empty port or one that is not ASCII
-   digits or above 65535), keys that are not a scheme (e.g. `'https:'`),
-   and values other than `true` or a list (`false` included) throw
-   `TypeError`.
+5. URL policies: per-scheme rules, scheme-relative URLs on their own, ports
+   compared (exact rules: SPEC.md, "`$urls`: a URL policy"). `schemes`
+   maps each allowed scheme to `true`, a host list or `false` (= absent,
+   so `{ http: allowInsecure }` works). Each scheme has its own rule, so
+   `{ https: [...], mailto: true }` keeps `mailto:` (the old flat `hosts`
+   list silently rejected it, and borrowed itself for scheme-relative URLs
+   through a hidden `https:` base). A host list on a host-less scheme
+   (`mailto`, `tel`, `sms`, `data`, `javascript`, `about`, `blob`) throws
+   instead of never matching; `mailto` is reserved for recipient-domain
+   matching later. `schemeRelative` is `true`, `false` (the default, so a
+   host list in `schemes` can't be bypassed with `//other.host/`) or its
+   own host list, matched with an `https:` base: a scheme-relative URL
+   takes the page's scheme, so only its host can be checked. Relative URLs
+   are not host-checked (they stay on the page's host, unless the config
+   allows `<base href>`). Ports are compared, and an entry keeps a default
+   port the URL parser would drop (`'example.com:443'` means port 443).
+   Host entries are canonicalized with the WHATWG `URL` parser and scheme
+   keys ASCII-lowercased, so `get()` returns the canonical forms.
 6. A `javascript` key in `schemes` (the only way to allow the scheme under
    a policy) is treated like `javascriptURLs`: ignored by `sanitize` (the
    scheme stays disallowed), honored by `sanitizeUnsafe`;
@@ -1696,8 +1596,9 @@ reading; see "Public API (step 5): implementation" in section 3):
 
 Decided default 4 asks for every token to cost O(1) amortized (O(log n) at
 worst) under hostile nesting, with the tree still exactly the spec's. This
-section is the design; the rewrite builds it in from the start
-([`REWRITE.md`](REWRITE.md)). Nothing here is implemented yet.
+section is the design; a rewrite builds it in from the start (see
+"Rewriting" at the top). Of it, only the node budget ("Not linear while
+spec-exact") is implemented; D1–D5 are not yet.
 
 #### Root causes (measured by `pnpm bench:complexity`)
 
@@ -2050,8 +1951,9 @@ isn't exported, so the benchmark bundles it separately.
      (default well under browser limits, e.g. 256), so output never contains
      nesting a browser would parse differently.
    This also bounds the serializer's work and the output size per level.
-5. **Optional input size limit.** `maxInputLength` (default: none) rejects
-   oversized input up front with a `RangeError`, before allocating.
+5. **Optional input size limit.** (Planned, not built, and not in SPEC.md:
+   `maxInputLength`, rejecting oversized input up front before allocating.
+   The node budget now bounds the work per input character instead.)
 6. **Adversarial inputs are benchmarked**: deep nesting, attribute floods,
    long runs of `&` references, unclosed formatting elements (the adoption
    agency's worst case), huge tables (foster parenting). Their time must
@@ -2130,34 +2032,9 @@ what they return.
 
 ## Verification
 
-| Tier | Oracle | Where |
-|---|---|---|
-| 0 | html5lib tokenizer suite | `vendor/html5lib-tests/tokenizer` |
-| 1 | WPT tree construction, ratchet baseline | `test/conformance.test.ts` |
-| 2 | Differential vs parse5 (fast-check) | `test/differential.test.ts` |
-| 3 | Browser oracle: tree equality in Chromium/Firefox/WebKit | `fuzz/browser-oracle.ts` |
-| 3 | Browser deep-nesting behavior vs ours | `fuzz/depth-probe.ts` |
-| 4 | Execution oracle: safe output never executes in Chromium/Firefox/WebKit (innerHTML and page source) | `fuzz/xss-oracle.ts` (`pnpm fuzz:xss`) |
-| 1 | WPT sanitizer-api through the public API, ratchet baseline | `test/sanitizer-api-wpt.test.ts`, `test/sanitizer-api-html.test.ts` |
-| 2 | Public API properties: idempotence, stable reparse, nothing "remove unsafe" removes, URL/style policies by the WHATWG `URL` parser | `test/api-properties.test.ts` |
-| 0 | CSS: css-parsing-tests and WPT css-syntax (ported), ratchet baselines | `test/css-parsing-tests.test.ts`, `test/css-wpt.test.ts` |
-| 2 | CSS properties: re-tokenization round trip, filter idempotence, URL schemes by the WHATWG parser, injection regressions | `test/css.test.ts` |
-| 3 | CSS browser oracle: `element.style` vs ours, and our filter output read back | `fuzz/css-oracle.ts` |
-| — | Speed: public API per corpus case vs. reference scores, gated in CI | `bench/run.ts --check`, `bench/speed-check.ts` |
-| — | Complexity: hostile inputs at N, 2N, 4N scale linearly, ratchet list of known super-linear cases | `bench/complexity.ts`, `bench/complexity-known.json` |
-| — | Memory: allocation per call, leaks, retention, footprint, gated in CI | `bench/memory.ts` |
-
-Profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
-
-CI (`.github/workflows/ci.yml`), on every PR and push: `typecheck`, `test`,
-`build`; the three gates (`bench:memory --check`, `bench --check`,
-`bench:complexity --check`); and short runs of `fuzz:browser`, `fuzz:css`
-(5,000 each, `--skip-known`) and `fuzz:xss` (1,000) with fixed seeds, each
-in Chromium, Firefox and WebKit (Playwright 1.56.1: Chromium 141, Firefox
-142, WebKit 26; about a minute in all). Nightly the same oracles run with
-random seeds (printed in the log) and longer budgets (100,000, 100,000,
-10,000); findings are uploaded as an artifact. `--skip-known` applies each
-engine's own list of documented deviations.
+The gates, what each proves, what CI runs and the known-failure lists are
+in [`GATES.md`](GATES.md). This section holds how the gates measure and
+what the oracles found.
 
 ### Speed and complexity gates
 
@@ -2185,8 +2062,8 @@ machine, `pnpm bench --check --update-baseline` and commit the file.
 
 **Complexity (`pnpm bench:complexity --check`, ~1 min).** About 60 hostile
 inputs (`CASES` in `bench/complexity.ts`), each through
-`sanitize()` and, where the parser does the work, the
-`pure-sanity/parser` `parseFragment` (the CSS cases through a sanitizer
+`sanitize()` and, where the parser does the work, the internal
+parser's `parseFragment` (`src/parser-entry.ts`) (the CSS cases through a sanitizer
 with a `style` rule): scope checks under deep nesting (`<li>`, `<p>`,
 `</p>`, `<button>`, headings, table scope in a cell, "any other end tag"),
 deep nesting, the adoption agency, `<a>`/`<nobr>`, Noah's Ark, foster

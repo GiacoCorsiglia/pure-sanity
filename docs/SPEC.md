@@ -35,7 +35,8 @@ sanitize(input, { context: 'tr' })
 This document is **normative**: together with the specs it references, it
 determines everything the library does, so that the library could be
 reimplemented from it alone and behave the same. Performance and
-implementation details are out of scope (see `docs/ARCHITECTURE.md`). The
+implementation details are out of scope (see `docs/ARCHITECTURE.md`), and
+so is how conformance is checked (`docs/GATES.md`). The
 section "Ecosystem compatibility" is informative.
 
 Contents: [The specs](#the-specs) · [API](#api) · [Context](#context) ·
@@ -739,20 +740,15 @@ the round-trip check.
 
 ### Known test differences
 
-The conformance suites (see "The specs") pass except in these categories,
-each a consequence of a rule above. The exact cases, each with its reason,
-are listed in `test/baseline/*.json`, which the test suite checks: a case
-leaving or joining a category fails the build until the baseline is
-reviewed.
-
-| Suite | Category | Why |
-|---|---|---|
-| WPT `sanitizer-api` | Trees no HTML string can produce | The round-trip check returns `''` (§1) |
-| | Processing instructions | Never output (§2) |
-| | `Document.parseHTML`, `appendHTML` and friends | DOM-only, not provided (§1) |
-| html5lib tree construction | Scripted cases | Need script execution (§1) |
-| SimonSapin/css-parsing-tests | Tokenization and parsing cases | The suite predates the current CSS Syntax draft |
-| WPT `css/css-syntax` | `unicode-range` split by comments | WPT tests the older grammar |
+The conformance suites (see "The specs") pass except where a rule above
+makes the output differ (trees no HTML string can produce, processing
+instructions, the DOM-only methods, scripted parsing cases), where a suite
+predates the spec revision we follow (CSS Syntax), or where the vendored
+WPT copy lags whatwg/html (the built-in default config). Each category,
+its reason and the files holding the exact cases are listed in
+[`GATES.md`](GATES.md), "Known failures and skips"; the test suite checks
+those lists, so a case leaving or joining a category fails the build until
+the list is reviewed.
 
 ## Platform
 

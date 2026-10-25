@@ -13,8 +13,8 @@
 // - The published dist/index.d.ts is generated from this file alone
 //   (tsdown.config.ts), doc comments included.
 //
-// It is the one thing a rewrite must not change (docs/REWRITE.md). Change it
-// only on purpose, together with docs/SPEC.md.
+// It is the one thing a rewrite must not change (docs/ARCHITECTURE.md,
+// "Rewriting"). Change it only on purpose, together with docs/SPEC.md.
 //
 // Declarations only: this module has no runtime code. Import it with
 // `import type`. The package exports exactly five names: `Sanitizer`,

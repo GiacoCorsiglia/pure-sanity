@@ -739,15 +739,20 @@ the round-trip check.
 
 ### Known test differences
 
-| Suite | Not passing | Why |
+The conformance suites (see "The specs") pass except in these categories,
+each a consequence of a rule above. The exact cases, each with its reason,
+are listed in `test/baseline/*.json`, which the test suite checks: a case
+leaving or joining a category fails the build until the baseline is
+reviewed.
+
+| Suite | Category | Why |
 |---|---|---|
-| WPT `sanitizer-api` | 11 runs | Trees no HTML string can produce: `''` (§1) |
-| | 11 runs | Processing instructions are never output (§2) |
-| | 7 tests | `Document.parseHTML`, `appendHTML` and friends: not provided (§1) |
-| | 1 test | Default config: the spec lists a MathML `a` this WPT copy predates |
-| html5lib tree construction | 6 | Need script execution (§1) |
-| SimonSapin/css-parsing-tests | 20 | The suite predates the current CSS Syntax draft |
-| WPT `css/css-syntax` | 6 | `unicode-range` split by comments: WPT tests the older grammar |
+| WPT `sanitizer-api` | Trees no HTML string can produce | The round-trip check returns `''` (§1) |
+| | Processing instructions | Never output (§2) |
+| | `Document.parseHTML`, `appendHTML` and friends | DOM-only, not provided (§1) |
+| html5lib tree construction | Scripted cases | Need script execution (§1) |
+| SimonSapin/css-parsing-tests | Tokenization and parsing cases | The suite predates the current CSS Syntax draft |
+| WPT `css/css-syntax` | `unicode-range` split by comments | WPT tests the older grammar |
 
 ## Platform
 

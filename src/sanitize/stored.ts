@@ -17,7 +17,11 @@ import {
   nameKey, prepareAttribute, prepareConfig, prepareElement, prepareName, preparePI, safeRule, safeUrls, unsafeSet,
 } from './extensions.ts'
 import { NOT_EVENT_HANDLERS } from './constants.ts'
-import type { UrlPolicy, ValueRule } from '../api.ts'
+import type * as Api from '../api.ts'
+
+// The validated forms: every list an array.
+type UrlPolicy = Api.WithArrays<Api.UrlPolicy>
+type ValueRule = Api.WithArrays<Api.ValueRule>
 
 export interface StoredAttribute extends CanonicalName {
   $value?: ValueRule

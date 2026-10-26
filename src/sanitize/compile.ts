@@ -47,7 +47,12 @@ import {
   PatternSet, URL_ATTRIBUTES, UrlChecker, UrlKind, nameKey, normalizeUrlWhitespace, srcsetAllowed, urlListAllowed,
   type ElementExtensions, type PreparedExtensions,
 } from './extensions.ts'
-import type { StylePolicy, UrlPolicy, ValueRule } from '../api.ts'
+import type * as Api from '../api.ts'
+
+// The validated forms: every list an array.
+type StylePolicy = Api.WithArrays<Api.StylePolicy>
+type UrlPolicy = Api.WithArrays<Api.UrlPolicy>
+type ValueRule = Api.WithArrays<Api.ValueRule>
 
 const TAG_COUNT = TAG_NAMES.length
 const HTML = NamespaceId.HTML

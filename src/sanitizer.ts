@@ -26,7 +26,7 @@ import {
 // The public types, and the documentation of everything exported here, are
 // in ./api.ts (normative); ./index.ts checks that this module matches it.
 import type {
-  SanitizerAttribute, SanitizerElementWithAttributes, SanitizeOptions, SanitizerConfig, SanitizerElement, SanitizerPI,
+  SanitizerAttribute, SanitizerElementWithAttributes, SanitizeOptions, SanitizerConfig, SanitizerElement, SanitizerPI, WithArrays,
 } from './api.ts'
 
 // ---- Shared state ----
@@ -158,8 +158,8 @@ export class Sanitizer {
     this.#config = storeConfig(v, true)
   }
 
-  get(): SanitizerConfig {
-    return exportConfig(this.#config ?? builtinDefault()) as SanitizerConfig
+  get(): WithArrays<SanitizerConfig> {
+    return exportConfig(this.#config ?? builtinDefault()) as WithArrays<SanitizerConfig>
   }
 
   // In remove-list mode, $setAttributes has no entry to live on: false, as the spec's "not supported".

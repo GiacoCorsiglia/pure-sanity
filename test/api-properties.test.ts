@@ -208,7 +208,7 @@ function oracleAllows(p: UrlPolicy, value: string): boolean {
   }
   // A portless entry needs an empty port; one with a port, that port or the scheme's default.
   const defaultPort = (u: URL) => ({ 'http:': '80', 'https:': '443', 'ws:': '80', 'wss:': '443', 'ftp:': '21' } as Record<string, string>)[u.protocol] ?? ''
-  const hostOk = (hosts: true | boolean | string[], u: URL) => typeof hosts === 'boolean' ? hosts : u.hostname !== '' && hosts.some((entry) => {
+  const hostOk = (hosts: boolean | readonly string[], u: URL) => typeof hosts === 'boolean' ? hosts : u.hostname !== '' && hosts.some((entry) => {
     const [h, port = ''] = entry.split(':') as [string, string?]
     if (port === '' ? u.port !== '' : (u.port || defaultPort(u)) !== port) return false
     return h.startsWith('*.') ? u.hostname.endsWith(h.slice(1)) && u.hostname.length > h.length - 1 : u.hostname === h

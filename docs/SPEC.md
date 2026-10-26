@@ -101,6 +101,12 @@ In short:
   `javascriptURLs`), plus the extensions `$urls` and `$onAttributes` at the
   top, `$value` on attribute entries and `$setAttributes` on element
   entries (see "Extensions").
+- **Types match TypeScript's DOM types (`lib.dom.d.ts`), except that
+  lists widen to `readonly T[]`** (so `as const` lists work); `get()`
+  returns mutable arrays, as there. The runtime accepts more than the
+  types say, as WebIDL does: any iterable object as a list, and another
+  `Sanitizer` as the constructor's argument (see "Recognizing a
+  sanitizer").
 
 ### `Sanitizer`
 

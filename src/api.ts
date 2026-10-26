@@ -26,6 +26,23 @@
 // declaration whose doc comment holds the internal tag, so write that tag
 // nowhere else in this file; test/api-types.test.ts checks.)
 
+// ---- Lists ----
+
+/**
+ * A list in a config or modifier argument: an array, as in TypeScript's DOM
+ * types, or a readonly array (so `as const` lists work). At runtime any
+ * iterable object is accepted, as WebIDL converts a sequence.
+ */
+type List<T> = readonly T[]
+
+/**
+ * A config type with every list a mutable array, as `get()` returns it (a
+ * fresh copy, as WebIDL converts a returned sequence).
+ */
+type WithArrays<T> = T extends string | number | boolean | null | undefined ? T
+  : T extends readonly (infer U)[] ? WithArrays<U>[]
+  : { -readonly [K in keyof T]: WithArrays<T[K]> }
+
 // ---- Entries ----
 
 /**
@@ -105,9 +122,9 @@ interface SanitizerElementNamespaceWithAttributes extends SanitizerElementNamesp
    * Attributes allowed on this element, in addition to the global ones.
    * Entries may carry a `$value` rule for this element only.
    */
-  attributes?: SanitizerAttribute[]
+  attributes?: List<SanitizerAttribute>
   /** Attributes removed from this element. */
-  removeAttributes?: SanitizerAttribute[]
+  removeAttributes?: List<SanitizerAttribute>
   /**
    * Extension: attributes to set on every kept element of this name,
    * after filtering (docs/SPEC.md, "`$setAttributes`: attributes to set").
@@ -173,7 +190,7 @@ type Pattern = string
  * @example
  * ['example.com', '*.example.com', 'localhost:8080']
  */
-type HostList = string[]
+type HostList = List<string>
 
 /**
  * A URL policy: which URL values to keep (docs/SPEC.md, "`$urls`: a URL
@@ -252,7 +269,7 @@ interface StylePolicy {
    * or custom properties (`--x`); anything else throws a `TypeError`.
    * Required.
    */
-  properties: string[] | Record<string, Pattern[]>
+  properties: List<string> | Record<string, List<Pattern>>
   /**
    * URL policy for `url()`, `image-set()`, … in values. Default: `$urls`;
    * with neither, the policy `{}` (any scheme but `javascript`, relative
@@ -276,13 +293,13 @@ interface StylePolicy {
  */
 type ValueRule =
   /** Keep the attribute only if its whole value matches one of `allow`. */
-  | { type: 'exact'; allow: Pattern[] }
+  | { type: 'exact'; allow: List<Pattern> }
   /**
    * A space-separated token list (`class`, `rel`, …): keep the tokens
    * matching one of `allow`, joined by single spaces; remove the attribute
    * if none is left.
    */
-  | { type: 'tokens'; allow: Pattern[] }
+  | { type: 'tokens'; allow: List<Pattern> }
   /**
    * The value is one URL under this policy (whitespace-normalized as under
    * `$urls`; on the list attributes, each URL), which replaces `$urls` for this
@@ -327,15 +344,15 @@ type ValueRule =
 export interface SanitizerConfig {
   // ---- WHATWG SanitizerConfig ----
   /** Elements to keep; all others are removed with their content (unless replaced with their children). */
-  elements?: SanitizerElementWithAttributes[]
+  elements?: List<SanitizerElementWithAttributes>
   /** Elements to remove with their content; all others are kept. */
-  removeElements?: SanitizerElement[]
+  removeElements?: List<SanitizerElement>
   /** Elements to replace with their children (the element goes, its content stays). */
-  replaceWithChildrenElements?: SanitizerElement[]
+  replaceWithChildrenElements?: List<SanitizerElement>
   /** Attributes to keep on every element (in addition to per-element ones); all others are removed. */
-  attributes?: SanitizerAttribute[]
+  attributes?: List<SanitizerAttribute>
   /** Attributes to remove from every element; all others are kept. */
-  removeAttributes?: SanitizerAttribute[]
+  removeAttributes?: List<SanitizerAttribute>
   /**
    * Keep comments. Unset: the spec's defaults, `false` for a dictionary
    * passed to `sanitize()`, `true` (permissive) for `new Sanitizer(config)`
@@ -350,9 +367,9 @@ export interface SanitizerConfig {
    */
   dataAttributes?: boolean
   /** Accepted and validated; processing instructions are still never output. */
-  processingInstructions?: SanitizerPI[]
+  processingInstructions?: List<SanitizerPI>
   /** Accepted and validated; processing instructions are never output anyway. */
-  removeProcessingInstructions?: SanitizerPI[]
+  removeProcessingInstructions?: List<SanitizerPI>
   /**
    * Keep `javascript:` URLs in navigating attributes. Honored by
    * `sanitizeUnsafe()` only, as in the spec: `sanitize()` always removes them.
@@ -510,7 +527,7 @@ export declare class Sanitizer {
    * canonical hosts). A fresh deep copy: `new Sanitizer(s.get())` has the
    * same configuration as `s`.
    */
-  get(): SanitizerConfig
+  get(): WithArrays<SanitizerConfig>
   /**
    * Allows an element, replacing its existing entry (per-element lists and
    * `$setAttributes` included). In remove-list mode (no `elements` list), an
@@ -636,6 +653,6 @@ export declare function sanitizeUnsafe(html: string, options?: SanitizeOptions):
  * exports only the five names above.
  */
 export type {
-  HostList, Pattern, SanitizerAttribute, SanitizerAttributeNamespace, SanitizerElementWithAttributes, SanitizerElementNamespace, SanitizerElementNamespaceWithAttributes, SanitizerElement, SanitizerPI, StylePolicy,
-  UrlPolicy, ValueRule,
+  HostList, List, Pattern, SanitizerAttribute, SanitizerAttributeNamespace, SanitizerElementWithAttributes, SanitizerElementNamespace, SanitizerElementNamespaceWithAttributes, SanitizerElement, SanitizerPI, StylePolicy,
+  UrlPolicy, ValueRule, WithArrays,
 }

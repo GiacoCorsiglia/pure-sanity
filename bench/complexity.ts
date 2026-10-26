@@ -124,7 +124,10 @@ const CASES: { name: string; n: number; make: (n: number) => string; targets: Ta
   // Inherent to the spec (N² nodes, R10). From N ≈ 350 the node budget stops
   // the parse (RangeError), so the nodes are bounded; what stays super-linear
   // is Noah's Ark's scan on the N distinct <b> pushes (as in "Noah's Ark: N distinct <b>").
-  { name: 'reconstruction: N <b c=i> reopened in N <div>s (inherent)', n: 200, make: (n) => '<div>' + Array.from({ length: n }, (_, i) => `<b c=${i}>`).join('') + '</div>' + rep('<div>x</div>', n), targets: ['parseFragment'] },
+  // The shared attributes before c=i make each Noah's Ark comparison cost
+  // more than the budget-bounded reconstruction, which otherwise dilutes the
+  // exponent into the 1.4–1.7 gap (CI measured 1.58).
+  { name: 'reconstruction: N <b c=i> reopened in N <div>s (inherent)', n: 200, make: (n) => '<div>' + Array.from({ length: n }, (_, i) => `<b d e f g h c=${i}>`).join('') + '</div>' + rep('<div>x</div>', n), targets: ['parseFragment'] },
   { name: '<option> under <select> and N <div>', n: 1_000, make: (n) => '<select>' + rep('<div>', n) + rep('<option>x', n), targets: ['parseFragment'] },
   { name: 'N <html a_i> (attribute merge)', n: 1_000, make: (n) => Array.from({ length: n }, (_, i) => `<html a${i}=x>`).join(''), targets: ['sanitize', 'parseFragment'] },
   { name: 'N dropped elements (script/style)', n: 10_000, make: (n) => rep('<script>a</script><style>b</style>t', n), targets: ['sanitize'] },

@@ -466,7 +466,11 @@ describe('public API properties', () => {
       for (const html of inputs) {
         expect(sanitizeUnsafe(html, { sanitizer: s }), `${JSON.stringify(c)}\n${JSON.stringify(html)}`).toBe(sanitize(html, { sanitizer: s }))
       }
-    }), { numRuns: NUM_RUNS })
+    }), {
+      numRuns: NUM_RUNS,
+      // Random configs keep an unlisted on* attribute only now and then; this one always does.
+      examples: [[{ removeElements: ['base'], $onAttributes: true }, ['<p onfoo="alert(1)">x</p>']]],
+    })
     expect(unlistedOn, 'inputs with unlisted on* attributes that the config kept before removeUnsafe()').toBeGreaterThan(0)
   }, 120_000)
 

@@ -276,8 +276,8 @@ function codeBytes(): number {
 async function leak(task: Extract<Task, { kind: 'leak' }>): Promise<LeakResult> {
   const fn = await loadImpl(task.impl)
   const fc = (await import('fast-check')).default
-  const { htmlArbitrary } = await import('../test/support/html-arbitrary.ts')
-  const { cssArbitrary } = await import('../test/support/css-arbitrary.ts')
+  const { htmlArbitrary } = await import('./html-arbitrary.ts')
+  const { cssArbitrary } = await import('./css-arbitrary.ts')
   const inputs = (
     isCss(implByName(task.impl).kind)
       ? [...CSS_CORPUS.filter((c) => c.css.length < 100_000).map((c) => c.css), ...fc.sample(cssArbitrary, { numRuns: task.generated, seed: task.seed })]

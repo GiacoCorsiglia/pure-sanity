@@ -1,4 +1,5 @@
 node_modules/
 dist/
-fuzz/findings/
+oracles/findings/
+.cache/
 .claude/worktrees/

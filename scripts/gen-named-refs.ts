@@ -1,4 +1,4 @@
-// Generates src/tokenizer/named-refs.ts: the WHATWG named character
+// Generates src/implementation/tokenizer/named-refs.ts: the WHATWG named character
 // references as a trie in typed arrays.
 //   node --experimental-strip-types scripts/gen-named-refs.ts
 //
@@ -119,5 +119,5 @@ export const VALUES: string = ${lit(valueUnits)}
   }
 }
 `
-writeFileSync(new URL('../src/tokenizer/named-refs.ts', import.meta.url), out)
+writeFileSync(new URL('../src/implementation/tokenizer/named-refs.ts', import.meta.url), out)
 console.log(`${count} references, ${order.length} nodes, ${values.length} value units, max fan-out ${maxCount}`)

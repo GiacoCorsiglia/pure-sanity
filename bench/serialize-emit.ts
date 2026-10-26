@@ -8,9 +8,9 @@
 //   node --experimental-strip-types --no-warnings bench/serialize-emit.ts
 // Results are in docs/ARCHITECTURE.md ("Serializer").
 
-import { parseFragment } from '../src/parser.ts'
-import { ATTR_STRIDE, ATTR_VALUE_IN_BUF, NodeFlag, NodeKind, type Tree } from '../src/tree/arena.ts'
-import { TAG_NAMES } from '../src/tokenizer/tag-ids.ts'
+import { parseFragment } from '../src/implementation/parser.ts'
+import { ATTR_STRIDE, ATTR_VALUE_IN_BUF, NodeFlag, NodeKind, type Tree } from '../src/implementation/tree/arena.ts'
+import { TAG_NAMES } from '../src/implementation/tokenizer/tag-ids.ts'
 import { CORPUS } from './corpus.ts'
 
 const ESC: Record<number, string> = { 0x26: '&amp;', 0xa0: '&nbsp;', 0x3c: '&lt;', 0x3e: '&gt;', 0x22: '&quot;' }

@@ -176,13 +176,11 @@ the result is that element's children, serialized as described under
 "Output" below. Both functions run the spec's ["get a sanitizer config
 from options"](https://html.spec.whatwg.org/#get-a-sanitizer-config-from-options)
 with *safe* = true and false respectively, then the steps of ["filter and
-set HTML"](https://html.spec.whatwg.org/#set-and-filter-html). The
-result is as if the input were parsed with no sanitizer and the parsed
-children then filtered: filtering never changes how the input parses
-(WPT's `sanitizer-in-adoption-agency` and Noah's Ark tests: a removed
-attribute still counts where the parser compares elements). Whether an
-implementation filters during tree construction or afterwards is not
-specified:
+set HTML"](https://html.spec.whatwg.org/#set-and-filter-html):
+the sanitizer runs during parsing, through the pinned parser's tree
+construction (each element and attribute is filtered as it is inserted),
+as the spec's algorithm requires; it is never a filter over a finished
+tree:
 
 | `options.sanitizer` | `sanitize` | `sanitizeUnsafe` |
 |---|---|---|

@@ -84,7 +84,9 @@ for contract tests.
    the list is reviewed.
 5. **Nothing passes by running nothing.** A test file, suite, generator or
    oracle that checks zero cases, or fewer than recorded, fails. `.skip`,
-   `.todo` and `.only` are not allowed in contract tests.
+   `.todo` and `.only` are not allowed in contract tests. `pnpm test` uses
+   a small custom node:test reporter that counts tests per file and
+   enforces both.
 6. **Reproducible.** Every randomized test takes a seed and prints it on
    failure. Runs on pull requests use fixed seeds.
 
@@ -137,9 +139,17 @@ would pass while `sanitize()` is wrong. Two checks rule that out:
 
 - **Wiring.** `test/meta/wiring.test.ts` walks the import graphs: every
   module reachable from `src/parser.ts` is also reachable from
-  `src/index.ts`, except modules named `*.observe.ts`, which only convert
-  a result to a suite's format and are imported by nothing else. Neither
-  graph reaches a package dependency.
+  `src/index.ts`, except modules named `*.observe.ts`, which convert a
+  result to a suite's format, are imported only by `src/parser.ts`, and
+  themselves import only modules `src/index.ts` reaches. Neither graph
+  reaches a package dependency, and no module under `src/` uses dynamic
+  `import()`.
+- **Same code.** A module reachable from both entries could still hold
+  a second parser that only the seam calls. So the parser suites and the
+  public-API suites run once more with Node's test coverage, and every
+  function under `src/implementation/` that the parser suites execute must
+  also be executed by the public-API suites (the `*.observe.ts` modules
+  aside).
 - **Agreement.** `sanitizeUnsafe(x, { context })` with no sanitizer is the
   product's own parse and serialize. The *content* property (below)
   checks, over generated input, that reparsing that output through
@@ -199,14 +209,22 @@ fetched copies; nothing third-party is committed.
 
 Comparing trees: an expected tree and ours are compared as dumps
 (`parseHtmlFragment`'s format). Where SPEC's output differs from the spec's
-on purpose, both dumps first go through one normalizer,
-`test/support/spec-normalize.ts`, each of whose steps cites the SPEC
-rule it applies: SPEC "Deviations" §1's round-trip equality (adjacent text
-merged, `<template>` `for` attributes and the reparsed children of
-`<selectedcontent>` ignored), the §1 and §2 serializer rules (dropped
-processing instructions, comments that wouldn't tokenize back, raw text
-that could end its element, elements in the wrong namespace) and §3's depth
-limit.
+on purpose, the **expected** dump goes through one normalizer,
+`test/support/spec-normalize.ts`, which applies what SPEC does to output
+and cites the rule for each step:
+
+- every §1 and §2 serializer rule: dropped processing instructions,
+  comments that wouldn't tokenize back, text-only elements keeping only
+  their text, raw text that could end its element, elements in the wrong
+  namespace, `<plaintext>` ending the output, raw-text elements under
+  `select`, and the rest of §2's elements written their own way;
+- §3's depth limit, counting a template's contents as its children (the
+  dump's `content` line is not a level).
+
+The **actual** side (our output, reparsed) is never normalized, so an
+implementation that skips one of these rules fails. The only differences
+allowed there are the ones §1's round-trip equality allows: adjacent text
+nodes merged, and the reparsed children of `<selectedcontent>` ignored.
 
 - **Tokenizer** (`*.test` files): every test, in each of its
   `initialStates`, honoring `doubleEscaped` and `lastStartTag`, compared
@@ -217,41 +235,55 @@ limit.
 - **Tree construction** (`.dat` files): every case, with scripting on and
   off unless the case says `#script-on` or `#script-off`, through
   `parseHtmlDocument` or `parseHtmlFragment`, compared to `#document`
-  exactly. The `#document-fragment` cases in an HTML context also run
-  through `sanitizeUnsafe()`, scripting on only, with the context mapped
-  as SPEC "Context" says (an element not in the list parses like `body`,
-  so it maps to `'body'`; SVG and MathML contexts are not supported and are
-  skipped). The output, reparsed through `parseHtmlFragment`, must equal
-  `#document` after normalization.
-- **Sanitizer API, `.dat` files**: every case through the public API. The
-  function follows the file: `sethtml-unsafety` and `sethtmlunsafe-*` use
-  `sanitizeUnsafe()`, the rest `sanitize()`. The config is the case's
-  `#config` (absent: no `sanitizer` option). The context is the case's
-  `#document-fragment` mapped as above, and `'body'` when there is none
-  (the files' default, `div`, parses like `body`). In `.sub.dat` files,
-  `{{host}}` is replaced as WPT's server would. The output, reparsed through
-  `parseHtmlFragment`, must equal `#document` after normalization.
+  exactly. The `#document-fragment` cases also run through
+  `sanitizeUnsafe()`, scripting on only, when their context is one of
+  SPEC's 17 or an element SPEC "Context" says parses exactly like `body`
+  (which maps to `'body'`). The other contexts are skipped with SPEC's
+  reason: SVG and MathML, and the HTML elements SPEC leaves out because
+  they don't parse like `body` (`style`, `xmp`, `plaintext`, `frameset`
+  and the like). The output, reparsed through `parseHtmlFragment`, must
+  equal the normalized `#document`, unless the expected tree is one no
+  string can produce (see the content property), where the output must be
+  `''` or a fixed point.
+- **Sanitizer API, `.dat` files**: every case through the public API,
+  read as WPT's own harness reads it:
+  - The function is the case's `#method` (`setHTML` → `sanitize()`,
+    `setHTMLUnsafe` → `sanitizeUnsafe()`), defaulting by file as WPT's
+    harness does.
+  - The config is the case's `#config`. When it is absent, or doesn't
+    parse as JSON, there is no `sanitizer` option, as in WPT.
+  - A case with `#error` must throw that error.
+  - The context is the case's `#document-fragment`, mapped as above, and
+    `'body'` when there is none (the files' default, `div`, parses like
+    `body`).
+  - In `.sub.dat` files, `{{host}}` is replaced as WPT's server would.
+
+  The output, reparsed through `parseHtmlFragment`, must equal the
+  normalized `#document`.
 - **Sanitizer API, `.html` files**: their testharness scripts run as
   written, in Node, against a small shim (`test/support/wpt-shim.ts`)
   that provides `test`, `assert_*` and `Sanitizer`, and maps
   `element.setHTML(html, options)` and `setHTMLUnsafe` to `sanitize()` and
   `sanitizeUnsafe()` with the element as the context. A test the shim
   can't run (it needs a live DOM, a document or Trusted Types) fails, and
-  is listed in the baseline with its reason. No WPT test is ported by
-  hand; what such a test checks is covered by a spec test instead, which
-  names the WPT file.
+  is listed in the baseline with its reason. An `.html` file that only
+  loads a `.dat` file into a live DOM is skipped with the reason "run
+  through its `.dat` file". No WPT test is ported by hand; what such a
+  test checks is covered by a spec test instead, which names the WPT file.
 - **CSS, css-parsing-tests**: `component_value_list`,
   `one_component_value`, `declaration_list` and `one_declaration` through
   the CSS parser functions, compared exactly (the suite's own error
-  entries included). The stylesheet, rule, byte-decoding and An+B files are
-  out of scope (SPEC "Deviations" §4: only `style` values are parsed), and
+  entries included). The block-contents, stylesheet, rule, byte-decoding
+  and An+B files are out of scope (SPEC "Deviations" §4: only `style` values are parsed), and
   skipped with that reason.
 - **CSS, WPT `css/css-syntax`**: the testharness scripts run through the
   same shim, extended with a minimal CSSOM: an element's `style` holds the
   declarations `parseCssDeclarationList` gives, and reads them back as
   SPEC §4's canonical value, obtained through `sanitize()` with a `style`
   rule. Tests that need stylesheets, selectors, property grammars or
-  `var()` substitution fail and are baselined with their reason.
+  `var()` substitution fail and are baselined with their reason, as are
+  the `serialize-*` tests where CSSOM's serialization differs from our
+  canonical value.
 
 ### Following upstream
 
@@ -335,9 +367,16 @@ these, each citing the SPEC text it checks:
 
 - **Content** (SPEC "`sanitize` and `sanitizeUnsafe`", "Deviations" §1–§3):
   with no sanitizer, reparsing `sanitizeUnsafe(x)` through
-  `parseHtmlFragment` gives the tree `parseHtmlFragment` gives for `x`,
-  after normalization. This is what catches a serializer that loses
-  content, and it ties the seam to the product (above).
+  `parseHtmlFragment` gives the normalized tree `parseHtmlFragment` gives
+  for `x`. This catches a serializer that loses content, and it ties the
+  seam to the product (above). Some parses can't be written as any string
+  (`<form><div></form><form><input>` nests forms; `<a><table><a>x`), so
+  the property applies when the tree is representable. A test-side
+  serializer (`test/support/serialize-dump.ts`, the spec's fragment
+  serialization over dumps) writes the expected tree, and the tree is
+  representable when that string parses back to it. For unrepresentable
+  trees, and inputs over the node budget, the output must be `''` or a
+  fixed point, as the round-trip property checks.
 - **Round trip** (SPEC "Deviations" §1): for any config, the output `o` of
   `sanitize` or `sanitizeUnsafe` satisfies `sanitizeUnsafe(o) === o` in
   the same context: it parses back to a tree that serializes to itself.
@@ -346,7 +385,7 @@ these, each citing the SPEC text it checks:
   in `test/support/`. The exceptions are attributes that `$setAttributes`
   adds (allowed by the element entry, and exempt from `$urls`). No URL
   attribute holds a URL the config rejects.
-- **Idempotence** (derived from the two above, so not stated in SPEC):
+- **Idempotence** (not stated in SPEC; it follows from the design):
   `sanitize(sanitize(x)) === sanitize(x)` with the same config and context.
 - **Safe is unsafe after "remove unsafe"** (SPEC "`sanitize` and
   `sanitizeUnsafe`"): for a `Sanitizer` `s`, `sanitize(h, { sanitizer: s })`
@@ -356,10 +395,16 @@ these, each citing the SPEC text it checks:
   also after the config has gone through JSON and `structuredClone`.
 - **Equivalent contexts** (SPEC "Context"): `td`, `th` and `caption` give the
   same output as `body`.
-- **WebIDL conversion** (SPEC "API"): equivalent configs give the same
-  result. Lists as arrays or other iterables, members own or inherited,
-  configs as plain objects or class instances, and `null` and `{}` all
-  count as equivalent.
+- **WebIDL conversion** (SPEC "API", "Types"): equivalent configs give
+  the same result, at the positions where SPEC makes them equivalent.
+  - Lists can be arrays or other iterables.
+  - The config, `$urls` and `$value` dictionaries can be plain objects or
+    class instances, with members own or inherited, and `null` counts as
+    `{}` for them.
+  - The `$` maps (`$setAttributes`, `schemes`, the map form of
+    `properties`) are the exception. They read own enumerable keys only,
+    and a class instance or `null` there must throw, as SPEC says. Spec
+    tests cover these.
 - **Depth** (SPEC "Deviations" §3): no node in the output is deeper than
   256.
 - **CSS** (SPEC "Deviations" §4): filtered `style` values satisfy

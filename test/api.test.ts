@@ -1732,6 +1732,16 @@ const API_CONFIGS: [string, SanitizerConfig | undefined][] = [
   }],
 ]
 
+describe('legacy select parsing', () => {
+  test('raw text under a select is dropped, so a legacy parser cannot read it as markup', () => {
+    for (const m of [use({ removeElements: [] }), dict({ removeElements: [] })]) {
+      expect(m.sanitize('<select><xmp><input autofocus onfocus=alert(1)></xmp></select>')).toBe('<select></select>')
+      expect(m.sanitizeUnsafe('<select><style><input autofocus onfocus=alert(1)></style></select>')).toBe('<select></select>')
+      expect(m.sanitizeUnsafe('<option>a</option><xmp><img src=x onerror=alert(1)></xmp>', { context: 'select' })).toBe('<option>a</option>')
+    }
+  })
+})
+
 describe('mXSS regressions, public API', () => {
   for (const [name, config] of API_CONFIGS) {
     const s = use(config)

@@ -871,6 +871,12 @@ HTML fragments" at whatwg/html `de953a7`.
     is per text node.
   - `<plaintext>`: its text, then the output ends (no end tags, no later
     siblings; everything after it would be its text anyway).
+  - HTML `style xmp iframe noembed noframes plaintext` are dropped with
+    their text when the nearest emitted `select` or `template` ancestor
+    (or, with neither, the context) is a `select`: legacy "in select"
+    parsing ignores their start tags and reads the raw text as markup
+    (SPEC "Serializer rules"). Tracked with one in-select bit per stack
+    entry, so it is O(1) per element.
   - Comments that wouldn't tokenize back as one comment (`-->`, `--!>`, a
     leading `>` or `->`) are dropped; `commentRoundTrips` is checked against
     the tokenizer for every string of up to 6 units over `-<!>a`. (Only DOM

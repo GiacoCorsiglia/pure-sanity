@@ -311,6 +311,27 @@ describe('sanitize mode', () => {
     expect(san(html)).toBe('<select><button><selectedcontent></selectedcontent></button><option selected="">X</option></select>')
   })
 
+  test('raw text under a select is dropped: legacy "in select" parsing would read it as markup', () => {
+    // parse5 7 and pre-customizable-select browsers ignore these start tags
+    // in a select, so <select><xmp><img onerror></xmp> creates the img.
+    for (const tag of ['style', 'xmp', 'iframe', 'noembed', 'noframes']) {
+      expect(rt(`<select><${tag}><img></${tag}></select>`)).toBe(`<select><${tag}><img></${tag}></select>`)
+      expect(san(`<select><${tag}><img></${tag}></select>`)).toBe('<select></select>')
+      expect(san(`<select><div><b><${tag}>x</${tag}></b></div><option>o</option></select>`)).toBe('<select><div><b></b></div><option>o</option></select>')
+      // Foreign content in between doesn't help.
+      expect(san(`<select><svg><foreignObject><${tag}>x</${tag}></foreignObject></svg></select>`)).toBe('<select><svg><foreignObject></foreignObject></svg></select>')
+      // A template resets it, in both parsers; outside a select nothing changes.
+      expect(san(`<select><template><${tag}>x</${tag}></template></select>`)).toBe(`<select><template><${tag}>x</${tag}></template></select>`)
+      expect(san(`<template><select><${tag}>x</${tag}></select></template>`)).toBe('<template><select></select></template>')
+      expect(san(`<div><${tag}>x</${tag}></div>`)).toBe(`<div><${tag}>x</${tag}></div>`)
+      // A select context counts as a select.
+      expect(san(`<option>o</option><${tag}>x</${tag}>`, { parseContext: 'select', context: 'select' })).toBe('<option>o</option>')
+    }
+    expect(san('<select><plaintext><img>')).toBe('<select></select>')
+    // Legacy "in select" processes script with the "in head" rules: kept.
+    expect(san('<select><script>a</script></select>')).toBe('<select><script>a</script></select>')
+  })
+
   test('command is emitted childless (void in Chromium)', () => {
     expect(rt('<command>A<b>B</b></command>')).toBe('<command>A<b>B</b></command>')
     expect(san('<command>A<b>B</b></command>C')).toBe('<command></command>C')

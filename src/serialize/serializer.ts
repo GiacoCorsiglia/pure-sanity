@@ -33,6 +33,10 @@
 //     emitted, and a fragment parse has no appropriate end tag); noscript text only if it has no < & or CR (it must mean
 //     the same with scripting on and off);
 //   - <plaintext> ends the output: its text, then nothing (no end tags);
+//   - raw-text elements other than <script> are dropped when their nearest
+//     emitted <select> or <template> ancestor (or the context) is a
+//     <select>: a legacy "in select" parser ignores their start tags and
+//     parses their text as markup;
 //   - comments that wouldn't reparse as one comment are dropped;
 //   - nodes deeper than maxDepth (default 256) below the root are dropped
 //     with their descendants;
@@ -121,6 +125,8 @@ const RAW = 2
 const TEXT_ONLY = 4
 /** Sanitize mode: an extra leading LF. */
 const LEADING_LF = 8
+/** Sanitize mode: dropped under a select (legacy "in select" ignores the start tag; the raw text would become markup). */
+const LEGACY_SELECT_RAW = 16
 
 const PROPS = new Uint8Array(TAG_COUNT)
 const mark = (flag: number, names: string) => {
@@ -130,6 +136,8 @@ mark(VOID, 'area base br col embed hr img input link meta source track wbr basef
 mark(RAW, 'style script xmp iframe noembed noframes plaintext')
 mark(TEXT_ONLY, 'style script xmp iframe noembed noframes plaintext noscript textarea title')
 mark(LEADING_LF, 'pre textarea listing')
+// Not script: legacy "in select" processes it with the "in head" rules.
+mark(LEGACY_SELECT_RAW, 'style xmp iframe noembed noframes plaintext')
 
 /** SVG element local names by TagId (case adjustments applied). */
 const SVG_NAMES: readonly string[] = TAG_NAMES.map((n, id) => SVG_TAG_ADJUST.get(id) ?? n)
@@ -250,6 +258,8 @@ const RETAIN_LOG = 1 << 18
 export class Serializer {
   /** Open elements, 2 slots each: the node (negated: unwrapped, no end tag), and the parent to restore. */
   private stack: Int32Array = new Int32Array(128)
+  /** Per stack entry: the in-select state to restore when it closes. */
+  private selStack: Uint8Array = new Uint8Array(64)
 
   private t!: Tree
   private input = ''
@@ -312,14 +322,18 @@ export class Serializer {
 
     let node = opts.node ?? t.root
     let parent = 0
+    // Is the nearest emitted select or template ancestor (or the context) a select?
+    let inSelect = 0
     if (t.kind[node] === NodeKind.ELEMENT) {
       parent = node
+      if (t.ns[node] === HTML && t.tag[node] === T.SELECT) inSelect = 1
       if (t.ns[node] === HTML && (PROPS[t.tag[node]!]! & VOID) !== 0) return this.finish()
     } else {
       this.setContext(opts.context ?? null)
       if (this.ctxString !== null) {
         parent = CTX
         if (this.ctxNs === HTML && (PROPS[this.ctxTag]! & VOID) !== 0) return this.finish()
+        if (this.ctxNs === HTML && this.ctxTag === T.SELECT) inSelect = 1
         this.plain = san && this.ctxNs === HTML && (this.ctxTag === T.BODY || this.ctxTag === T.DIV)
       }
     }
@@ -330,6 +344,7 @@ export class Serializer {
     const flags = t.flags
     const next = t.nextSibling
     let stack: Int32Array = this.stack
+    let selStack: Uint8Array = this.selStack
     let sp = 0
     let depth = 0
     let n = t.firstChild[node]!
@@ -339,6 +354,7 @@ export class Serializer {
         sp -= 2
         const e = stack[sp]!
         parent = stack[sp + 1]!
+        inSelect = selStack[sp >> 1]!
         if (e > 0) {
           depth--
           if (san && t.tag[e] === T.PLAINTEXT && t.ns[e] === HTML) return this.finish()
@@ -371,22 +387,26 @@ export class Serializer {
       }
       if ((f & NodeFlag.SANITIZE_REPLACE) !== 0) {
         // Unwrap: walk the children with the same parent and depth.
-        if (sp + 2 > stack.length) stack = this.growStack()
+        if (sp + 2 > stack.length) {
+          stack = this.growStack()
+          selStack = this.selStack
+        }
         stack[sp] = -n
         stack[sp + 1] = parent
+        selStack[sp >> 1] = inSelect
         sp += 2
         const c = t.templateContents(n)
         n = t.firstChild[c !== 0 ? c : n]!
         continue
       }
-      if (depth >= maxDepth || (san && (this.textOnly(parent) || !this.nsAllowed(parent, n)))) {
+      const ns = t.ns[n]!
+      const props = ns === HTML ? PROPS[t.tag[n]!]! : 0
+      if (depth >= maxDepth || (san && (this.textOnly(parent) || !this.nsAllowed(parent, n) || (inSelect === 1 && (props & LEGACY_SELECT_RAW) !== 0)))) {
         n = next[n]!
         continue
       }
       if (this.plain && !this.plainStart(n, parent)) this.unplain()
       this.startTag(n)
-      const ns = t.ns[n]!
-      const props = ns === HTML ? PROPS[t.tag[n]!]! : 0
       if ((props & VOID) !== 0) {
         if (san) this.logPush(0)
         n = next[n]!
@@ -417,11 +437,19 @@ export class Serializer {
         n = next[n]!
         continue
       }
-      if (sp + 2 > stack.length) stack = this.growStack()
+      if (sp + 2 > stack.length) {
+        stack = this.growStack()
+        selStack = this.selStack
+      }
       stack[sp] = n
       stack[sp + 1] = parent
+      selStack[sp >> 1] = inSelect
       sp += 2
       depth++
+      if (ns === HTML) {
+        if (t.tag[n] === T.SELECT) inSelect = 1
+        else if (t.tag[n] === T.TEMPLATE) inSelect = 0
+      }
       if (this.plain) this.openCount[t.tag[n]!]!++
       parent = n
       n = first
@@ -540,6 +568,9 @@ export class Serializer {
   private growStack(): Int32Array {
     const g = new Int32Array(this.stack.length * 2)
     g.set(this.stack)
+    const sel = new Uint8Array(g.length >> 1)
+    sel.set(this.selStack)
+    this.selStack = sel
     return (this.stack = g)
   }
 

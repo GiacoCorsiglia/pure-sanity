@@ -617,6 +617,17 @@ ordinary input matches on the first pass.
   `face` or `size`, can't be children, except directly under a foreign
   context; everything else takes the parent's namespace.)
 - `<plaintext>`: its text, then the output ends.
+- `style`, `xmp`, `iframe`, `noembed`, `noframes` and `plaintext` are
+  dropped, with their text, when their nearest emitted `select` or
+  `template` ancestor is a `select`, or when they have neither and the
+  context is `select`. Parsers from before customizable `select`
+  (browsers and parse5 7, whose "in select" insertion mode ignores most
+  start tags) skip these start tags and parse the raw text as markup:
+  `<select><xmp><img onerror=…></xmp></select>` would create the `img`.
+  `script` is not affected (that mode parses it as in `head`), nor is
+  escaped text (`textarea`, `title`), and a `template` starts a mode of
+  its own in both parsers. This is a deviation for older readers: the
+  round trip, a modern parse, cannot detect it.
 
 **Not provided** (DOM-only): `Document.parseHTML` and `parseHTMLUnsafe`,
 `appendHTML` and the other insertion methods, declarative shadow roots,

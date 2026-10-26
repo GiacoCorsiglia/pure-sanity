@@ -565,9 +565,15 @@ export class CompiledSanitizer implements ParserSanitizer {
       if ((this.global[id]! & G_REMOVE) !== 0) return false
       if (this.dropOn && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on')) return false
     }
-    if (id !== 0 && id <= A_FORMACTION && !this.specValueAllowed(t, n, i, id)) return false
+    const specChecked = id !== 0 && id <= A_FORMACTION
+    if (specChecked && !this.specValueAllowed(t, n, i, id)) return false
     const x = this.ext
-    return x === null || x.check[id] === 0 || this.extensionsAllow(t, element, i, id, x)
+    if (x === null || x.check[id] === 0) return true
+    if (!this.extensionsAllow(t, element, i, id, x)) return false
+    // A value rule can rewrite the value (a tokens rule turns "safe
+    // javascript:x" into "javascript:x"): the spec's checks also hold for
+    // the value actually emitted.
+    return !specChecked || this.specValueAllowed(t, n, i, id)
   }
 
   /** The spec's value checks: navigating URL attributes, MathML href, animating URL attributes. */

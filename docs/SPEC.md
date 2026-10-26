@@ -432,6 +432,30 @@ other types are ignored.
 | `url` | the `UrlPolicy` members (`schemes`, `relative`, `schemeRelative`) | The value is one URL under this policy, whitespace-normalized as under `$urls` (on `srcset`, `imagesrcset`, `ping`, `archive` and `itemtype`, every URL in the list, in that attribute's syntax), which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
 | `style` | `properties`, `urls?`, `important?` | Only on `style` (else `TypeError`): filter the value as CSS declarations, below |
 
+**Order of the value checks.** An allowed attribute's value goes
+through these stages, each taking the previous stage's output; a stage
+that fails removes the attribute:
+
+1. The spec's checks ("remove unsafe" in `sanitize`, the `javascript:`
+   rule unless `javascriptURLs`, the SVG animation rule) on the parsed
+   value.
+2. The attribute's `$value` rule, if any. On `style` and the CSS
+   attributes listed under `$urls`, a `url` rule is applied as CSS: the
+   value goes through the CSS filter with every property allowed and the
+   rule's policy applied to every URL in it, as `$urls` would be; it is
+   never checked as one URL.
+3. `$urls`, unless the rule is a `url` rule (which replaced it) or a
+   `style` rule (whose `urls` replaced it inside the value). It checks the
+   rule's output: with `tokens` allowing `https://*` on `ping`,
+   `ping="javascript:x https://ok"` keeps `ping="https://ok"`.
+4. The checks of stage 1 again, on the value stage 3 emits. A rule that
+   only narrows can still create a value the spec removes: with `tokens`
+   allowing `javascript:*` on `href`, `href="safe javascript:alert(1)"`
+   becomes `javascript:alert(1)`, so the attribute is removed; an
+   `attributeName` a rule narrows to `href` is removed too.
+
+`$setAttributes` values are not part of this pipeline (below).
+
 **`style` rule.**
 
 ```ts

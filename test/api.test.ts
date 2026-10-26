@@ -1106,6 +1106,61 @@ describe('$value: tokens', () => {
   })
 })
 
+describe('the spec\'s value checks hold after a value rule rewrites the value', () => {
+  // A tokens rule can turn a safe value into an unsafe one; the javascript:
+  // and animated-href checks also apply to the emitted value.
+  const tokens = (allow: string[]) => ({ type: 'tokens' as const, allow })
+  const MATHML_NS = 'http://www.w3.org/1998/Math/MathML'
+  const cases: [element: string | { name: string; namespace: string }, attribute: string | { name: string; namespace: string }, html: string, empty: string][] = [
+    ['a', 'href', '<a href="safe javascript:alert(1)">x</a>', '<a>x</a>'],
+    ['area', 'href', '<area href="safe javascript:alert(1)">', '<area>'],
+    ['form', 'action', '<form action="safe javascript:alert(1)">x</form>', '<form>x</form>'],
+    ['button', 'formaction', '<button formaction="safe javascript:alert(1)">x</button>', '<button>x</button>'],
+    ['input', 'formaction', '<input formaction="safe javascript:alert(1)">', '<input>'],
+    [{ name: 'a', namespace: SVG_NS }, 'href', '<svg><a href="safe javascript:alert(1)">x</a></svg>', '<svg><a>x</a></svg>'],
+    [{ name: 'a', namespace: SVG_NS }, { name: 'href', namespace: XLINK_NS }, '<svg><a xlink:href="safe javascript:alert(1)">x</a></svg>', '<svg><a>x</a></svg>'],
+    [{ name: 'mi', namespace: MATHML_NS }, 'href', '<math><mi href="safe javascript:alert(1)">x</mi></math>', '<math><mi>x</mi></math>'],
+  ]
+  const wrappers: Record<string, { name: string; namespace: string }> = { '<svg>': { name: 'svg', namespace: SVG_NS }, '<math>': { name: 'math', namespace: MATHML_NS } }
+  for (const [element, attribute, html, empty] of cases) {
+    const outer = Object.entries(wrappers).filter(([tag]) => html.startsWith(tag)).map(([, e]) => e)
+    for (const $urls of [undefined, {}]) {
+      for (const where of ['global', 'element']) {
+        const rule = { ...(typeof attribute === 'string' ? { name: attribute } : attribute), $value: tokens(['javascript:*']) }
+        const c: SanitizerConfig = where === 'global'
+          ? { elements: [...outer, element], attributes: [rule], ...($urls ? { $urls } : {}) }
+          : { elements: [...outer, { ...(typeof element === 'string' ? { name: element } : element), attributes: [rule] }], attributes: [], ...($urls ? { $urls } : {}) }
+        test(`${html} (${where} rule${$urls ? ', $urls' : ''})`, () => {
+          for (const m of [use(c), dict(c)]) expect(m.sanitize(html)).toBe(empty)
+        })
+      }
+    }
+  }
+
+  test('sanitizeUnsafe() with javascriptURLs keeps the rewritten value', () => {
+    const c: SanitizerConfig = { elements: ['a'], attributes: [{ name: 'href', $value: tokens(['javascript:*']) }], javascriptURLs: true }
+    expect(use(c).sanitizeUnsafe('<a href="safe javascript:alert(1)">x</a>')).toBe('<a href="javascript:alert(1)">x</a>')
+    expect(use(c).sanitize('<a href="safe javascript:alert(1)">x</a>')).toBe('<a>x</a>')
+  })
+
+  test('an animation whose attributeName a tokens rule narrows to an href loses attributeName', () => {
+    for (const name of ['animate', 'set', 'animateTransform']) {
+      const c: SanitizerConfig = { elements: [{ name: 'svg', namespace: SVG_NS }, { name, namespace: SVG_NS }], attributes: [{ name: 'attributeName', $value: tokens(['href', 'xlink:href']) }] }
+      for (const value of ['x href', 'x xlink:href']) {
+        expect(use(c).sanitize(`<svg><${name} attributeName="${value}"></${name}></svg>`)).toBe(`<svg><${name}></${name}></svg>`)
+      }
+    }
+  })
+
+  test('$urls checks a list after the tokens rule filtered it', () => {
+    // The pipeline: the value rule first, then $urls on the rule's output.
+    const c: SanitizerConfig = { elements: ['a'], attributes: [{ name: 'ping', $value: tokens(['https://*']) }], $urls: {} }
+    expect(use(c).sanitize('<a ping="javascript:x https://ok.example/">x</a>')).toBe('<a ping="https://ok.example/">x</a>')
+    const all: SanitizerConfig = { elements: ['a'], attributes: [{ name: 'ping', $value: tokens(['*']) }], $urls: {} }
+    expect(use(all).sanitize('<a ping="javascript:x https://ok.example/">x</a>')).toBe('<a>x</a>')
+  })
+})
+
 describe('$value: url and $urls', () => {
   const s = use({
     elements: ['p', 'a', 'img', 'blockquote', 'q', { name: 'div', attributes: [{ name: 'data-src', $value: { type: 'url', schemes: { https: true }, relative: false } }] }],

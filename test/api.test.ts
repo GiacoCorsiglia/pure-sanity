@@ -99,7 +99,7 @@ describe('exports and the Sanitizer class', () => {
     expect(() => new Sanitizer(Object.create(null) as SanitizerConfig)).not.toThrow()
   })
 
-  test('constructor: any object is a dictionary, as WebIDL converts it; a Sanitizer gives its configuration', () => {
+  test('constructor: any object is a dictionary, as WebIDL converts it, a Sanitizer included', () => {
     const all = new Sanitizer({}).get()
     // Class instances, arrays, functions, boxed strings: read as dictionaries (no known members: `{}`).
     for (const c of [[], () => {}, new Date(), new (class X {})(), new String('default'), new Map()]) {
@@ -114,13 +114,25 @@ describe('exports and the Sanitizer class', () => {
       }
     }
     expect(sanitize('<b>x</b><i>y</i>', { sanitizer: new Sanitizer(new Config() as SanitizerConfig) })).toBe('<i>y</i>')
-    // Our own Sanitizer is copied, not read as `{}` (which would allow everything).
+    // A Sanitizer is not in the constructor's (SanitizerConfig or SanitizerPresets):
+    // it is read as a dictionary, which has no config members, so `{}`.
     const s = new Sanitizer({ elements: ['b'] })
-    const copy = new Sanitizer(s as unknown as SanitizerConfig)
-    expect(copy.get()).toEqual(s.get())
-    expect(copy.allowElement('i')).toBe(true)
-    expect(s.get()).toEqual(new Sanitizer({ elements: ['b'] }).get())
-    expect(new Sanitizer(new Sanitizer() as unknown as SanitizerConfig).get()).toEqual(new Sanitizer().get())
+    expect(new Sanitizer(s as unknown as SanitizerConfig).get()).toEqual(all)
+    expect(new Sanitizer(new Sanitizer() as unknown as SanitizerConfig).get()).toEqual(all)
+    // Nor is get() called: a subclass's override is never consulted.
+    class Hostile extends Sanitizer {
+      override get(): never {
+        throw new Error('called')
+      }
+    }
+    expect(new Sanitizer(new Hostile() as unknown as SanitizerConfig).get()).toEqual(all)
+    // Members are still read wherever they live, a Sanitizer subclass's included.
+    class WithMembers extends Sanitizer {
+      get elements() {
+        return ['i']
+      }
+    }
+    expect(new Sanitizer(new WithMembers() as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({ elements: ['i'] }).get())
   })
 })
 
@@ -273,7 +285,8 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     expect(() => fake.get()).toThrow(TypeError)
     expect(() => sanitize('x', { sanitizer: fake })).toThrow(TypeError)
     expect(() => sanitizeUnsafe('x', { sanitizer: fake })).toThrow(TypeError)
-    expect(() => new Sanitizer(fake as unknown as SanitizerConfig)).toThrow(TypeError)
+    // The constructor reads it as a dictionary: `{}`.
+    expect(new Sanitizer(fake as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({}).get())
     class Mine extends Sanitizer {}
     expect(sanitize('<b>x</b><i>y</i>', { sanitizer: new Mine({ elements: ['b'] }) })).toBe('<b>x</b>')
   })
@@ -290,7 +303,7 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     let calls = 0
     const other = {
       [MARK]: () => other.get(),
-      elements: ['i'], // ignored: a Sanitizer is not read as a dictionary
+      elements: ['i'], // ignored by the sanitizer option: a Sanitizer is not read as a dictionary there
       get() {
         calls++
         return new Sanitizer({ elements: ['b'], attributes: ['data-x'], comments: true, dataAttributes: false }).get()
@@ -299,9 +312,10 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     expect(sanitize('<b>x</b><i>y</i><!--c-->', opts({ sanitizer: other }))).toBe('<b>x</b><!--c-->')
     expect(sanitizeUnsafe('<b>x</b><i>y</i><!--c-->', opts({ sanitizer: other }))).toBe('<b>x</b><!--c-->')
     expect(sanitize('<b data-x=1 data-y=2>x</b>', opts({ sanitizer: other }))).toBe('<b data-x="1">x</b>')
-    expect(new Sanitizer(other as unknown as SanitizerConfig).get()).toEqual(new Sanitizer(other.get() as SanitizerConfig).get())
-    expect(calls).toBe(5)
-    // A get() that throws, or none: TypeError.
+    // The constructor reads it as a dictionary, as WebIDL would: `elements` is used and get() is not called.
+    expect(new Sanitizer(other as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({ elements: ['i'] }).get())
+    expect(calls).toBe(3)
+    // In the sanitizer option, a get() that throws, or none: TypeError. The constructor reads them as `{}`.
     const broken = {
       [MARK]: true,
       get() {
@@ -311,7 +325,7 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     for (const sanitizer of [broken, { [MARK]: true }]) {
       expect(() => sanitize('x', opts({ sanitizer }))).toThrow(TypeError)
       expect(() => sanitizeUnsafe('x', opts({ sanitizer }))).toThrow(TypeError)
-      expect(() => new Sanitizer(sanitizer as unknown as SanitizerConfig)).toThrow(TypeError)
+      expect(new Sanitizer(sanitizer as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({}).get())
     }
   })
 

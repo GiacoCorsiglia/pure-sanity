@@ -1327,7 +1327,7 @@ Rules:
    page server-side (scripts included, unlike `innerHTML`). There are no
    "allow scripts/iframes from these hosts" keys: `sanitizeUnsafe` with an
    allowlist and `type: 'url'` host policies expresses them (recipe below).
-   The `sanitizer` value (and the constructor's argument) is recognized in
+   The `sanitizer` value is recognized in
    order (docs/SPEC.md, "Recognizing a sanitizer"): one of our Sanitizers
    (a private-field brand check, not `instanceof`: subclasses work,
    lookalikes don't); another copy of this library's Sanitizer, carrying
@@ -1339,7 +1339,9 @@ Rules:
    string `'default'`; else a dictionary: any object, as WebIDL converts
    one (class instances, arrays, functions included; `null` is `{}`). Other
    primitives (other strings, numbers, booleans, symbols, bigints) throw a
-   `TypeError`.
+   `TypeError`. The constructor's argument is only `'default'` or a
+   dictionary, as WebIDL's `(SanitizerConfig or SanitizerPresets)`: a
+   Sanitizer passed there reads as `{}`, as in the browser.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
    (the WPT runner checks this), modulo the serializer's decided defaults

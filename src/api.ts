@@ -507,17 +507,13 @@ export declare class Sanitizer {
    * default config.
    * `null` is `{}`, as WebIDL converts it. Any object is read as a
    * dictionary (class instances, arrays and functions included: their known
-   * members are read, the rest ignored), except a `Sanitizer`, whose
-   * configuration is copied instead: this library's (by brand), another
-   * copy of it (by `Symbol.for('pure-sanity.Sanitizer')`) or the browser's
-   * native one (by its own `get()`), the last two as `new
-   * Sanitizer(other.get())`, with `get()`'s result read as a dictionary.
-   * Copying a `Sanitizer` is an addition to the browser API. The argument
-   * is copied.
+   * members are read, the rest ignored), a `Sanitizer` included, as in the
+   * browser: it has no config members, so it reads as `{}`. To copy one,
+   * pass `s.get()`. The argument is copied.
    *
    * @throws {TypeError} If the config is invalid (extension values
-   *   included), a string other than `'default'` or another primitive, or
-   *   another copy's `get()` throws. Exceptions thrown by user code while
+   *   included), or a string other than `'default'` or another primitive.
+   *   Exceptions thrown by user code while
    *   the argument is read (getters, proxies) propagate unchanged.
    */
   constructor(config?: SanitizerConfig | 'default')

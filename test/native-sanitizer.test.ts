@@ -36,12 +36,12 @@ afterAll(() => {
 })
 
 describe('the native Sanitizer', () => {
-  test('a real instance is used via its get(), like new Sanitizer(native.get())', () => {
+  test('a real instance is used via its get() by the sanitizer option; the constructor reads it as a dictionary', () => {
     const native = new FakeNative({ elements: [{ name: 'b', namespace: 'http://www.w3.org/1999/xhtml' }], comments: true })
     const sanitizer = native as unknown as Api.Sanitizer
     expect(m.sanitize('<b>x</b><i>y</i><!--c-->', { sanitizer })).toBe('<b>x</b><!--c-->')
     expect(m.sanitizeUnsafe('<b>x</b><i>y</i><!--c-->', { sanitizer })).toBe('<b>x</b><!--c-->')
-    expect(new m.Sanitizer(native as unknown as Api.SanitizerConfig).get()).toEqual(new m.Sanitizer(native.get()).get())
+    expect(new m.Sanitizer(native as unknown as Api.SanitizerConfig).get()).toEqual(new m.Sanitizer({}).get())
   })
 
   test('a lookalike (the native prototype, no brand) is not native: read as a dictionary', () => {

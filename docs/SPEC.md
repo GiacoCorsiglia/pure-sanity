@@ -104,9 +104,13 @@ In short:
 - **Types match TypeScript's DOM types (`lib.dom.d.ts`), except that
   lists widen to `readonly T[]`** (so `as const` lists work); `get()`
   returns mutable arrays, as there. The runtime accepts more than the
-  types say, as WebIDL does: any iterable object as a list, and another
-  `Sanitizer` as the constructor's argument (see "Recognizing a
-  sanitizer").
+  types say, as WebIDL does: any iterable object as a list.
+- **Arguments convert as WebIDL converts them.** Where WebIDL accepts a
+  `Sanitizer` (the `sanitizer` option), this library's `Sanitizer` and
+  the browser's native one are both accepted (see "Recognizing a
+  sanitizer"). Where it does not (the constructor, whose argument is
+  `(SanitizerConfig or SanitizerPresets)`), a `Sanitizer` is an object
+  like any other and is read as a dictionary, as the browser reads it.
 
 ### `Sanitizer`
 
@@ -130,11 +134,12 @@ the same name and returns what it returns, with these additions:
   (as WebIDL treats an omitted optional argument), or `'default'` gives the
   built-in safe default configuration. Any other
   string, or another primitive (number, boolean, symbol, bigint), throws
-  `TypeError` (WebIDL enum conversion: exact match). The argument is
-  recognized in the order given under "Recognizing a sanitizer" below: a
-  `Sanitizer` (ours, another copy's, the browser's) gives a copy of its
-  configuration rather than being read as a dictionary (which would read
-  as `{}` and allow everything).
+  `TypeError` (WebIDL enum conversion: exact match). Any object is read
+  as a dictionary, as WebIDL's `(SanitizerConfig or SanitizerPresets)`
+  reads it. That includes a `Sanitizer` (ours, another copy's, the
+  browser's), which has no config members and so reads as `{}`, allowing
+  everything, exactly as `new Sanitizer(s)` does in the browser. Pass
+  `s.get()` to copy one.
 - **The constructor copies its argument**: changing the object afterwards
   changes nothing. `get()` returns a fresh deep copy of the canonical
   configuration, lists sorted as the spec's `get()` sorts them, with the
@@ -222,8 +227,11 @@ before anything else: with the `script` context, `sanitize` still rejects
 an invalid `sanitizer` before returning `''`. Error messages are not part
 of the contract.
 
-**Recognizing a sanitizer.** The `sanitizer` option and the constructor's
-argument are recognized in this order:
+**Recognizing a sanitizer.** The `sanitizer` option is recognized in this
+order. The constructor's argument skips steps 1 to 3: as in the browser,
+it is `'default'` or a dictionary, and a `Sanitizer` passed there is read
+as a dictionary (it has no config members, so it reads as `{}`, and its
+`get()` is not called).
 
 1. **This library's `Sanitizer`**, by a private-field brand check (not
    `instanceof`: subclasses pass; an `Object.create(Sanitizer.prototype)`
@@ -254,9 +262,7 @@ argument are recognized in this order:
    functions included, as WebIDL converts a dictionary), or `null` for
    `{}`.
 
-Constructing a `Sanitizer` from another `Sanitizer` (steps 1 to 3) is an
-addition to the browser API, where the constructor takes only a
-dictionary. A browser that builds a native `Sanitizer` from a config with
+To copy a `Sanitizer`, use `new Sanitizer(s.get())`. A browser that builds a native `Sanitizer` from a config with
 `$` keys drops them, so a native instance never carries extension data,
 and nothing can recover it.
 

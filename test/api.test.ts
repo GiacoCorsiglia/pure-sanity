@@ -1123,8 +1123,44 @@ describe('$value: url and $urls', () => {
       'ftp://a', 'h\nttps://a.example/x'.replace('h\nttps', 'ht\rtp')]) {
       expect(href(v), v).toBe('<a>x</a>')
     }
-    // Tabs and newlines inside an allowed scheme are ignored by the URL parser, as by the check.
-    expect(href('ht&#9;tps://a.example/')).toBe('<a href="ht\ttps://a.example/">x</a>')
+    // Tabs and newlines inside an allowed scheme are ignored by the URL parser, as by the check (and removed).
+    expect(href('ht&#9;tps://a.example/')).toBe('<a href="https://a.example/">x</a>')
+  })
+  test('single URLs: whitespace normalized as the URL parser reads it, checked and written in that form', () => {
+    expect(href('https://a.example/my file.pdf')).toBe('<a href="https://a.example/my%20file.pdf">x</a>')
+    // Nothing left for a script to split on.
+    expect(href('https://ok/x javascript:alert(1)')).toBe('<a href="https://ok/x%20javascript:alert(1)">x</a>')
+    expect(href('java script:x')).toBe('<a href="java%20script:x">x</a>')
+    expect(href(' &#9;&#1; https://a.example/x &#10;&#12;&#13; ')).toBe('<a href="https://a.example/x">x</a>')
+    expect(href('https://a.ex&#9;ample/a&#10;b&#13;c')).toBe('<a href="https://a.example/abc">x</a>')
+    expect(href('https://a.example/a&#12;b')).toBe('<a href="https://a.example/a%0Cb">x</a>')
+    // Existing escapes are untouched (no double encoding).
+    expect(href('https://a.example/a%20b%2 c%')).toBe('<a href="https://a.example/a%20b%2%20c%">x</a>')
+    expect(href('mailto:a@b.example?subject=Hi there&amp;body=a b')).toBe('<a href="mailto:a@b.example?subject=Hi%20there&amp;body=a%20b">x</a>')
+    // The same under a url rule.
+    expect(s.sanitize('<div data-src=" https://x/a b ">a</div>')).toBe('<div data-src="https://x/a%20b">a</div>')
+    // Each normalized URL resolves as the original did.
+    for (const v of ['https://a.example/my file.pdf', ' https://a.example/a\tb\nc ', 'https://a.example/a\fb?q=1 2#f g', 'a b/c d', '%20 x']) {
+      const out = /href="([^"]*)"/.exec(s.sanitize(`<a href="${v}">x</a>`))![1]!.replace(/&amp;/g, '&')
+      expect(/[\t\n\f\r ]/.test(out), v).toBe(false)
+      expect(new URL(out, 'https://base.example/d/').href, v).toBe(new URL(v, 'https://base.example/d/').href)
+    }
+    // (An opaque path such as mailto:'s keeps a space in URL.href; mailto: and data: consumers percent-decode, so %20 means the same.)
+    // Under a host list, a space in the host still fails; one in the path is now visibly part of one URL.
+    const h = use({ $urls: { schemes: { https: ['ok.example'] } } })
+    expect(h.sanitizeUnsafe('<a href="https://ok.example/x https://evil.example/y">x</a>')).toBe('<a href="https://ok.example/x%20https://evil.example/y">x</a>')
+    for (const v of ['https://ok .example/', 'https://ok.example x/', 'https://o&#12;k.example/']) expect(h.sanitizeUnsafe(`<a href="${v}">x</a>`), v).toBe('<a>x</a>')
+    // Without a URL policy, values stay as they are.
+    expect(use({ attributes: ['href'] }).sanitize('<a href=" https://a.example/my file.pdf ">x</a>')).toBe('<a href=" https://a.example/my file.pdf ">x</a>')
+    // Lists are split, not normalized.
+    expect(s.sanitize('<a ping=" /p  /q " href="/">x</a>')).toBe('<a ping=" /p  /q " href="/">x</a>')
+  })
+  test('itemtype is a URL list', () => {
+    const m = use({ elements: ['div'], attributes: ['itemtype', 'itemscope'], $urls: { schemes: { https: ['schema.org'] } } })
+    expect(m.sanitize('<div itemscope itemtype="https://schema.org/Person https://schema.org/Thing">x</div>'))
+      .toBe('<div itemscope="" itemtype="https://schema.org/Person https://schema.org/Thing">x</div>')
+    expect(m.sanitize('<div itemscope itemtype="https://schema.org/Person https://evil.example/Thing">x</div>')).toBe('<div itemscope="">x</div>')
+    expect(m.sanitize('<div itemtype="javascript:x">x</div>')).toBe('<div>x</div>')
   })
   test('relative and scheme-relative', () => {
     for (const v of ['/a', 'a', '#x', '?q', '', './b:c', 'a/b:c']) expect(href(v), v).toBe(`<a href="${v}">x</a>`)

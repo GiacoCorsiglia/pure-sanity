@@ -246,6 +246,60 @@ describe('filter', () => {
     })
   }
 
+  // attr() anywhere drops the declaration: Chromium 141 doesn't apply CSS
+  // Values 5 attr()-tainting to shorthands, so `border-image: attr(data-img
+  // type(*))` with data-img="url(https://evil.test/x.png)" fetched a URL the
+  // policy never saw (docs/ARCHITECTURE.md, "attr() and URL policies").
+  test('attr() anywhere in a value drops the declaration', () => {
+    const any = compileCssPolicy({ properties: ['--x'], anyProperty: true })
+    const dropped = [
+      'border-image: attr(data-img type(*))',
+      'border-image-source: attr(data-img type(*))',
+      'border-image: attr(data-img type(<image>)) 30 round',
+      'background: attr(data-img type(*))',
+      'background-image: attr(data-img type(<url>))',
+      'background-image: attr(data-img url)',
+      'list-style: attr(data-img type(*))',
+      'list-style-image: attr(data-img type(*))',
+      'mask: attr(data-img type(*))',
+      '-webkit-mask: attr(data-img type(*))',
+      '-webkit-mask-box-image: attr(data-img type(*))',
+      'border-image: if(else: attr(data-img type(*)))',
+      'border-image: if(style(--a: 1): none; else: attr(data-img type(*)))',
+      '--x: attr(data-img type(*))',
+      '--x: {attr(data-img)}',
+      'width: calc(attr(data-w type(<length>)) + 1px)',
+      'content: attr(title)',
+      'content: "a" ATTR(title)',
+      'content: \\61ttr(title)',
+      'content: a\\74tr(title)',
+      'content: -webkit-attr(title)',
+      'content: -x-attr(title)',
+      'content: (((attr(title))))',
+      'content: attr(title',
+    ]
+    for (const s of dropped) expect([s, filter(s, any)]).toEqual([s, ''])
+    // Only the declaration holding it goes.
+    expect(filter('color: red; content: attr(title); width: 1px', any)).toBe('color: red; width: 1px;')
+    // Not a function: an ident or a string named attr is fine; so is a page-defined custom function.
+    expect(filter('content: attr "attr(x)"; --x: --attr(x)', any)).toBe('content: attr "attr(x)"; --x: --attr(x);')
+    // The same with a URL policy callback.
+    const cb = compileCssPolicy({ properties: [], anyProperty: true, urlCheck: () => true })
+    expect(filter('border-image: attr(data-img type(*))', cb)).toBe('')
+  })
+
+  test('value-computing functions are not allowed inside URL functions', () => {
+    const any = compileCssPolicy({ properties: [], anyProperty: true })
+    for (const fn of ['string("/" "/evil.test/x")', 'if(else: "//evil.test/x")', 'ident("x")', 'random-item(--k, "a", "b")', '-webkit-string("a")', 'STRING("a")', 'var(--u)', 'env(x)', 'inherit(--u)', '--f()']) {
+      for (const wrap of ['src(%)', 'image(%)', 'image-set(% 1x)', '-webkit-image-set(% 1x)', 'image-set(image(%) 1x)']) {
+        const s = `background-image: ${wrap.replace('%', fn)}`
+        expect([s, filter(s, any)]).toEqual([s, ''])
+      }
+    }
+    // Outside URL functions they stay.
+    expect(filter('content: string("a"); width: if(else: 1px)', any)).toBe('content: string("a"); width: if(else: 1px);')
+  })
+
   test('URL policy options', () => {
     const strict = compileCssPolicy({ ...URL_PROPS, allowSchemeRelativeUrls: false, allowRelativeUrls: false })
     expect(filter('background: url(//evil.example/x)', strict)).toBe('')
@@ -312,6 +366,7 @@ describe('filter', () => {
           expect(['http:', 'https:'], JSON.stringify([s, url])).toContain(protocol)
         }
         expect(JSON.stringify(tokens(out)).toLowerCase()).not.toContain('["function","expression"')
+        expect(JSON.stringify(tokens(out)).toLowerCase()).not.toMatch(/\["function","(-[a-z0-9]+-)?attr"/)
       }),
       { numRuns: NUM_RUNS },
     )

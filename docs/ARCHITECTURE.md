@@ -711,10 +711,15 @@ Section 7 is the spec; this is how it is built and what it found.
   "Resolved in implementation" 5). Two leading
   slashes of either kind make a URL scheme-relative (`\\evil`, `/\evil`).
   URL syntax is by attribute name: `srcset`/`imagesrcset` follow the HTML
-  "parse a srcset attribute" URL extraction, `ping`/`archive` are
-  whitespace-separated lists, `style` and the SVG presentation attributes
-  that take `url()` (`fill`, `stroke`, `clip-path`, `mask`, `filter`,
-  `marker-*`, `cursor`) go through the CSS filter, the rest are one URL.
+  "parse a srcset attribute" URL extraction, `ping`/`archive`/`itemtype`
+  are whitespace-separated lists, `style` and the SVG presentation
+  attributes that take `url()` (`fill`, `stroke`, `clip-path`, `mask`,
+  `filter`, `marker-*`, `cursor`) go through the CSS filter, the rest are
+  one URL. A one-URL value (and any `url` rule's) is first
+  whitespace-normalized as the URL parser reads it
+  (`normalizeUrlWhitespace`: ends trimmed, tab/LF/CR removed, space → `%20`,
+  FF → `%0C`), checked in that form and written to the side buffer, so a
+  page script can't split it into URLs the policy never saw.
   URL-valued names, on any element: `href`, `xlink:href`, `src`, `action`,
   `formaction`, `cite`, `poster`, `background`, `longdesc`, `data`,
   `codebase`, `manifest`, `dynsrc`, `lowsrc`, `classid`, `icon`, plus the
@@ -726,8 +731,8 @@ Section 7 is the spec; this is how it is built and what it found.
   but `javascript:`); output is the canonical re-serialization, never
   source text. `$urls` without a style rule filters any allowed `style`
   value the same way with every property allowed (the filter's dangerous
-  properties, `expression()` and URL-taking substitutions are still
-  dropped).
+  properties, `expression()`, `attr()` and URL-taking substitutions are
+  still dropped).
 
 Ambiguities in section 7 were resolved the safe way; the list is in
 section 7 ("Resolved in implementation").
@@ -1165,6 +1170,29 @@ filter outputs with a `\` (escaped identifiers and units, which
 `serialize.ts` writes on purpose) are skipped by `--skip-known`, since
 `getPropertyValue` doesn't round-trip them and the oracle can't tell what
 WebKit parsed.
+
+##### attr() and URL policies (2026-10-25, Chromium 141)
+
+The filter used to keep `attr()` outside URL functions, relying on CSS
+Values 5's attr()-tainting (an `attr()` value may not become a `<url>`).
+**Chromium 141 doesn't apply attr()-tainting to shorthands**: with
+`<div data-img="url(https://evil.test/x.png)" style="border-image:
+attr(data-img type(*))">`, Chromium fetched evil.test although the URL
+policy never saw that URL. The same worked through `background`,
+`list-style`, `mask`, `-webkit-mask`, `-webkit-mask-box-image`,
+`type(<image>)`, `data-img='image-set("https://evil.test/a.png")'`,
+scheme-relative `url(//evil.test/…)`, `--x: attr(data-img type(*))` +
+`border-image: var(--x)`, and `if(else: attr(…))`. Firefox 142 and WebKit
+26 fetched nothing through `attr()`. Fix: a declaration with a
+function named `attr` anywhere (escape-decoded, any case, any vendor
+prefix, any depth; custom properties included) is dropped, like
+`expression()`; `content: attr(title)` goes too. `string()`, `if()`,
+`ident()` and `random-item()` joined `var()`/`env()`/`inherit()`/custom
+functions as forbidden inside `url()`/`src()`/`image()`/`image-set()`
+(`string()` can join pieces that each pass as relative URLs into a
+scheme-relative one). Re-running the reproductions on the new filter's
+output in all three engines: 0 requests to evil.test. Regression tests:
+`test/css.test.ts` ("attr() anywhere…", "value-computing functions…").
 
 ##### Numbers
 

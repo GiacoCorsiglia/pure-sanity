@@ -29,7 +29,8 @@
 // The `$` extensions (./extensions.ts) compile into the same tables: a flag
 // per attribute id says whether an allowed attribute needs a value rule or a
 // URL policy; only those values are materialized. Rules that change a value
-// (`tokens`, `style`, `$urls` on style) write it to the tree's side buffer
+// (`tokens`, `style`, `$urls` on style, URL whitespace normalization under a
+// URL policy) write it to the tree's side buffer
 // and point the record there; `$setAttributes` replaces the element's
 // attribute range with a copy plus the set records (addAttributes).
 
@@ -43,7 +44,7 @@ import { CompiledCssPolicy, CssFilter } from '../css/filter.ts'
 import type { CanonicalConfig, CanonicalName } from './config.ts'
 import { XLINK_NS } from './constants.ts'
 import {
-  PatternSet, URL_ATTRIBUTES, UrlChecker, UrlKind, nameKey, srcsetAllowed, urlListAllowed,
+  PatternSet, URL_ATTRIBUTES, UrlChecker, UrlKind, nameKey, normalizeUrlWhitespace, srcsetAllowed, urlListAllowed,
   type ElementExtensions, type PreparedExtensions,
 } from './extensions.ts'
 import type { StylePolicy, UrlPolicy, ValueRule } from '../api.ts'
@@ -628,7 +629,12 @@ export class CompiledSanitizer implements ParserSanitizer {
         case R_URL:
           if (kind === UrlKind.CSS_VALUE) value = cssValue(t.attrLocalName(i), value, rule.css)
           else if (kind === UrlKind.STYLE) value = (cssFilter ??= new CssFilter()).filter(value, rule.css)
-          else if (!urlValueAllowed(rule.url, kind, value)) return false
+          else if (kind === UrlKind.LIST || kind === UrlKind.SRCSET) {
+            if (!urlValueAllowed(rule.url, kind, value)) return false
+          } else {
+            value = normalizeUrlWhitespace(value)
+            if (!rule.url.allows(value)) return false
+          }
           break
         case R_STYLE:
           value = (cssFilter ??= new CssFilter()).filter(value, rule.css)
@@ -643,6 +649,9 @@ export class CompiledSanitizer implements ParserSanitizer {
       } else if (kind === UrlKind.CSS_VALUE) {
         value = cssValue(t.attrLocalName(i), value, x.urlsValue!)
         if (value === null) return false
+      } else if (kind === UrlKind.SINGLE) {
+        value = normalizeUrlWhitespace(value)
+        if (!urls.allows(value)) return false
       } else if (!urlValueAllowed(urls, kind, value)) return false
     }
     if (value !== original) {

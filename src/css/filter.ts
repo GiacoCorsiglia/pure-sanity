@@ -62,9 +62,16 @@ const DANGEROUS_PROPERTIES = ['behavior', '-ms-behavior', '-moz-binding', '-webk
 const FN_OTHER = 0
 /** Takes URLs as strings: strings inside are checked. */
 const FN_URL = 1
-/** Pulls in a value from outside the declaration: not allowed inside FN_URL functions. */
+/** Pulls in or computes a value from outside the declaration: not allowed inside FN_URL functions. */
 const FN_SUBSTITUTION = 2
-/** Legacy script execution (IE `expression()`): drops the declaration. */
+/**
+ * Drops the declaration wherever it appears: legacy script execution (IE
+ * `expression()`), and `attr()`, which reads an attribute at render time.
+ * CSS Values 5 forbids attr() from producing URLs (attr-tainting), but
+ * Chromium 141 doesn't enforce that on shorthands: `border-image: attr(data-img
+ * type(*))` with `data-img="url(https://evil.test/x)"` fetches the URL
+ * (docs/ARCHITECTURE.md, "attr() and URL policies").
+ */
 const FN_DANGEROUS = 3
 const FUNCTION_CLASSES: [string, number][] = [
   ['url', FN_URL],
@@ -73,8 +80,14 @@ const FUNCTION_CLASSES: [string, number][] = [
   ['image-set', FN_URL],
   ['var', FN_SUBSTITUTION],
   ['env', FN_SUBSTITUTION],
-  ['attr', FN_SUBSTITUTION],
   ['inherit', FN_SUBSTITUTION],
+  // Compute a value from parts: `string()` can concatenate pieces that each
+  // pass as relative URLs into a scheme-relative one.
+  ['string', FN_SUBSTITUTION],
+  ['if', FN_SUBSTITUTION],
+  ['ident', FN_SUBSTITUTION],
+  ['random-item', FN_SUBSTITUTION],
+  ['attr', FN_DANGEROUS],
   ['expression', FN_DANGEROUS],
 ]
 
@@ -269,8 +282,9 @@ export class CssFilter {
    * <declaration-value> (no bad strings or URLs, unmatched closers or
    * top-level "!"; non-empty unless custom), no non-ASCII or "\" delims
    * (see there), no {}-blocks or
-   * unicode-ranges outside custom properties, no `expression()`, every URL
-   * allowed, and no substitution function inside a URL-taking function.
+   * unicode-ranges outside custom properties, no `expression()` or `attr()`
+   * (custom properties included), every URL allowed, and no substitution
+   * function inside a URL-taking function.
    */
   private valueAllowed(policy: CompiledCssPolicy, vs: number, ve: number, custom: boolean): boolean {
     const p = this.parser

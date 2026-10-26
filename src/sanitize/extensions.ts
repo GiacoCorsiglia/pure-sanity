@@ -17,8 +17,11 @@
 //   listed with `dataAttributes: true`) apply unchanged, `$value` or not.
 // - `$urls` also applies to attributes that have an `exact` or `tokens`
 //   rule; only a `url` rule replaces it. URL syntax is by attribute name:
-//   `srcset`/`imagesrcset` candidates and the URL lists `ping`/`archive`
-//   are checked one URL at a time (any failure drops the attribute).
+//   `srcset`/`imagesrcset` candidates and the URL lists `ping`/`archive`/
+//   `itemtype` are checked one URL at a time (any failure drops the
+//   attribute). A single-URL value (and any `url` rule's) is first
+//   whitespace-normalized as the URL parser reads it (normalizeUrlWhitespace),
+//   checked in that form and written out in it.
 // - With a URL policy in force, SVG animations of `href` are removed even
 //   when `javascriptURLs` allows them, and SVG/CSS presentation attributes
 //   that hold `url()` (`fill`, `mask`, …) are checked like style values.
@@ -167,6 +170,27 @@ export function urlScheme(value: string): string | null {
   return null
 }
 
+/**
+ * A single-URL attribute value's whitespace, normalized as the WHATWG URL
+ * parser treats it: leading and trailing C0 controls and spaces stripped,
+ * ASCII tabs and newlines removed, then each remaining space written `%20`
+ * and form feed `%0C` (as the parser percent-encodes them in a path, query
+ * or fragment). Existing `%` are left alone. The URL a browser resolves is
+ * unchanged, and nothing is left for a script to split the value on.
+ */
+export function normalizeUrlWhitespace(value: string): string {
+  let start = 0
+  let end = value.length
+  while (start < end && value.charCodeAt(start) <= 0x20) start++
+  while (end > start && value.charCodeAt(end - 1) <= 0x20) end--
+  const v = start === 0 && end === value.length ? value : value.slice(start, end)
+  return URL_WHITESPACE.test(v) ? v.replace(URL_WHITESPACE_ALL, urlWhitespace) : v
+}
+
+const URL_WHITESPACE = /[\t\n\f\r ]/
+const URL_WHITESPACE_ALL = /[\t\n\f\r ]/g
+const urlWhitespace = (c: string): string => (c === ' ' ? '%20' : c === '\f' ? '%0C' : '')
+
 /** Base for resolving scheme-relative URLs: https:, so its default port applies (its host is never compared). */
 const BASE = 'https://base.invalid/'
 
@@ -266,7 +290,7 @@ export const UrlKind = {
   NONE: 0,
   /** One URL. */
   SINGLE: 1,
-  /** URLs separated by ASCII whitespace (ping, archive). */
+  /** URLs separated by ASCII whitespace (ping, archive, itemtype). */
   LIST: 2,
   /** Image candidate strings (srcset, imagesrcset). */
   SRCSET: 3,
@@ -283,6 +307,7 @@ export const URL_ATTRIBUTES: readonly (readonly [namespace: string | null, name:
   ['http://www.w3.org/1999/xlink', 'href', UrlKind.SINGLE],
   [null, 'ping', UrlKind.LIST],
   [null, 'archive', UrlKind.LIST],
+  [null, 'itemtype', UrlKind.LIST],
   [null, 'srcset', UrlKind.SRCSET],
   [null, 'imagesrcset', UrlKind.SRCSET],
   ...['fill', 'stroke', 'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'cursor'].map(

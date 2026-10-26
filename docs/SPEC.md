@@ -369,10 +369,10 @@ order given) and canonical host entries (in the order given).
   `poster`, `background`, `longdesc`, `data`, `codebase`, `manifest`,
   `dynsrc`, `lowsrc`, `classid`, `icon`.
 - **A list of URLs:** `srcset` and `imagesrcset` (URLs extracted as HTML's
-  "parse a srcset attribute" does); `ping` and `archive` (separated by
-  ASCII whitespace). If **any** URL in the list fails, the whole attribute
-  is removed. Every other attribute, including any with a `url` rule, is
-  checked as one URL (under review: docs/OPEN-QUESTIONS.md, 1).
+  "parse a srcset attribute" does); `ping`, `archive` and `itemtype`
+  (separated by ASCII whitespace). If **any** URL in the list fails, the
+  whole attribute is removed. Every other attribute, including any with a
+  `url` rule, is checked as one URL (docs/OPEN-QUESTIONS.md, 1).
 - **CSS:** `style`, and the SVG presentation attributes that take `url()`:
   `fill`, `stroke`, `clip-path`, `mask`, `filter`, `marker-start`,
   `marker-mid`, `marker-end`, `cursor`. These go through the CSS filter
@@ -382,6 +382,29 @@ order given) and canonical host entries (in the order given).
 - With `$urls` set (or any `url` rule), SVG animations of `href`
   (`attributeName` naming an `href`) are removed even when
   `javascriptURLs` would allow them.
+
+**Whitespace in one URL.** Before a single-URL value (the "One URL"
+attributes above, and every attribute with a `url` rule other than the
+lists) is checked, its whitespace is normalized as the WHATWG URL parser
+treats it, and the attribute is then **written out normalized**:
+
+1. leading and trailing C0 controls and U+0020 SPACE are stripped;
+2. every U+0009 TAB, U+000A LF and U+000D CR is removed;
+3. every remaining U+0020 becomes `%20`, and every U+000C FF `%0C`.
+
+Existing `%` sequences are left alone (no double encoding). The policy is
+checked against the normalized value: `href="https://a.example/my
+file.pdf"` is kept as `href="https://a.example/my%20file.pdf"`, and
+`"https://ok.example/x javascript:alert(1)"` becomes one URL,
+`"https://ok.example/x%20javascript:alert(1)"`. A space in a host still
+fails a host list (it doesn't parse). Rationale: browsers resolve the
+value exactly this way, so link targets don't change (for hierarchical
+URLs, `URL.href` is identical; for opaque ones such as `mailto:`, the
+consumer percent-decodes), while nothing is left for a page script to
+split the value on and find a URL the policy never checked. Lists are
+split first and their items (which hold no whitespace) are checked as
+they are; CSS `url()` values are not normalized. Without a URL policy,
+values are kept as they are, as the spec does.
 
 A failing attribute is removed. `$urls` still applies to an attribute
 whose `$value` rule is `exact` or `tokens`; a `url` rule replaces it, and
@@ -406,7 +429,7 @@ other types are ignored.
 |---|---|---|
 | `exact` | `allow: Pattern[]` | Keep the attribute only if its whole value matches a pattern. Patterns match the decoded value (after character references), so `'a&b'` matches `title="a&amp;b"` |
 | `tokens` | `allow: Pattern[]` | Split the decoded value on ASCII whitespace; keep the tokens matching a pattern, in their original order and with duplicates (a token rule only filters), joined by single spaces; remove the attribute if none remain |
-| `url` | the `UrlPolicy` members (`schemes`, `relative`, `schemeRelative`) | The value is one URL under this policy (on `srcset`, `imagesrcset`, `ping` and `archive`, every URL in the list, in that attribute's syntax), which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
+| `url` | the `UrlPolicy` members (`schemes`, `relative`, `schemeRelative`) | The value is one URL under this policy, whitespace-normalized as under `$urls` (on `srcset`, `imagesrcset`, `ping`, `archive` and `itemtype`, every URL in the list, in that attribute's syntax), which replaces `$urls` for this attribute (unset members take their defaults, not `$urls`'s). Valid on any attribute (e.g. a custom `data-src`) |
 | `style` | `properties`, `urls?`, `important?` | Only on `style` (else `TypeError`): filter the value as CSS declarations, below |
 
 **`style` rule.**
@@ -651,7 +674,9 @@ newer than the specs we follow, possibly with scripting on.
 
 The browser Sanitizer API does not process CSS: an allowed `style`
 attribute or `<style>` element keeps its content unchanged, and so does
-ours unless a `style` rule or `$urls` applies. The CSS handling is
+ours unless a `style` rule or `$urls` applies: an allowed `style` with
+neither passes through unchanged, `attr()` included, and none of the
+filter below runs. The CSS handling is
 therefore entirely part of the extensions; these are its rules where it
 goes beyond CSS Syntax 3 and CSSOM.
 
@@ -671,18 +696,30 @@ wording would put `!important` back into the value).
   not a custom property;
 - outside custom properties, its value contains a `{}` block or a
   unicode-range;
-- it contains a function named `expression` (escape-decoded, any case, any
-  vendor prefix);
+- it contains a function named `expression` or `attr` (escape-decoded,
+  ASCII case-insensitive, any vendor prefix, at any depth, typed or not),
+  custom properties included. `attr()` reads an attribute at render time,
+  so it could produce a URL the policy never saw: CSS Values 5 forbids
+  that (attr()-tainting), but Chromium (141) does not enforce it on
+  shorthands, so `border-image: attr(data-img type(*))` with
+  `data-img="url(https://evil.example/x.png)"` fetches the URL (also via
+  `background`, `list-style`, `mask`, through `var()` or `if()`). Harmless
+  uses such as `content: attr(title)` are dropped too;
 - it contains a non-ASCII or `\` delimiter token (browsers read these back
   inconsistently, so the round trip can't be guaranteed);
 - a `<url-token>`, or a string argument of `url()`, `src()`, `image()` or
   `image-set()` (any vendor prefix, any depth), fails the URL policy;
-- one of those URL functions contains `var()`, `env()`, `attr()`,
-  `inherit()` or a custom function (`--f()`), which could assemble a URL
-  we never see.
+- one of those URL functions contains `var()`, `env()`, `inherit()`,
+  `string()`, `if()`, `ident()`, `random-item()` (any vendor prefix) or a
+  custom function (`--f()`), which could assemble a URL we never see
+  (`string()` can concatenate pieces that each pass as relative URLs into
+  a scheme-relative one).
 
 A custom property may hold a string such as `"javascript:x"`: CSS cannot
-use it as a URL except through `url(var(…))`, which is dropped.
+use it as a URL except through `url(var(…))`, which is dropped. Custom
+properties and `@function`s the page's own stylesheets define are the
+page's responsibility: the filter sees only the sanitized value, and a
+`var()` or custom function outside a URL function is kept.
 
 **Serialization.** The output is a re-serialization of the kept
 declarations, never the source text. CSSOM doesn't define how to

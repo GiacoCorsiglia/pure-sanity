@@ -34,7 +34,10 @@ const URL_VALUES = ['https://a.example/x', 'HTTPS://x.b.example/', 'http://a.exa
   'JAVASCRIPT:x', 'jav&#x0A;ascript:x', 'data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;', 'mailto:x@a.example',
   'https://a.example@evil.example/', 'https://evil.example\\@a.example/', 'https://x.b.example/', 'https://b.example/', 'https:a.example',
   'https:///c.example', 'vbscript:x', 'https://a.example.evil.example/', 'ftp://a.example/', 'https://a.example:8443/', 'https://A.EXAMPLE/',
-  'https://a.example:443/', 'http://a.example:443/', 'https://x.b.example:443/', 'http://x.b.example/', 'https://x.b.example:8443/', '//a.example:8443/x']
+  'https://a.example:443/', 'http://a.example:443/', 'https://x.b.example:443/', 'http://x.b.example/', 'https://x.b.example:8443/', '//a.example:8443/x',
+  // Whitespace: normalized under a URL policy (leading/trailing stripped, tab/LF/CR removed, space and FF percent-encoded).
+  'https://a.example/my file', ' &#9;https://a.example/x&#10; ', 'https://a.example/x javascript:alert(1)', 'https://a .example/', 'java script:x',
+  'https://a.example/a&#12;b%20c', 'ht&#13;tps://evil.example/']
 const SRCSET_VALUES = ['/a.png 1x, https://a.example/b.png 2x', '/a.png, javascript:alert(1) 2x', 'https://evil.example/x.png', '/a,https://evil.example/ 2x',
   'data:image/png;base64,AA 1x', '/a.png (1x, //evil.example/) 2x', ', , /x.png']
 const STYLE_VALUES = ['color:red', 'background:url(https://a.example/x)', 'background:url(javascript:x)', 'background:u\\72l(javascript:x)',
@@ -49,6 +52,7 @@ const ELEMENTS = ['a', 'img', 'iframe', 'p', 'div', 'span', 'form', 'button', 'a
   'link', 'base', 'input', 'code', 'map']
 const ATTRS: [name: string, values: string[]][] = [
   ['href', URL_VALUES], ['src', URL_VALUES], ['srcset', SRCSET_VALUES], ['ping', ['/p https://a.example/', '/p javascript:x']],
+  ['itemtype', ['https://a.example/T https://a.example/U', 'https://a.example/T https://evil.example/U', 'javascript:x']],
   ['action', URL_VALUES], ['formaction', URL_VALUES], ['poster', URL_VALUES], ['cite', URL_VALUES], ['data-src', URL_VALUES],
   ['style', STYLE_VALUES], ['class', TOKEN_VALUES], ['title', ['t', 'javascript:x']], ['onclick', ['alert(1)']], ['dir', ['ltr', 'rtl', 'x']],
   // Not in the event handler list: only `$onAttributes: false` drops them.
@@ -179,7 +183,7 @@ function governing(c: SanitizerConfig, elNs: string, el: string, attrNs: string 
     const g = c.attributes?.find(sameAttr)
     rule = g === undefined || typeof g === 'string' ? undefined : g.$value
   }
-  const urlNamed = (attrNs === null && (URL_SINGLE.has(attr) || PRESENTATION.has(attr) || ['srcset', 'imagesrcset', 'ping', 'archive', 'style'].includes(attr))) ||
+  const urlNamed = (attrNs === null && (URL_SINGLE.has(attr) || PRESENTATION.has(attr) || ['srcset', 'imagesrcset', 'ping', 'archive', 'itemtype', 'style'].includes(attr))) ||
     (attrNs === XLINK_NS && attr === 'href')
   if (rule?.type === 'url') return attr === 'style' ? { style: { properties: [], urls: rule } } : { url: rule }
   const out: Governing = {}
@@ -291,8 +295,11 @@ function policyViolations(c: SanitizerConfig, t: Tree): string[] {
       const value = t.attrValue(i)
       const g = governing(c, elNs, el, ATTR_NS_URI(t, i), attr)
       if (g.url !== undefined) {
-        const urls = attr === 'srcset' || attr === 'imagesrcset' ? srcsetUrls(value) : attr === 'ping' || attr === 'archive' ? value.split(/\s+/).filter(Boolean)
+        const list = attr === 'ping' || attr === 'archive' || attr === 'itemtype'
+        const urls = attr === 'srcset' || attr === 'imagesrcset' ? srcsetUrls(value) : list ? value.split(/\s+/).filter(Boolean)
           : PRESENTATION.has(attr) ? styleContents(`x:${value}`).urls : [value]
+        // A policy-checked single URL is whitespace-normalized: nothing left to split on.
+        if (urls[0] === value && !list && /[\t\n\f\r ]/.test(value)) found.push(`${el} ${attr}=${JSON.stringify(value)} has whitespace`)
         for (const u of urls) if (!oracleAllows(g.url, u)) found.push(`${el} ${attr}=${JSON.stringify(value)} (${JSON.stringify(u)})`)
       }
       if (g.style !== undefined) {

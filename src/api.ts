@@ -181,6 +181,11 @@ type HostList = string[]
  * `style` rule's `urls`. Members left unset take their defaults. A failing
  * attribute is removed.
  *
+ * A single-URL attribute value is first whitespace-normalized as the URL
+ * parser reads it (ends trimmed, tabs and newlines removed, spaces and form
+ * feeds percent-encoded), checked in that form and written out in it:
+ * `href="https://a.example/my file.pdf"` → `"https://a.example/my%20file.pdf"`.
+ *
  * @example
  * { schemes: { https: true, mailto: true } }
  * { schemes: { https: ['example.com', '*.example.com'] } }
@@ -278,7 +283,8 @@ type ValueRule =
    */
   | { type: 'tokens'; allow: Pattern[] }
   /**
-   * The value is one URL under this policy, which replaces `$urls` for this
+   * The value is one URL under this policy (whitespace-normalized as under
+   * `$urls`; on the list attributes, each URL), which replaces `$urls` for this
    * attribute (unset members take their defaults, not `$urls`'s). Valid on
    * any attribute, e.g. a custom `data-src`.
    */

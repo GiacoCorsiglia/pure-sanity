@@ -4,65 +4,74 @@ Decisions deferred on purpose, each to be settled by an adversarial
 investigation (try to break the current behavior first, then decide). Not
 normative: docs/SPEC.md describes what the library does today.
 
-## 1. URL values that hold lists
+None open at the moment.
 
-**Today.** Which attributes hold several URLs is a fixed table by name
-(docs/SPEC.md, "`$urls`", "Where `$urls` applies"): `srcset` and
-`imagesrcset` use the srcset syntax, `ping` and `archive` are
-space-separated, and every other URL-valued attribute, and any attribute
-with a `type: 'url'` rule, is checked as **one** URL.
+## Resolved
 
-**The concern.** An attribute that actually holds several URLs but isn't
-in the table is checked as one URL:
+### 1. URL values that hold lists (resolved 2026-10-25)
 
-- with a host list, `"https://a.example/x https://evil.example/y"` fails
-  URL parsing (a space in the host) and is removed: safe;
-- with `schemes: { https: true }` only the scheme of the whole string is
-  checked, so `"https://ok.example/x javascript:alert(1)"` passes. If the
-  page's own scripts split the attribute on whitespace (a custom
-  `data-srcs`, or a future standard list attribute missing from the
-  table), the second URL was never checked.
+**The question.** Which attributes hold several URLs is a fixed table by
+name (docs/SPEC.md, "`$urls`", "Where `$urls` applies"); every other
+URL-valued attribute, and any attribute with a `url` rule, is checked as
+**one** URL. An attribute that actually holds several URLs, checked as
+one, could carry a second URL the policy never saw, if the page's own
+scripts split the value on whitespace (a custom `data-srcs`, or a list
+attribute missing from the table).
 
-The table may also be incomplete today: microdata's `itemtype` is a
-space-separated list of URLs and is not in it.
+**Correcting the record.** The earlier text said host lists fail safe
+here, because a space in the host makes URL parsing fail. They don't: in
+`"https://ok.example/x https://evil.example/y"` the space is in the
+*path*, which the URL parser percent-encodes, so the value parsed with
+host `ok.example` and **passed** a host list. Only `schemes`-only
+policies were listed as affected; both were.
 
-**Options considered.**
+**Prior art.** DOMPurify, sanitize-html and the browser's `setHTML()`
+neither reject nor normalize whitespace inside a single URL value; only
+sanitize-html splits `srcset` (into candidates); `setHTML()` splits
+nothing (it only checks for `javascript:` URLs on navigating attributes).
 
-- (a) Keep it and document that a `url` rule treats the value as one URL.
-- (b) Let a `url` rule declare the syntax, e.g. `{ type: 'url', list:
-  'space' | 'comma' | 'srcset', … }`; the built-in table supplies the
-  default for known names.
-- (c) Stricter single-URL check: a value checked as one URL must not
-  contain ASCII whitespace after trimming (valid URLs never do). Fails safe
-  without (b), but removes sloppy real-world links such as
-  `href="https://a.example/my file.pdf"`, which browsers accept.
+**Decision.** Under a URL policy, a single-URL value (`$urls` on the
+one-URL attributes, and every `url` rule) is whitespace-normalized exactly
+as the WHATWG URL parser treats it (leading/trailing C0 controls and
+spaces stripped, tab/LF/CR removed, space → `%20`, FF → `%0C`; existing
+`%` untouched), checked in that form and **written out** in that form.
+Browsers resolve the value the same way, so link targets don't change
+(`href="https://a.example/my file.pdf"` → `"https://a.example/my%20file.pdf"`,
+still accepted as before), and nothing is left for a page script to split
+on. A space in a host still fails a host list. Lists are split first, as
+before; `itemtype` (microdata, a space-separated URL list) joined
+`ping`/`archive` in the table. Without a URL policy, values are kept as
+they are, as the spec does. This combines option (c)'s guarantee (no
+whitespace in a checked single URL) without its cost (removing sloppy but
+valid links); option (b) (a declared list syntax on `url` rules) stays
+possible later.
 
-**To investigate.** Audit the HTML, SVG and MathML specs (and common
-microdata / RDFa / framework attributes) for list-valued URL attributes;
-check how browsers and popular client-side libraries consume custom URL
-lists; measure how often real content has unencoded spaces in single
-URLs; then pick (a), (b), (c) or a combination.
+### 2. CSS `attr()` and `var()` outside URL functions (resolved 2026-10-25)
 
-## 2. CSS `attr()` and `var()` outside URL functions
+**The question.** The CSS filter kept `attr()` and `var()` outside URL
+functions, relying on CSS Values 5's attr()-tainting (an `attr()` value
+may not become a `<url>`) to stop `attr()` from reading a URL out of an
+attribute at render time.
 
-**Today.** The CSS filter (docs/SPEC.md, "Deviations from the specs" §4)
-drops a declaration whose `url()`, `src()`, `image()` or `image-set()`
-contains `var()`, `env()`, `attr()`, `inherit()` or a custom function,
-because those could assemble a URL the filter never sees. Outside URL
-functions they are kept.
+**Finding.** Chromium 141 does not apply attr()-tainting to shorthands:
+`<div data-img="url(https://evil.test/x.png)" style="border-image:
+attr(data-img type(*))">` fetched evil.test although the URL policy never
+saw that URL; likewise via `background`, `list-style`, `mask`,
+`-webkit-mask`, `-webkit-mask-box-image`, `type(<image>)`, an
+`image-set("…")` string, a scheme-relative `url(//…)`, a custom property
+(`--x: attr(…)` + `border-image: var(--x)`) and `if(else: attr(…))`.
+Firefox 142 and WebKit 26 fetched nothing through `attr()`
+(docs/ARCHITECTURE.md, "attr() and URL policies").
 
-**The concern.** Newer CSS lets `attr()` produce typed values directly,
-e.g. `background-image: attr(data-img type(<url>))`, which would read a
-URL from an attribute at render time — possibly a `data-*` value the
-sanitizer only treated as plain text. CSS Values 5 is understood to forbid
-`attr()` from producing `<url>` values (attr-tainting) for this reason,
-but browser enforcement is unverified. `var(--x)` outside `url()` can pick
-up a custom property the page defines; page CSS is trusted, so that is
-probably fine, but a custom property set by sanitized content on an
-ancestor (`style="--x: url(…)"`) is checked by the URL policy only where
-the `<url-token>` appears.
-
-**To investigate.** Read CSS Values 5's `attr()` and arbitrary-substitution
-rules; test `attr(… type(<url>))`, `attr(… url)`, and `var()` chains across
-Chromium, Firefox and WebKit (the CSS oracle can drive this); decide
-whether to drop `attr()` anywhere in a value, or only typed `attr()`.
+**Decision.** Wherever the CSS filter runs (a `style` rule, or `$urls` on
+style values and SVG presentation attributes), a declaration containing a
+function named `attr` anywhere (escape-decoded, any case, any vendor
+prefix, any depth, typed or not; custom properties included) is dropped;
+`content: attr(title)` is dropped too. `string()`, `if()`, `ident()` and
+`random-item()` joined `var()`, `env()`, `inherit()` and custom functions
+as forbidden inside `url()`, `src()`, `image()` and `image-set()`.
+`var()` outside URL functions stays: a custom property set by sanitized
+content is itself filtered (its URLs checked, `attr()` dropped), and
+custom properties or `@function`s defined by the page's own stylesheets
+are the page's responsibility. A plain allowed `style` with no rule and no
+`$urls` still passes unchanged, as in the spec.

@@ -1,4 +1,4 @@
-// Generates src/tokenizer/tag-ids.ts: known tag names -> small integer IDs
+// Generates src/implementation/tokenizer/tag-ids.ts: known tag names -> small integer IDs
 // via a perfect hash the tokenizer computes while it scans the name.
 //   node --experimental-strip-types scripts/gen-tag-ids.ts
 //
@@ -138,5 +138,5 @@ export function tagIdOf(name: string): number {
   return id !== 0 && TAG_NAMES[id] === name ? id : 0
 }
 `
-writeFileSync(new URL('../src/tokenizer/tag-ids.ts', import.meta.url), out)
+writeFileSync(new URL('../src/implementation/tokenizer/tag-ids.ts', import.meta.url), out)
 console.log(`${names.length} names, table 2^${bits}, mul ${mul}, shift ${shift}`)

@@ -36,7 +36,7 @@ This document is **normative**: together with the specs it references, it
 determines everything the library does, so that the library could be
 reimplemented from it alone and behave the same. Performance and
 implementation details are out of scope (see `docs/ARCHITECTURE.md`), and
-so is how conformance is checked (`docs/GATES.md`). The
+so is how conformance is checked (`docs/TESTING.md`). The
 section "Ecosystem compatibility" is informative.
 
 Contents: [The specs](#the-specs) · [API](#api) · [Context](#context) ·
@@ -59,7 +59,7 @@ Contents: [The specs](#the-specs) · [API](#api) · [Context](#context) ·
 Where this document is silent, the spec governs. Conformance is checked
 against the most recent [WPT](https://github.com/web-platform-tests/wpt)
 (`sanitizer-api`, the HTML parser's tree-construction tests and
-`css/css-syntax`), re-vendored with `pnpm update-wpt`. Where the spec text
+`css/css-syntax`), pinned in `test/suites.json` (see `docs/TESTING.md`). Where the spec text
 and WPT disagree, the deviation is listed below.
 
 ## API
@@ -69,16 +69,20 @@ exports exactly five names: the class `Sanitizer`, the functions
 `sanitize` (like `setHTML`) and `sanitizeUnsafe` (like `setHTMLUnsafe`),
 and the types `SanitizerConfig` and `SanitizeOptions`.
 
-**The public interface is [`src/api.ts`](../src/api.ts)**, a hand-written
-declaration file that is part of this specification: every exported
-signature, every entry shape (element, attribute and processing
-instruction entries, with `$setAttributes` and `$value`), every nested
-type (`UrlPolicy`, `ValueRule`, `StylePolicy`, `Pattern`, host lists) and
-their doc comments. It is the one thing a rewrite must not change; change
-it only on purpose, together with this document. The implementation takes
-its public types from it and is checked against it at compile time (`pnpm
-typecheck`), and the published `dist/index.d.ts` is generated from it
-alone. Where it and this document disagree, that is a bug in one of them.
+**The public interface is [`src/interfaces/public.ts`](../src/interfaces/public.ts)**
+with the two files it re-exports ([`sanitizer.ts`](../src/interfaces/sanitizer.ts):
+the `Sanitizer` class and the config types; [`sanitize.ts`](../src/interfaces/sanitize.ts):
+the functions and their options), hand-written declaration files that are
+part of this specification: every exported signature, every entry shape
+(element, attribute and processing instruction entries, with
+`$setAttributes` and `$value`), every nested type (`UrlPolicy`,
+`ValueRule`, `StylePolicy`, `Pattern`, host lists) and their doc
+comments. A rewrite must not change them; change them only on purpose,
+together with this document. The implementation takes its public types
+from them and is checked against them at compile time (`pnpm
+typecheck`), and the published `dist/index.d.ts` is generated from them
+alone. Where they and this document disagree, that is a bug in one of
+them.
 
 In short:
 
@@ -1067,12 +1071,12 @@ Changes fall in three kinds, and a release says which it makes:
 The conformance suites (see "The specs") pass except where a rule above
 makes the output differ (trees no HTML string can produce, processing
 instructions, the DOM-only methods, scripted parsing cases), where a suite
-predates the spec revision we follow (CSS Syntax), or where the vendored
-WPT copy lags whatwg/html (the built-in default config). Each category,
-its reason and the files holding the exact cases are listed in
-[`GATES.md`](GATES.md), "Known failures and skips"; the test suite checks
-those lists, so a case leaving or joining a category fails the build until
-the list is reviewed.
+predates the spec revision we follow (CSS Syntax), or where the pinned
+WPT revision lags whatwg/html (the built-in default config). The exact
+cases are listed, each with its reason, in the test baselines
+([`TESTING.md`](TESTING.md), "Baselines"); the test suite checks those
+lists, so a case leaving or joining one fails the build until the list is
+reviewed.
 
 ## Platform
 

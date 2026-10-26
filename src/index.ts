@@ -1,12 +1,12 @@
 // pure-sanity: the package's only entry point. It exports exactly what the
-// normative public interface, ./api.ts, declares: the Sanitizer class,
+// normative public interface, ./interfaces/public.ts, declares: the Sanitizer class,
 // sanitize() ≙ setHTML and sanitizeUnsafe() ≙ setHTMLUnsafe, and the types
 // SanitizerConfig and SanitizeOptions. The values are the implementation's
-// (./sanitizer.ts), exported with the declared types; the published
-// dist/index.d.ts is generated from ./api.ts alone (tsdown.config.ts).
+// (./implementation/sanitizer.ts), exported with the declared types; the published
+// dist/index.d.ts is generated from ./interfaces/public.ts alone (tsdown.config.ts).
 
-import type * as Api from './api.ts'
-import * as Impl from './sanitizer.ts'
+import type * as Api from './interfaces/public.ts'
+import * as Impl from './implementation/sanitizer.ts'
 
 // The implementation's class can't be assigned to the declared one: the
 // declared class carries its own `#private` brand (so the published type
@@ -16,14 +16,14 @@ export const Sanitizer = Impl.Sanitizer as unknown as typeof Api.Sanitizer
 export type Sanitizer = Api.Sanitizer
 export const sanitize: typeof Api.sanitize = Impl.sanitize
 export const sanitizeUnsafe: typeof Api.sanitizeUnsafe = Impl.sanitizeUnsafe
-export type { SanitizerConfig, SanitizeOptions } from './api.ts'
+export type { SanitizerConfig, SanitizeOptions } from './interfaces/public.ts'
 
-// ---- Conformance: the implementation matches ./api.ts exactly ----
+// ---- Conformance: the implementation matches ./interfaces/public.ts exactly ----
 //
 // Identity, not assignability: method parameters are compared bivariantly
 // by assignability, and optional members, extra members or a wider
 // parameter type would slip through. Any difference fails `pnpm typecheck`.
-// test/api-types.test.ts checks that these checks catch drift.
+// The type tests (docs/TESTING.md) check that these checks catch drift.
 
 /** True iff A and B are identical types. */
 export type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false

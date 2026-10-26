@@ -7,16 +7,12 @@ semantics (`setHTML` / `setHTMLUnsafe`, and the `Sanitizer` class) for
 strings, on a server or anywhere without a DOM, and returns markup that is
 guaranteed to parse back to the tree it vetted.
 
-**Status:** tokenizer, tree builder, serializer, in-parser sanitizing, the
-round-trip guarantee, CSS for style attributes and the public API are done.
-WPT tree construction passes all but the cases that execute scripts; the
-WPT Sanitizer API suite passes through the public API except for a few
-categories, listed with their reasons in [docs/GATES.md](docs/GATES.md)
-(trees no markup can produce, processing instructions, DOM-only methods,
-a default-config difference in the WPT copy). Not yet published to npm.
-
-The full specification is [docs/SPEC.md](docs/SPEC.md), with the public
-interface in [src/api.ts](src/api.ts).
+**Status:** the specification ([docs/SPEC.md](docs/SPEC.md), with the
+public interface in [src/interfaces/public.ts](src/interfaces/public.ts))
+is settled. The test suite is being rewritten from it
+([docs/TESTING.md](docs/TESTING.md)), and everything under
+`src/implementation/` is a proof of concept that will be rewritten after
+that. Not yet published to npm.
 
 ## Usage
 
@@ -237,34 +233,31 @@ list.
 Requires Node ≥ 22.18 (tsdown's minimum) and pnpm (version pinned in
 `packageManager`; pnpm ≥ 9.7 or Corepack switches to it automatically).
 TypeScript 7 (the native compiler) type-checks; tsdown builds ESM into
-`dist/index.js` and `dist/index.d.ts` from `src/api.ts`, the hand-written
+`dist/index.js` and `dist/index.d.ts` from `src/interfaces/public.ts`, the hand-written
 public interface. The parser is internal; `pure-sanity` exports only the
 sanitizer.
 
 ```sh
 pnpm install          # install from the lockfile
 pnpm typecheck        # tsc 7, no emit
-pnpm test             # vitest
+pnpm test             # node --test
 pnpm build            # tsdown
 pnpm bench            # throughput vs. sanitize-html, DOMPurify, parse5
 pnpm bench:memory     # allocation per call, leaks, peak/retained memory, footprint
 pnpm bench:memory --check   # ours only: fail on memory threshold violations (CI)
 pnpm bench --check          # public API speed vs. bench/speed-baseline.json (CI)
 pnpm bench:complexity --check  # hostile inputs must scale linearly (CI)
-pnpm fuzz:xss               # execution oracle: sanitized output never runs script (Chromium, Firefox, WebKit)
-pnpm fuzz:css --skip-known  # CSS browser oracle (Chromium, Firefox, WebKit)
 ```
 
 ## Testing
 
-Parser conformance comes first, and real browsers are the final judge:
-WPT and html5lib suites with ratchet baselines, parse5 differentials,
-property tests, browser tree, CSS and execution oracles in Chromium,
-Firefox and WebKit, and memory, speed and complexity gates, all in CI.
-Every gate, what it proves, the ratchet rule, the known failures with
-their reasons, debugging commands and the vendored test data:
-[docs/GATES.md](docs/GATES.md). Design and findings:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Parser conformance comes first, and real browsers are the final judge.
+How conformance is checked (the external suites, pinned rather than
+vendored; spec, type and property tests; parse5 differentials; browser
+oracles in Chromium, Firefox and WebKit; baselines; CI):
+[docs/TESTING.md](docs/TESTING.md). The memory, speed and complexity
+gates: [docs/GATES.md](docs/GATES.md). Design and findings of the proof
+of concept: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Not yet built
 

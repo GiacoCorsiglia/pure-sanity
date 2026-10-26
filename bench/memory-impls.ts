@@ -20,10 +20,10 @@ export interface Impl {
 }
 
 const SRC_INDEX = new URL('../src/index.ts', import.meta.url).href
-const SRC_PARSER = new URL('../src/parser-entry.ts', import.meta.url).href
-const SRC_TOKENIZER = new URL('../src/tokenizer/index.ts', import.meta.url).href
+const SRC_PARSER = new URL('../src/implementation/parser-entry.ts', import.meta.url).href
+const SRC_TOKENIZER = new URL('../src/implementation/tokenizer/index.ts', import.meta.url).href
 // The CSS module is internal (not exported from src/index.ts yet).
-const SRC_CSS = new URL('../src/css/index.ts', import.meta.url).href
+const SRC_CSS = new URL('../src/implementation/css/index.ts', import.meta.url).href
 
 // Ours is "ready" once a call no longer throws NotImplementedError, so
 // parseFragment and sanitize join every measurement as they land.
@@ -46,7 +46,7 @@ export const IMPLS: Impl[] = [
     ours: true,
     kind: 'tokenize',
     async load(from = SRC_TOKENIZER) {
-      const { Tokenizer } = (await import(from)) as typeof import('../src/tokenizer/index.ts')
+      const { Tokenizer } = (await import(from)) as typeof import('../src/implementation/tokenizer/index.ts')
       const tok = new Tokenizer()
       return (s) => {
         tok.reset(s)
@@ -72,7 +72,7 @@ export const IMPLS: Impl[] = [
     ours: true,
     kind: 'css-tokenize',
     async load(from = SRC_CSS) {
-      const { CssTokenizer } = (await import(from)) as typeof import('../src/css/index.ts')
+      const { CssTokenizer } = (await import(from)) as typeof import('../src/implementation/css/index.ts')
       const tok = new CssTokenizer()
       return (s) => {
         tok.reset(s)
@@ -87,7 +87,7 @@ export const IMPLS: Impl[] = [
     ours: true,
     kind: 'css-filter',
     async load(from = SRC_CSS) {
-      const { CssFilter, CompiledCssPolicy } = (await import(from)) as typeof import('../src/css/index.ts')
+      const { CssFilter, CompiledCssPolicy } = (await import(from)) as typeof import('../src/implementation/css/index.ts')
       const { CSS_BENCH_PROPERTIES } = await import('./corpus.ts')
       const filter = new CssFilter()
       const policy = new CompiledCssPolicy({ properties: CSS_BENCH_PROPERTIES })

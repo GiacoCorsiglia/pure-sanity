@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { Sanitizer, sanitize } from '../src/index.ts'
-import { parseFragment } from '../src/parser-entry.ts'
+import { parseFragment } from '../src/implementation/parser-entry.ts'
 
 const { values: opts } = parseArgs({
   options: {

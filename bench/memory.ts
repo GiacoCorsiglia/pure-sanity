@@ -277,8 +277,8 @@ if (sections.has('leak')) {
     }),
   )
   note(
-    `Inputs: the corpus under 100 KB plus ${LEAK.generated} generated documents (test/support/html-arbitrary.ts, seed ${LEAK.seed};\n` +
-      'CSS implementations: CSS_CORPUS and test/support/css-arbitrary.ts),\n' +
+    `Inputs: the corpus under 100 KB plus ${LEAK.generated} generated documents (bench/html-arbitrary.ts, seed ${LEAK.seed};\n` +
+      'CSS implementations: CSS_CORPUS and bench/css-arbitrary.ts),\n' +
       `round-robin, after up to 5 warm-up passes. Time-boxed at ${LEAK.budgetMs / 1000} s per implementation. Growth is heap +\n` +
       'external memory after a full GC vs. the post-warm-up baseline. "JIT code": code and trusted spaces, which keep\n' +
       'growing a little while V8 optimizes new paths; the check excludes it.',
@@ -455,8 +455,8 @@ async function buildBundles(): Promise<Bundle[]> {
   mkdirSync(dir, { recursive: true })
   const entries = [
     { name: 'dist/index.js (sanitizer API)', input: `${ROOT}src/index.ts`, file: `${ROOT}dist/index.js` },
-    { name: 'parser (src/parser-entry.ts)', input: `${ROOT}src/parser-entry.ts`, file: `${dir}parser.js` },
-    { name: 'tokenizer (src/tokenizer/index.ts)', input: `${ROOT}src/tokenizer/index.ts`, file: `${dir}tokenizer.js` },
+    { name: 'parser (src/implementation/parser-entry.ts)', input: `${ROOT}src/implementation/parser-entry.ts`, file: `${dir}parser.js` },
+    { name: 'tokenizer (src/implementation/tokenizer/index.ts)', input: `${ROOT}src/implementation/tokenizer/index.ts`, file: `${dir}tokenizer.js` },
   ]
   const out: Bundle[] = []
   for (const e of entries) {

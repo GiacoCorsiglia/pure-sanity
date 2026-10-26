@@ -1,14 +1,20 @@
 # Architecture and plan
 
+> **Proof of concept.** This document describes the implementation now in
+> `src/implementation/`, which will be rewritten. Its references to
+> `test/`, `fuzz/` and `vendor/` describe the old test suite, which has
+> been removed; how conformance is checked now is
+> [`TESTING.md`](TESTING.md).
+
 How pure-sanity is built and why: design, implementation constraints,
 history, findings and numbers. It is not normative for behavior: what the
-library does is [`SPEC.md`](SPEC.md) with [`src/api.ts`](../src/api.ts),
+library does is [`SPEC.md`](SPEC.md) with [`src/interfaces/public.ts`](../src/interfaces/public.ts),
 which win where this file restates them differently; how we know it works
-(every gate, the ratchets, the known failures) is [`GATES.md`](GATES.md);
+is [`TESTING.md`](TESTING.md) and [`GATES.md`](GATES.md);
 deferred decisions are [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md).
 
 **Rewriting.** A rewrite (for concision, or of any part) builds what
-SPEC.md describes, behind `src/api.ts` unchanged (byte for byte: the
+SPEC.md describes, behind `src/interfaces/public.ts` unchanged (byte for byte: the
 implementation imports its public types from it, `src/index.ts` keeps its
 compile-time conformance check, `dist/index.d.ts` stays generated from it
 alone), under the constraints in "Design principles" below, with every
@@ -93,7 +99,7 @@ speed. These are goals to measure against, not promises.
 
 ## Components
 
-### 1. Tokenizer (`src/tokenizer/`)
+### 1. Tokenizer (`src/implementation/tokenizer/`)
 
 Pull-based, allocation-free, spec-exact (WHATWG §13.2.5).
 
@@ -122,7 +128,7 @@ Pull-based, allocation-free, spec-exact (WHATWG §13.2.5).
 
 #### API contract (for the tree builder)
 
-`src/tokenizer/index.ts`. One `Tokenizer` instance is reused across inputs
+`src/implementation/tokenizer/index.ts`. One `Tokenizer` instance is reused across inputs
 (`reset(input, state?, lastStartTag?)`); `next()` returns a `TokenKind`:
 `EOF`, `CHARACTERS`, `NULL`, `START_TAG`, `END_TAG`, `COMMENT`, `DOCTYPE`,
 `PROCESSING_INSTRUCTION`. Token data lives in fields and is **only valid
@@ -150,7 +156,7 @@ until the next `next()`**; copy what you keep.
   start/end, value start/end, flags (`ATTR_NAME_IN_BUF`,
   `ATTR_VALUE_IN_BUF`). Duplicate attributes are already dropped. End tags
   carry attributes too (the spec keeps them; tree construction ignores them).
-  `src/tokenizer/tag-ids.ts` also has `TAG_NAMES`, `SVG_TAG_ADJUST` (by ID)
+  `src/implementation/tokenizer/tag-ids.ts` also has `TAG_NAMES`, `SVG_TAG_ADJUST` (by ID)
   and `tagIdOf(name)`.
 - **Comments**: data in the text fields. **DOCTYPE**: name in the name
   fields (`nameStart < 0` = missing), `publicStart/End/InBuf`,
@@ -171,11 +177,11 @@ until the next `next()`**; copy what you keep.
   token-level checks (e.g. acknowledging the self-closing flag).
 
 Generated files (commit generator and output together):
-`scripts/gen-tag-ids.ts` → `src/tokenizer/tag-ids.ts`;
+`scripts/gen-tag-ids.ts` → `src/implementation/tokenizer/tag-ids.ts`;
 `scripts/gen-named-refs.ts` (from `scripts/data/entities.json`, the spec's
-`entities.json`) → `src/tokenizer/named-refs.ts`.
+`entities.json`) → `src/implementation/tokenizer/named-refs.ts`.
 
-### 2. Tree builder on an arena (`src/tree/`)
+### 2. Tree builder on an arena (`src/implementation/tree/`)
 
 WHATWG tree construction (§13.2.6) and fragment parsing (§13.4) as of the
 spec in October 2026 (whatwg/html `de953a7`), including processing
@@ -188,11 +194,11 @@ index into parallel typed arrays, and reparenting is a few integer writes.
 Files: `arena.ts` (the `Tree` and its layout), `builder.ts` (`TreeBuilder`:
 insertion modes, dispatcher, foreign content, select/selectedcontent
 hooks, patching), `tags.ts` (per-`TagId` category tables), `dump.ts`
-(html5lib dump and `src/dom.ts` conversion, off the hot path),
+(html5lib dump and `src/implementation/dom.ts` conversion, off the hot path),
 `pseudo-attrs.ts` (processing instruction pseudo-attributes, patching only).
 
 The test harness dumps the arena directly (`dumpArena`, same format as
-`src/tree-dump.ts`); `toDom` converts to `src/dom.ts` objects for
+`src/implementation/tree-dump.ts`); `toDom` converts to `src/implementation/dom.ts` objects for
 debugging, and a test checks both agree on every WPT input. Neither is on
 the parse path.
 
@@ -258,7 +264,7 @@ on the stack make "has X in scope" O(1) when X is absent.
 - `new TreeBuilder({ retainBytes })` (default 4 MiB) is the reusable unit;
   `builder.parseFragment(html, context = 'div', { scripting })` and
   `builder.parseDocument(html, { scripting })` return a `Tree`.
-  `parseFragment`/`parseDocument` in `src/parser.ts` use one shared builder.
+  `parseFragment`/`parseDocument` in `src/implementation/parser.ts` use one shared builder.
   `context` is the html5lib format: `'div'`, `'svg path'`, `'math mi'`,
   `'template'`, … (an element with no attributes, no ancestors, in a
   no-quirks document). Scripting defaults to on, as in browsers.
@@ -309,7 +315,7 @@ on the stack make "has X in scope" O(1) when X is absent.
   trees. Output depth counts from the sanitized fragment's root, but the
   browser's limit counts from wherever the fragment ends up.
 
-### 3. Sanitizer during construction (`src/sanitize/`)
+### 3. Sanitizer during construction (`src/implementation/sanitize/`)
 
 - A config is compiled once (per Sanitizer and method, on first use) into typed-array tables
   (per-tag allow/drop/unwrap, per-attribute allow, URL-attribute set). Per-call
@@ -378,7 +384,7 @@ element creation, but Noah's Ark still compares the *parsed* attributes.
   Not yet trimmed to what the tests use.
 - Tree builder: opt-in parser sanitizer configuration (`ParseOptions.sanitizer`,
   a `ParserSanitizer` hook interface + `SanitizerAction` in
-  `src/tree/builder.ts`; fragment parsing only). New `NodeFlag.SANITIZE_REMOVE`
+  `src/implementation/tree/builder.ts`; fragment parsing only). New `NodeFlag.SANITIZE_REMOVE`
   / `SANITIZE_REPLACE` (copied to clones), `ATTR_REMOVED` record flag
   (dumps and `attrIndexOf` skip removed records; `sameAttrs` doesn't), the
   redirection map as node-indexed `redirParent/redirRef` (shrunk with the
@@ -390,7 +396,7 @@ element creation, but Noah's Ark still compares the *parsed* attributes.
 - `mergeAttrs` (html/body start tags in body) filters the attributes it adds
   and ignores removed records in its duplicate check (bug: it did neither;
   `sanitizer-duplicate-html-body.html`'s fragment case caught it).
-- `src/sanitize/`: `config.ts` (WebIDL conversion of a `SanitizerConfig`:
+- `src/implementation/sanitize/`: `config.ts` (WebIDL conversion of a `SanitizerConfig`:
   strings vs `{name, namespace}` dictionaries with each list's default
   namespace, `ToString` of non-objects, sequences from any iterable, members
   in lexicographic order; canonicalization; validity → `TypeError`; "remove
@@ -461,23 +467,23 @@ Findings and deviations (sanitizer):
   (`Document.parseHTML`), declarative shadow roots, the `is` attribute.
   (The `Sanitizer` class's `get()` and modifier methods came with step 5.)
 
-- `src/serialize/` (step 3 of the original list): spec fragment
+- `src/implementation/serialize/` (step 3 of the original list): spec fragment
   serialization plus sanitize mode; see "4. Serializer" for the design,
   rules, deviations and numbers. Tests: `test/serialize.test.ts` (unit
   tests per rule, WPT round trips, parse5 differential, exhaustive comment
   check).
-- Round-trip guarantee (step 4): `src/sanitize/sanitize.ts`
+- Round-trip guarantee (step 4): `src/implementation/sanitize/sanitize.ts`
   (`SanitizeEngine`, `sanitize()`; internal, not exported from
   `src/index.ts`), `Serializer.plain` / `Serializer.log`,
-  `src/serialize/match.ts` (`TreeMatcher`). See "Round-trip guarantee"
+  `src/implementation/serialize/match.ts` (`TreeMatcher`). See "Round-trip guarantee"
   below for the design, numbers and findings.
 - ✅ Public API (step 5, since reshaped into the browser's own shape: the
   `Sanitizer` class and `sanitize` / `sanitizeUnsafe`, section 7;
-  `src/sanitizer.ts`, the only exports of `src/index.ts` besides two
+  `src/implementation/sanitizer.ts`, the only exports of `src/index.ts` besides two
   types), the `$`
-  extensions compiled into the engine (`src/sanitize/extensions.ts`,
-  `src/sanitize/compile.ts`), the CSS filter wired in for style values, the
-  execution oracle (the parser is internal, `src/parser-entry.ts`). See "Public
+  extensions compiled into the engine (`src/implementation/sanitize/extensions.ts`,
+  `src/implementation/sanitize/compile.ts`), the CSS filter wired in for style values, the
+  execution oracle (the parser is internal, `src/implementation/parser-entry.ts`). See "Public
   API (step 5): implementation" below for the design, deviations, tests and
   numbers.
 
@@ -615,7 +621,7 @@ is within noise of base (+3% on the large case). `pnpm bench` has `ours:
 sanitize` and `ours: sanitize, always verify` lines. (With the two builders
 splitting a 4 MiB retain limit, the 509 KB case's 3.3 MB arena was handed
 over every call: 16.7 ms; hence the retain rule below.) `pnpm bench:memory --check` covers
-`sanitize` now (from `src/sanitize/sanitize.ts`): allocation per call 242 B
+`sanitize` now (from `src/implementation/sanitize/sanitize.ts`): allocation per call 242 B
 / 5.2 KB / 8.1 KB / 504 KB on the corpus (≈ the output string); retained
 after the large and adversarial calls ≤ 4.34 MB (the builder's arena plus
 the serializer's output buffer, which the check now allows on top of the
@@ -651,16 +657,16 @@ Section 7 is the spec; this is how it is built and what it found.
 - **Entry points.** `src/index.ts` exports `Sanitizer`, `sanitize`,
   `sanitizeUnsafe` and the types `SanitizerConfig` and `SanitizeOptions`,
   nothing else;
-  `src/parser-entry.ts` (`parseFragment`, `parseDocument`, `dumpTree`, the
+  `src/implementation/parser-entry.ts` (`parseFragment`, `parseDocument`, `dumpTree`, the
   arena tree and DOM types, `NotImplementedError`) was the experimental
   `pure-sanity/parser` subpath, a second tsdown entry and package export;
   it has since been removed and is internal (see section 7).
-- **Keeping a config** (`src/sanitize/stored.ts`): `prepareConfig`
-  (`src/sanitize/extensions.ts`; `prepareElement` and friends for one
+- **Keeping a config** (`src/implementation/sanitize/stored.ts`): `prepareConfig`
+  (`src/implementation/sanitize/extensions.ts`; `prepareElement` and friends for one
   modifier argument) walks the object, reading known keys only (unknown
   keys are ignored at every level, rule 4), validates and takes out the
   `$` members by list index, and hands a plain `SanitizerConfig` to the spec's conversion,
-  canonicalization and validity check (`src/sanitize/config.ts`;
+  canonicalization and validity check (`src/implementation/sanitize/config.ts`;
   permissive defaults for a Sanitizer and for `sanitizeUnsafe`'s
   dictionary, restrictive for `sanitize`'s). Canonicalization maps lists
   one to one, so each `$` member goes back onto its canonical entry
@@ -725,7 +731,7 @@ Section 7 is the spec; this is how it is built and what it found.
   `formaction`, `cite`, `poster`, `background`, `longdesc`, `data`,
   `codebase`, `manifest`, `dynsrc`, `lowsrc`, `classid`, `icon`, plus the
   lists above.
-- **CSS.** A `style` rule filters the value with `src/css/filter.ts`
+- **CSS.** A `style` rule filters the value with `src/implementation/css/filter.ts`
   (allowed properties, glob value patterns on the canonical value,
   `!important` kept or dropped, every `url()`/`image-set()`/`src()` string
   through the rule's `urls`, else `$urls`, else the spec's rule: any scheme
@@ -816,9 +822,9 @@ growth, retained after the large and adversarial calls ≤ 4.34 MB: all
 thresholds pass. Bundle (rolldown, each entry alone): `pure-sanity` 186 KB
 minified, **66.1 KB min + gzip**; `pure-sanity/parser` 120 KB / 44.4 KB.
 
-### 4. Serializer (`src/serialize/`)
+### 4. Serializer (`src/implementation/serialize/`)
 
-`src/serialize/serializer.ts`: `new Serializer().serialize(tree, opts)`
+`src/implementation/serialize/serializer.ts`: `new Serializer().serialize(tree, opts)`
 (reusable, not reentrant) or `serialize(tree, opts)` on a shared instance.
 Internal for now (not exported from `src/index.ts`). Follows "Serializing
 HTML fragments" at whatwg/html `de953a7`.
@@ -970,7 +976,7 @@ functionality, minus what makes them slow (callbacks), through the
 `SanitizerConfig` `$` extensions. Option names below (`dangerously…`,
 `allowedStyles`, …) are replaced by section 7's.
 
-#### CSS (`src/css/`)
+#### CSS (`src/implementation/css/`)
 
 The plan, as approved:
 
@@ -1004,7 +1010,7 @@ The plan, as approved:
 ✅ **Done** (owner-approved scope: declaration lists only), and since step 5
 wired into the sanitizer: section 7's `type: 'style'` rule and `$urls` on
 style values compile into the internal policy below (see "Public API (step
-5): implementation"). `src/css/` itself stays internal (not exported, no
+5): implementation"). `src/implementation/css/` itself stays internal (not exported, no
 public `sanitizeStyle`). Stylesheet sanitizing (`<style>` content, rules,
 selectors, at-rules) remains out of scope (an allowed `<style>` passes
 unchanged, as in the spec); nothing here precludes them (at-rules
@@ -1291,7 +1297,7 @@ spec already has an answer (e.g. unlisted elements are removed with their
 contents), we follow it rather than add an option.
 
 The behavior is specified in [`SPEC.md`](SPEC.md) and the declarations,
-with their doc comments, in `src/api.ts`; neither is restated here. The
+with their doc comments, in `src/interfaces/public.ts`; neither is restated here. The
 rules below are the design record: what was decided with the project
 owner, and why. Where a rule and SPEC.md differ, SPEC.md wins (and the
 rule should be fixed).
@@ -1538,7 +1544,7 @@ sanitizeUnsafe(html, { sanitizer: embeds })
 Entry points: `pure-sanity` exports only `Sanitizer`, `sanitize`,
 `sanitizeUnsafe` and the types `SanitizerConfig` and `SanitizeOptions`,
 and is the package's only entry point. The parser is internal
-(`src/parser-entry.ts`, used by tests, benchmarks and fuzzers). An
+(`src/implementation/parser-entry.ts`, used by tests, benchmarks and fuzzers). An
 experimental `pure-sanity/parser` subpath shipped in step 5 and was removed
 before the rewrite so it can redesign the parser's internals freely; a public
 parser, if wanted, gets designed on purpose later. (Step 5 first shipped two
@@ -1642,7 +1648,7 @@ spec-exact") is implemented; D1–D5 are not yet.
 #### Root causes (measured by `pnpm bench:complexity`)
 
 Every super-linear case in `bench/complexity-known.json` is one of these
-loops in `src/tree/builder.ts`; "D" is the stack depth, "A" the length of
+loops in `src/implementation/tree/builder.ts`; "D" is the stack depth, "A" the length of
 the list of active formatting elements (AFE).
 
 | # | Loop | Cost per token | Gate cases |
@@ -1862,7 +1868,7 @@ since output nodes ≤ parsed nodes.
 arena (elements, clones from reconstruction and the adoption agency,
 text, comments, doctypes, processing instructions, template contents, the
 fragment root and context element): `TreeBuilder.begin` sets
-`Tree.limitNodes(nodeBudget(html.length))` (`src/tree/arena.ts`, input
+`Tree.limitNodes(nodeBudget(html.length))` (`src/implementation/tree/arena.ts`, input
 length in UTF-16 code units), and `Tree.alloc` keeps its single fast-path
 compare, now against `cap` = min(array length, budget + 1) instead of the
 array length, so normal inputs pay nothing. Its slow path either grows the
@@ -2102,7 +2108,7 @@ machine, `pnpm bench --check --update-baseline` and commit the file.
 **Complexity (`pnpm bench:complexity --check`, ~1 min).** About 60 hostile
 inputs (`CASES` in `bench/complexity.ts`), each through
 `sanitize()` and, where the parser does the work, the internal
-parser's `parseFragment` (`src/parser-entry.ts`) (the CSS cases through a sanitizer
+parser's `parseFragment` (`src/implementation/parser-entry.ts`) (the CSS cases through a sanitizer
 with a `style` rule): scope checks under deep nesting (`<li>`, `<p>`,
 `</p>`, `<button>`, headings, table scope in a cell, "any other end tag"),
 deep nesting, the adoption agency, `<a>`/`<nobr>`, Noah's Ark, foster

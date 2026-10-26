@@ -1,16 +1,13 @@
-# Every PR and push to main: tests, build, the memory/speed/complexity gates, and
-# short browser-oracle runs in Chromium, Firefox and WebKit with fixed seeds
-# (reproducible). Nightly: the oracles with random seeds and longer budgets
-# (the seed is in the log).
-# See docs/GATES.md (the gate checklist) and docs/ARCHITECTURE.md "Verification".
+# Every PR and push to main: typecheck, build and tests (`check`), and the
+# benchmark gates (`gates`). docs/TESTING.md describes the full layout,
+# including the browser oracles and the nightly runs, which come back as the
+# new test suite is built; docs/GATES.md describes the benchmark gates.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main] # PR branches are covered by pull_request
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -21,9 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    if: github.event_name != 'schedule'
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 60 # backstop only (docs/TESTING.md, "CI")
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
@@ -33,12 +30,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm test
       - run: pnpm build
+      - run: pnpm test
 
   gates:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 60 # backstop only
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -51,51 +48,3 @@ jobs:
       - run: pnpm bench:memory --check
       - run: pnpm bench --check
       - run: pnpm bench:complexity --check
-
-  oracles:
-    runs-on: ubuntu-latest
-    env:
-      NIGHTLY: ${{ github.event_name == 'schedule' }}
-      BROWSERS: chromium,firefox,webkit
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.22.0
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # Browser binaries are cached per Playwright version; the OS packages
-      # they need are not cacheable, so a cache hit still installs those.
-      - id: playwright
-        run: echo "version=$(pnpm exec playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-      - id: browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium firefox webkit
-      - name: Tree oracle
-        run: |
-          if [ "$NIGHTLY" = true ]; then pnpm fuzz:browser --browsers $BROWSERS --skip-known --runs 100000
-          else pnpm fuzz:browser --browsers $BROWSERS --skip-known --runs 5000 --seed 1; fi
-      - name: CSS oracle
-        if: ${{ !cancelled() }}
-        run: |
-          if [ "$NIGHTLY" = true ]; then pnpm fuzz:css --browsers $BROWSERS --skip-known --runs 100000
-          else pnpm fuzz:css --browsers $BROWSERS --skip-known --runs 5000 --seed 1; fi
-      - name: Execution oracle
-        if: ${{ !cancelled() }}
-        run: |
-          if [ "$NIGHTLY" = true ]; then pnpm fuzz:xss --browsers $BROWSERS --runs 10000
-          else pnpm fuzz:xss --browsers $BROWSERS --runs 1000 --seed 1; fi
-      - name: Upload findings
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: fuzz-findings
-          path: fuzz/findings/
-          if-no-files-found: ignore

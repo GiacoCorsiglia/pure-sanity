@@ -362,8 +362,10 @@ export interface SanitizerConfig {
    * names them; this also catches non-standard names such as `onboarding`.
    *
    * Only without a global `attributes` list: with one, a `TypeError` (as the
-   * spec rejects `dataAttributes` without one). "Remove unsafe" sets it to
-   * `false`, so `sanitize()` always removes unlisted `on*` attributes.
+   * spec rejects `dataAttributes` without one). It only matters for
+   * `sanitizeUnsafe()`: `sanitize()` removes every `on*` attribute, listed
+   * or not ("remove unsafe" removes the listed ones and sets this to
+   * `false`).
    */
   $onAttributes?: boolean
   /**
@@ -550,9 +552,10 @@ export declare class Sanitizer {
   setJavascriptURLs(allow: boolean): boolean
   /**
    * The spec's "remove unsafe", in place, extended to the `$` data: removes
-   * the unsafe elements and the event handler attributes (with their
-   * entries' data), sets `javascriptURLs` to `false`, sets `$onAttributes`
-   * to `false` in remove-list mode, deletes the `javascript` key from every
+   * the unsafe elements, the event handler attributes and every other
+   * listed attribute whose name starts with `on` (with their entries' data),
+   * sets `javascriptURLs` to `false`, sets `$onAttributes` to `false` in
+   * remove-list mode, deletes the `javascript` key from every
    * `schemes` map, and deletes the `$setAttributes` entries `sanitize()`
    * would skip. Afterwards `sanitizeUnsafe()` with this `Sanitizer` gives
    * what `sanitize()` gives (except in the `script` context).

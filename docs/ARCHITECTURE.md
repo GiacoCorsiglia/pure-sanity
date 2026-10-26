@@ -1478,7 +1478,10 @@ Rules:
     stays consistent. Its "on" match is the attribute's local name in the
     null namespace starting with `on` (parsed HTML names are lowercase),
     which also catches non-standard attributes like `onboarding` (false
-    positives): list them in an element's `attributes` to keep them. The modifiers run the spec's algorithms on entries
+    positives): for `sanitizeUnsafe`, list them in an element's
+    `attributes` to keep them. "Remove unsafe" (`removeUnsafeOnAttributes`)
+    also deletes every listed null-namespace `on*` entry, so `sanitize`
+    keeps none. The modifiers run the spec's algorithms on entries
     that carry their data: a modifier that takes an entry replaces the
     existing one wholesale (`allowAttribute('href')` when `href` has a
     `$value` drops it and returns true; the identical entry returns false;
@@ -1500,7 +1503,7 @@ Rules:
     changed the configuration. It is the function `sanitize` applies to
     its copy, so afterwards `sanitizeUnsafe(html, { sanitizer: s })` equals
     `sanitize(html, { sanitizer: s })` (except that `sanitize` gives `''`
-    for the `script` context). `sanitize` gets the `on*` rule only through
+    for the `script` context). `sanitize` gets the `on*` rules only through
     that copy; `sanitizeUnsafe` without `$onAttributes: false` keeps
     unlisted `on*` attributes, as the spec does. `setJavascriptURLs(allow)` is the spec's: it
     sets `javascriptURLs` (false if unchanged), which only

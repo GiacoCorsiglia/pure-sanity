@@ -137,3 +137,11 @@ export const EVENT_HANDLER_ATTRIBUTES: readonly string[] = [
   'ontouchstart', 'ontransitioncancel', 'ontransitionend', 'ontransitionrun', 'ontransitionstart',
   'onwebkitfullscreenchange', 'onwebkitfullscreenerror',
 ]
+
+/**
+ * Names starting with "on" that are not event handlers: neither "remove
+ * unsafe" (which removes every other listed on* attribute) nor
+ * `$onAttributes: false` removes them. No standard attribute is one; `one`
+ * is WPT's example of an attribute the spec keeps.
+ */
+export const NOT_EVENT_HANDLERS: readonly string[] = ['one']

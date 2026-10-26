@@ -42,7 +42,7 @@ import { SanitizerAction, type ParserSanitizer } from '../tree/builder.ts'
 import { SVG_TAG_ADJUST, TAG_NAMES, TagId, tagIdOf } from '../tokenizer/tag-ids.ts'
 import { CompiledCssPolicy, CssFilter } from '../css/filter.ts'
 import type { CanonicalConfig, CanonicalName } from './config.ts'
-import { XLINK_NS } from './constants.ts'
+import { NOT_EVENT_HANDLERS, XLINK_NS } from './constants.ts'
 import {
   PatternSet, URL_ATTRIBUTES, UrlChecker, UrlKind, nameKey, normalizeUrlWhitespace, srcsetAllowed, urlListAllowed,
   type ElementExtensions, type PreparedExtensions,
@@ -148,6 +148,11 @@ function mix(h: number): number {
 }
 
 /** Does `t`'s range starting at `start` (length name.length) equal `name`? */
+function isNotEventHandler(t: Tree, start: number, end: number, inBuf: boolean): boolean {
+  for (const name of NOT_EVENT_HANDLERS) if (end - start === name.length && rangeIs(t, start, inBuf, name)) return true
+  return false
+}
+
 function rangeIs(t: Tree, start: number, inBuf: boolean, name: string): boolean {
   if (inBuf) {
     const ch = t.chars
@@ -563,7 +568,7 @@ export class CompiledSanitizer implements ParserSanitizer {
       if ((lf & L_ALLOW) === 0) return false
     } else {
       if ((this.global[id]! & G_REMOVE) !== 0) return false
-      if (this.dropOn && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on')) return false
+      if (this.dropOn && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on') && !isNotEventHandler(t, at[r]!, at[r + 1]!, nameInBuf)) return false
     }
     const specChecked = id !== 0 && id <= A_FORMACTION
     if (specChecked && !this.specValueAllowed(t, n, i, id)) return false

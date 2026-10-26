@@ -10,12 +10,13 @@
 import {
   type CanonicalConfig, type CanonicalElement, type CanonicalName, type CanonicalPI,
   canonicalAttributeOf, canonicalElementOf, canonicalElementWithAttributesOf, canonicalPIOf, compareNames, configure,
-  convertSanitizerConfig, removeUnsafe,
+  convertSanitizerConfig, removeAttribute, removeUnsafe,
 } from './config.ts'
 import {
   type AttributeRule, type ElementExtensions, type PreparedElement, type PreparedExtensions,
   nameKey, prepareAttribute, prepareConfig, prepareElement, prepareName, preparePI, safeRule, safeUrls, unsafeSet,
 } from './extensions.ts'
+import { NOT_EVENT_HANDLERS } from './constants.ts'
 import type { UrlPolicy, ValueRule } from '../api.ts'
 
 export interface StoredAttribute extends CanonicalName {
@@ -98,16 +99,29 @@ export const sameEntry = (a: unknown, b: unknown): boolean => stable(a) === stab
 export const cloneConfig = (c: StoredConfig): StoredConfig => structuredClone(c)
 
 /**
- * The `$onAttributes` part of "remove unsafe": in remove-list mode (no global
- * `attributes` list), set it to false, so "on*" attributes no list names are
- * dropped too (event handlers the built-in list doesn't know yet). True if
- * it changed. A config the spec layer made (no other `$` data) gets it this
+ * The `on*` part of "remove unsafe", beyond the spec's handler list: remove
+ * every null-namespace attribute entry whose name starts with "on" (except
+ * NOT_EVENT_HANDLERS) from the global and per-element lists, as the spec removes the handlers it knows,
+ * and in remove-list mode (no global `attributes` list) set `$onAttributes`
+ * to false, so unlisted ones are dropped too. A finite handler list can't
+ * know the handlers of every browser that reads the output. True if it
+ * changed. A config the spec layer made (no other `$` data) gets it this
  * way too (parserSanitizer).
  */
 export function removeUnsafeOnAttributes(c: CanonicalConfig & { $onAttributes?: boolean }): boolean {
-  if (c.attributes !== undefined || c.$onAttributes === false) return false
-  c.$onAttributes = false
-  return true
+  const names = new Set<string>()
+  const collect = (list: readonly CanonicalName[] | undefined) => {
+    for (const a of list ?? []) if (a.namespace === null && /^on/i.test(a.name) && !NOT_EVENT_HANDLERS.includes(a.name)) names.add(a.name)
+  }
+  collect(c.attributes)
+  for (const e of c.elements ?? []) collect(e.attributes)
+  let changed = false
+  for (const name of names) if (removeAttribute(c, { name, namespace: null })) changed = true
+  if (c.attributes === undefined && c.$onAttributes !== false) {
+    c.$onAttributes = false
+    changed = true
+  }
+  return changed
 }
 
 /**

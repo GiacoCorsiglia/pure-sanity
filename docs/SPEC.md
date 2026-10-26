@@ -528,12 +528,14 @@ without a global `attributes` allowlist (where unlisted attributes are
 removed anyway); a config with both `attributes` and `$onAttributes`
 throws `TypeError`, as the spec rejects `dataAttributes` without
 `attributes`. "Starts with `on`" is the attribute's local name in the null
-namespace (parsed HTML names are lowercase). This also catches
-non-standard names such as `onboarding`; list them on an element to keep
-them.
+namespace (parsed HTML names are lowercase), excluding the non-handler
+names in the appendix (`one`). This also catches non-standard names such
+as `onboarding`; with `sanitizeUnsafe`, list them
+on an element to keep them.
 
-"Remove unsafe" sets it to `false`, so `sanitize` always drops unlisted
-`on*` attributes. Why: see "Deviations from the specs" §2.
+`sanitize` drops every `on*` attribute, listed or not: "remove unsafe"
+removes the listed ones and sets this to `false`. Why: see "Deviations
+from the specs" §2.
 
 ### Extensions and the modifiers
 
@@ -552,8 +554,11 @@ them.
   `allowElement` with `$setAttributes` under `removeElements`, change
   nothing and return `false` (as the spec's `allowElement` does for
   per-element lists there).
-- **`removeUnsafe()`** runs the spec's algorithm, then, in remove-list
-  mode, sets `$onAttributes: false`; deletes the `javascript` key from
+- **`removeUnsafe()`** runs the spec's algorithm, then removes every
+  remaining null-namespace entry whose name starts with `on` (ASCII
+  case-insensitive), except the non-handler names in the appendix, from the global and per-element `attributes` lists,
+  with its data (as the spec's algorithm removes the handlers it knows);
+  in remove-list mode, sets `$onAttributes: false`; deletes the `javascript` key from
   every `schemes` map (`$urls`, `url` rules, `style` rules' `urls`; a map
   left empty then allows no absolute URLs); and deletes
   the `$setAttributes` entries `sanitize` would skip. It returns `true` if
@@ -640,18 +645,24 @@ plain elements.
 The output will be parsed by a browser we don't know — possibly older or
 newer than the specs we follow, possibly with scripting on.
 
-- **Unlisted `on*` attributes** are removed by `sanitize` (via
-  `$onAttributes: false`, set by "remove unsafe"). The spec removes only
+- **Every `on*` attribute** is removed by `sanitize`, listed or not:
+  "remove unsafe" removes every null-namespace attribute entry whose name
+  starts with `on` and sets `$onAttributes: false`. The spec removes only
   the event handlers it knows, which is complete for the browser running
   `setHTML`, but a browser reading our output later may know handlers our
-  list doesn't.
-- **Event handler list.** "Remove unsafe" removes the attributes in the
-  [appendix](#appendix-event-handler-attributes): HTML's index of event
-  handler content attributes, plus handlers other specs add or Chromium
-  recognizes. `$onAttributes: false` only covers `on*` attributes that no
-  list names, so a config that lists an `on*` attribute by name (the way to
-  keep a false positive such as `onboarding`) trusts it: `sanitize` keeps
-  it unless it is in the appendix.
+  list doesn't. The price is false positives: `sanitize` never keeps
+  `onboarding`, even when listed; `sanitizeUnsafe` with a config that
+  lists it does. The exception is the
+  [non-handler list](#appendix-event-handler-attributes) (today only
+  `one`, which WPT expects a listed config to keep): names on it are not
+  event handlers, so neither this rule nor `$onAttributes: false` removes
+  them.
+- **Event handler list.** "Remove unsafe" also removes the attributes in
+  the [appendix](#appendix-event-handler-attributes) from the remove
+  lists' point of view as the spec does (HTML's index of event handler
+  content attributes, plus handlers other specs add or Chromium
+  recognizes); the `on*` rule above makes the list a floor, not the
+  boundary.
 - **Navigating URL attributes.** `javascript:` URLs are removed (unless
   `sanitizeUnsafe` with `javascriptURLs: true`) from `a` and `area`
   `href`, `form` `action`, `button` and `input` `formaction`, SVG `a`
@@ -897,3 +908,6 @@ Other specs and Chromium: `onanimationcancel` `onanimationend`
 `ontouchmove` `ontouchstart` `ontransitioncancel` `ontransitionend`
 `ontransitionrun` `ontransitionstart` `onwebkitfullscreenchange`
 `onwebkitfullscreenerror`
+
+Not event handlers (kept by the `on*` rules in §2 and `$onAttributes`):
+`one`.

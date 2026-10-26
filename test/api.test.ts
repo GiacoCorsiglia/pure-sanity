@@ -1458,6 +1458,25 @@ describe('event handler attributes', () => {
   })
 })
 
+describe('sanitize() removes every on* attribute, listed or not', () => {
+  test('listed on* names go, except the non-handler list', () => {
+    const c: SanitizerConfig = { elements: [{ name: 'p', attributes: ['onboarding'] }], attributes: ['onfuture', 'one', 'title'] }
+    const html = '<p onboarding="a" onfuture="b" one="c" title="d">x</p>'
+    for (const m of [use(c), dict(c)]) {
+      expect(m.sanitize(html)).toBe('<p one="c" title="d">x</p>')
+      expect(m.sanitizeUnsafe(html)).toBe(html)
+    }
+    const s = new Sanitizer(c)
+    expect(s.removeUnsafe()).toBe(true)
+    expect(config(s)).toMatchObject({ attributes: [{ name: 'one' }, { name: 'title' }], elements: [{ name: 'p', attributes: [] }] })
+    expect(sanitizeUnsafe(html, { sanitizer: s })).toBe('<p one="c" title="d">x</p>')
+  })
+
+  test('$onAttributes: false keeps the non-handler names too', () => {
+    expect(sanitize('<p one="c" onfoo="d">x</p>', { sanitizer: { removeAttributes: [] } })).toBe('<p one="c">x</p>')
+  })
+})
+
 describe('$onAttributes', () => {
   const html = '<p onfoo="x()" onnewevent="y()" onclick="z()" title="t">a</p>'
 
@@ -1526,7 +1545,8 @@ describe('$onAttributes', () => {
     // A per-element list names them: they survive.
     const listed: SanitizerConfig = { elements: [{ name: 'p', attributes: ['onfoo', 'onboarding'] }], $onAttributes: false }
     expect(sanitizeUnsafe('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p onfoo="x" onboarding="y">a</p>')
-    expect(sanitize('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p onfoo="x" onboarding="y">a</p>')
+    // sanitize() drops every on* attribute, listed or not.
+    expect(sanitize('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p>a</p>')
     // A per-element remove list doesn't name the others.
     expect(sanitizeUnsafe('<p onfoo=x id=i>a</p>', { sanitizer: { elements: [{ name: 'p', removeAttributes: ['id'] }], $onAttributes: false } })).toBe('<p>a</p>')
     // In foreign content too (null namespace); namespaced attributes are not affected.

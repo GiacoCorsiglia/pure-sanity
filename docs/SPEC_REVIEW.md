@@ -17,6 +17,18 @@ approved spec changes.
 security guarantee in the current code, not only a spec gap. All three were
 re-run on 2026-10-26 against current `main`.
 
+## Status
+
+Updated 2026-10-26.
+
+| Findings | Status |
+|---|---|
+| S1, S2 | Fixed in the code, with tests, and specified (SPEC "Order of the value checks", "Serializer rules") |
+| S3 | The four missing handlers are in the list. Removing every `on*` attribute in safe mode awaits an API decision |
+| S5, S8–S25, S27 | Resolved in SPEC and `src/api.ts` doc comments by specifying the current behavior; tests pin it |
+| S4, S6, S7 | Specified; the recommended behavior changes (quirks-mode support, host-list scheme restrictions, rejecting malformed marked objects) await an API decision |
+| S26, S28 | Await an API decision |
+
 ## Priorities
 
 | Priority | Meaning |

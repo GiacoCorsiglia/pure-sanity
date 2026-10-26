@@ -1781,3 +1781,103 @@ describe('mXSS regressions, public API', () => {
     }
   }
 })
+
+describe('documented behavior the spec review pinned down', () => {
+  test('CSS canonical values: what value patterns match', () => {
+    const only = (property: string, pattern: string) => use({ elements: [{ name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: { [property]: [pattern] } } }] }] })
+    const keeps = (property: string, pattern: string, value: string) => only(property, pattern).sanitize(`<p style="${property}:${value}">x</p>`) !== '<p>x</p>'
+    // Numbers as written.
+    expect(keeps('opacity', '1.0', '1.0')).toBe(true)
+    expect(keeps('opacity', '1.0', '1.00')).toBe(false)
+    expect(keeps('opacity', '1', '1.0')).toBe(false)
+    // Identifiers through "serialize an identifier"; case kept.
+    expect(keeps('color', 'red', '\\72 ed')).toBe(true)
+    expect(keeps('color', 'red', 'RED')).toBe(false)
+    // Whitespace: runs collapse, ends trimmed, kept inside functions.
+    expect(keeps('margin', '1px 2px', '  1px \t 2px  ')).toBe(true)
+    expect(keeps('color', 'rgb( 1 , 2 ,3 )', 'rgb(  1 , 2   ,3 )')).toBe(true)
+    expect(keeps('color', 'rgb(1,2,3)', 'rgb( 1 , 2 ,3 )')).toBe(false)
+    // !important is not part of the value.
+    expect(only('color', 'red').sanitize('<p style="color: red !IMPORTANT">x</p>')).toBe('<p style="color: red !important;">x</p>')
+  })
+
+  test('a style rule without urls or $urls checks URLs against the policy {}', () => {
+    const s = use({ elements: [{ name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'] } }] }] })
+    expect(s.sanitize('<p style="background: url(https://a.example/x.png)">x</p>')).toBe('<p style="background: url(https://a.example/x.png);">x</p>')
+    expect(s.sanitize('<p style="background: url(/x.png)">x</p>')).toBe('<p style="background: url(/x.png);">x</p>')
+    expect(s.sanitize('<p style="background: url(//a.example/x.png)">x</p>')).toBe('<p>x</p>')
+    expect(s.sanitize('<p style="background: url(javascript:x)">x</p>')).toBe('<p>x</p>')
+  })
+
+  test('$onAttributes exceptions are per element', () => {
+    const c: SanitizerConfig = { removeAttributes: [], $onAttributes: false, elements: [{ name: 'p', attributes: ['onboarding'] }, 'div'] }
+    expect(use(c).sanitizeUnsafe('<p onboarding="x">a</p><div onboarding="x">b</div>')).toBe('<p onboarding="x">a</p><div>b</div>')
+  })
+
+  test('host lists on custom schemes match lowercase ASCII hosts only; file://localhost matches nothing', () => {
+    const run = (schemes: Record<string, string[]>, href: string) => use({ elements: ['a'], attributes: ['href'], $urls: { schemes } }).sanitize(`<a href="${href}">x</a>`)
+    expect(run({ foo: ['www.example.com'] }, 'foo://www.example.com/')).toBe('<a href="foo://www.example.com/">x</a>')
+    expect(run({ foo: ['WWW.Example.COM'] }, 'foo://WWW.Example.COM/')).toBe('<a>x</a>')
+    expect(run({ file: ['localhost'] }, 'file://localhost/x')).toBe('<a>x</a>')
+    expect(run({ https: ['WWW.Example.COM'] }, 'https://WWW.Example.COM/')).toBe('<a href="https://WWW.Example.COM/">x</a>')
+  })
+
+  test('the script context gives the parsed script text', () => {
+    expect(sanitizeUnsafe('a\rb\r\nc\u0000d</script><!--', { context: 'script' })).toBe('a\nb\nc�d</script><!--')
+  })
+
+  test('maps: null prototype and other realms accepted, non-enumerable keys ignored, symbol keys throw', async () => {
+    const vm = await import('node:vm')
+    const schemesOf = (schemes: object) => (config(new Sanitizer({ $urls: { schemes } } as unknown as SanitizerConfig)).$urls as { schemes: object }).schemes
+    expect(schemesOf(Object.assign(Object.create(null) as object, { https: true }))).toEqual({ https: true })
+    expect(schemesOf(vm.runInNewContext('({ https: true })') as object)).toEqual({ https: true })
+    expect(schemesOf(Object.defineProperty({ https: true }, 'http', { value: true, enumerable: false }))).toEqual({ https: true })
+    expect(() => schemesOf(Object.create({ http: true }) as object)).toThrow(TypeError)
+    expect(() => schemesOf({ https: true, [Symbol('x')]: true })).toThrow(TypeError)
+    // null in place of a dictionary is an empty one; elsewhere it is a wrong type.
+    expect(config(new Sanitizer({ $urls: null } as unknown as SanitizerConfig)).$urls).toEqual({})
+    expect(() => new Sanitizer({ $urls: { relative: null } } as unknown as SanitizerConfig)).toThrow(TypeError)
+    expect(() => new Sanitizer({ attributes: [{ name: 'class', $value: { type: 'tokens' } }] } as unknown as SanitizerConfig)).toThrow(TypeError)
+  })
+
+  test('get() leaves omitted extension members out and keeps pattern order and duplicates', () => {
+    const s = new Sanitizer({ attributes: [{ name: 'href', $value: { type: 'url' } }, { name: 'class', $value: { type: 'tokens', allow: ['b', 'a', 'a'] } }], elements: [{ name: 'a', $setAttributes: {} }] })
+    expect(config(s).attributes).toEqual([
+      { name: 'class', namespace: null, $value: { type: 'tokens', allow: ['b', 'a', 'a'] } },
+      { name: 'href', namespace: null, $value: { type: 'url' } },
+    ])
+    expect(config(s).elements).toEqual([{ name: 'a', namespace: HTML_NS, removeAttributes: [] }])
+    // Identical entries: equal canonical data, in order.
+    expect(s.allowAttribute({ name: 'class', $value: { type: 'tokens', allow: ['b', 'a', 'a'] } })).toBe(false)
+    expect(s.allowAttribute({ name: 'class', $value: { type: 'tokens', allow: ['a', 'b', 'a'] } })).toBe(true)
+  })
+
+  test('removing modifiers ignore $ members; adding ones validate them even when they change nothing', () => {
+    const s = new Sanitizer({ removeAttributes: [], removeElements: [] })
+    expect(s.removeAttribute({ name: 'x', $value: { type: 'nope' } } as never)).toBe(true)
+    expect(s.removeElement({ name: 'p', $setAttributes: 5 } as never)).toBe(true)
+    expect(() => s.allowAttribute({ name: 'y', $value: { type: 'nope' } } as never)).toThrow(TypeError)
+    expect(s.allowAttribute({ name: 'y', $value: { type: 'tokens', allow: ['z'] } })).toBe(false)
+    // An empty $setAttributes counts as absent.
+    expect(s.allowElement({ name: 'p', $setAttributes: {} })).toBe(true)
+  })
+
+  test('fix-ups drop the data of the entries they delete', () => {
+    const s = new Sanitizer({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] }], attributes: [] })
+    expect(s.allowAttribute('href')).toBe(true)
+    expect(config(s)).toMatchObject({ attributes: [{ name: 'href', namespace: null }], elements: [{ name: 'a', attributes: [] }] })
+    const g = new Sanitizer({ elements: ['a'], attributes: [{ name: 'href', $value: { type: 'url' } }] })
+    expect(g.allowElement({ name: 'a', attributes: [{ name: 'href', $value: { type: 'tokens', allow: ['x'] } }] })).toBe(true)
+    expect(config(g)).toMatchObject({ attributes: [{ name: 'href', $value: { type: 'url' } }], elements: [{ name: 'a', attributes: [] }] })
+  })
+
+  test('depth: an unwrapped element is not a level, a template\'s contents are its children', () => {
+    const deep = (open: string, close: string, n: number) => open.repeat(n) + 'x' + close.repeat(n)
+    const keepsText = (c: SanitizerConfig, html: string) => sanitize(html, { sanitizer: c }).includes('x')
+    expect(keepsText({ elements: ['div'] }, deep('<div>', '</div>', 256))).toBe(false)
+    expect(keepsText({ elements: ['div'] }, deep('<div>', '</div>', 255))).toBe(true)
+    expect(keepsText({ elements: ['div'], replaceWithChildrenElements: ['span'] }, '<span>'.repeat(10) + deep('<div>', '</div>', 255))).toBe(true)
+    expect(keepsText({ elements: ['div', 'template'] }, '<template>' + deep('<div>', '</div>', 254) + '</template>')).toBe(true)
+    expect(keepsText({ elements: ['div', 'template'] }, '<template>' + deep('<div>', '</div>', 255) + '</template>')).toBe(false)
+  })
+})

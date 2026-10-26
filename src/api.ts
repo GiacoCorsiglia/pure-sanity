@@ -225,7 +225,7 @@ interface UrlPolicy {
    * Scheme-relative URLs, also called protocol-relative (`'//host/…'`, also
    * `\\host`, `/\host`):
    * `true` any host, `false` none, or a host list matched against the URL
-   * resolved with an `https:` base. `schemes` doesn't apply to them: their
+   * resolved against `https://base.invalid/`. `schemes` doesn't apply to them: their
    * scheme is the page's, which could be `https:`, `http:`, `file:` or an
    * app's own, so only the host can be checked. Default `false`, so a host
    * list in `schemes` can't be bypassed with `//other.host/`.
@@ -255,7 +255,8 @@ interface StylePolicy {
   properties: string[] | Record<string, Pattern[]>
   /**
    * URL policy for `url()`, `image-set()`, … in values. Default: `$urls`;
-   * with neither, any scheme but `javascript`.
+   * with neither, the policy `{}` (any scheme but `javascript`, relative
+   * URLs, no scheme-relative ones).
    */
   urls?: UrlPolicy
   /** Keep `!important` on kept declarations. Default `true`. */
@@ -286,7 +287,9 @@ type ValueRule =
    * The value is one URL under this policy (whitespace-normalized as under
    * `$urls`; on the list attributes, each URL), which replaces `$urls` for this
    * attribute (unset members take their defaults, not `$urls`'s). Valid on
-   * any attribute, e.g. a custom `data-src`.
+   * any attribute, e.g. a custom `data-src` (in a global `attributes` list,
+   * a `data-*` entry needs `dataAttributes: false`, which `new Sanitizer()`
+   * otherwise defaults to `true`).
    */
   | ({ type: 'url' } & UrlPolicy)
   /**
@@ -310,8 +313,10 @@ type ValueRule =
  * allowed and removed), throw a `TypeError` from `new Sanitizer()`, or from
  * `sanitize()` / `sanitizeUnsafe()` when passed as their `sanitizer`.
  *
- * Use either allow lists (`elements`, `attributes`) or remove lists
- * (`removeElements`, `removeAttributes`), as in the spec.
+ * Elements and attributes each use either an allow list (`elements`,
+ * `attributes`) or a remove list (`removeElements`, `removeAttributes`), as
+ * in the spec; the two choices are independent (`elements` with
+ * `removeAttributes` is valid).
  *
  * @example
  * const config: SanitizerConfig = {
@@ -333,8 +338,9 @@ export interface SanitizerConfig {
   removeAttributes?: SanitizerAttribute[]
   /**
    * Keep comments. Unset: the spec's defaults, `false` for a dictionary
-   * passed to `sanitize()`, `true` for `new Sanitizer()` and
-   * `sanitizeUnsafe()` (permissive).
+   * passed to `sanitize()`, `true` (permissive) for `new Sanitizer(config)`
+   * and for a dictionary passed to `sanitizeUnsafe()`. (`new Sanitizer()`
+   * without a config is the built-in safe default, which removes them.)
    */
   comments?: boolean
   /**
@@ -356,10 +362,11 @@ export interface SanitizerConfig {
 
   // ---- Extensions ----
   /**
-   * Whether attributes whose names start with `on` and that no list names
-   * are allowed (docs/SPEC.md, "`$onAttributes`: unknown event handlers").
-   * Default `true` (the spec's behavior). `false`: remove them, unless a list
-   * names them; this also catches non-standard names such as `onboarding`.
+   * Whether attributes whose names start with `on`, and that neither a
+   * global list nor the element's own lists name, are allowed (docs/SPEC.md,
+   * "`$onAttributes`: unknown event handlers"). Default `true` (the spec's
+   * behavior). `false`: remove them, unless such a list names them; this
+   * also catches non-standard names such as `onboarding`.
    *
    * Only without a global `attributes` list: with one, a `TypeError` (as the
    * spec rejects `dataAttributes` without one). It only matters for
@@ -403,13 +410,18 @@ export interface SanitizeOptions {
    *   browser's native `Sanitizer` (recognized by the platform's own
    *   `Sanitizer.prototype.get`, captured at module load): what its `get()`
    *   returns, used like `new Sanitizer(other.get())` (permissive defaults),
-   *   compiled on every call. A `get()` that throws gives a `TypeError`.
+   *   compiled on every call. For another copy, a `get()` that throws gives
+   *   a `TypeError`; an object the native `get()` rejects (its brand check
+   *   fails) is not a native `Sanitizer` and is read as a dictionary.
    * - any other object, as WebIDL converts a dictionary (a plain object,
    *   class instance, array or function; its known members are read, the
    *   rest ignored), or `null` for `{}`: a `SanitizerConfig`, validated and
    *   compiled on every call, with the spec's defaults for the function
-   *   (restrictive for `sanitize()`, permissive for `sanitizeUnsafe()`);
-   *   build a `Sanitizer` to reuse a config.
+   *   (restrictive for `sanitize()`, permissive for `sanitizeUnsafe()`).
+   *   To reuse a config, build a `Sanitizer` from it, but note that the
+   *   constructor fills in the permissive defaults: set `comments` (and,
+   *   with a global `attributes` list, `dataAttributes`) explicitly to keep
+   *   what `sanitize()` would do with the dictionary.
    *
    * `sanitize()` then applies "remove unsafe" to (a copy of) it. Another
    * string, any other primitive, or an invalid dictionary throws a
@@ -427,12 +439,15 @@ export interface SanitizeOptions {
    * start tags are ignored. SVG and MathML containers aren't supported
    * contexts: the round-trip guarantee doesn't cover output inserted there.
    *
-   * `'html'`: the output is `<head>…</head><body>…</body>`. `'form'`: nested
-   * `<form>` start tags are ignored. `'textarea'`, `'title'`: everything is
-   * text. `'script'`: `sanitize()` returns `''` (`setHTML` does nothing on a
-   * script element), `sanitizeUnsafe()` returns the input as raw script
-   * text. Any other value (exact lowercase strings only) throws a
-   * `TypeError`.
+   * `'html'`: the output is `<head>…</head><body>…</body>` when the
+   * sanitizer keeps both. `'form'`: nested `<form>` start tags are ignored
+   * (use it for a destination inside a form). `'textarea'`, `'title'`:
+   * everything is text. `'script'`: `sanitize()` returns `''` (`setHTML`
+   * does nothing on a script element), `sanitizeUnsafe()` returns the
+   * parsed script text (CR and CRLF as LF, U+0000 as U+FFFD). Any other
+   * value (exact lowercase strings only) throws a `TypeError`. The
+   * guarantee assumes a no-quirks (or limited-quirks) document and
+   * insertion as the element's whole content, e.g. with `innerHTML`.
    *
    * @example
    * sanitize('<td>x</td>', { context: 'tr' }) // '<td>x</td>'
@@ -471,18 +486,22 @@ export declare class Sanitizer {
    * Builds a configuration with "set a configuration" and the spec's
    * *permissive* defaults: `{}` allows everything (comments, data
    * attributes, `javascript:` URLs), as `new Sanitizer({})` does in the
-   * browser. No argument, or `'default'`: the built-in safe default config.
+   * browser. No argument, `undefined` or `'default'`: the built-in safe
+   * default config.
    * `null` is `{}`, as WebIDL converts it. Any object is read as a
    * dictionary (class instances, arrays and functions included: their known
    * members are read, the rest ignored), except a `Sanitizer`, whose
    * configuration is copied instead: this library's (by brand), another
    * copy of it (by `Symbol.for('pure-sanity.Sanitizer')`) or the browser's
    * native one (by its own `get()`), the last two as `new
-   * Sanitizer(other.get())`. The argument is copied.
+   * Sanitizer(other.get())`, with `get()`'s result read as a dictionary.
+   * Copying a `Sanitizer` is an addition to the browser API. The argument
+   * is copied.
    *
    * @throws {TypeError} If the config is invalid (extension values
    *   included), a string other than `'default'` or another primitive, or
-   *   another copy's `get()` throws.
+   *   another copy's `get()` throws. Exceptions thrown by user code while
+   *   the argument is read (getters, proxies) propagate unchanged.
    */
   constructor(config?: SanitizerConfig | 'default')
   /**
@@ -571,15 +590,19 @@ export declare class Sanitizer {
  * children of `options.context`, applies the configuration (default: the
  * built-in safe default config) and then "remove unsafe", whatever the
  * configuration says, and returns the serialized result. The output never
- * contains scripts, event handlers or `javascript:` URLs, and parses back
- * to the checked tree in that context.
+ * contains scripts, event handlers or `javascript:` URLs in navigating
+ * attributes (other attributes, such as `title` or `blockquote` `cite`,
+ * may hold `javascript:` text, which nothing runs), and parses back to the
+ * checked tree in that context.
  *
  * Returns `''` when the output can't be verified to round-trip, or for
  * hostile input (more than 256 levels deep is cut; more than 16 × the
  * input's length + 1,024 nodes gives `''`). `''` is never an error.
  *
- * @throws {TypeError} Only if `html` is not a string or `options` is invalid
- *   (an invalid config dictionary included); never for content.
+ * @throws {TypeError} The library throws only if `html` is not a string or
+ *   `options` is invalid (an invalid config dictionary included); never for
+ *   content. Exceptions thrown by user code while `options` is read
+ *   (getters, proxies, iterators) propagate unchanged.
  *
  * @example
  * sanitize('<p onclick="x()">Hi<script>y()</script></p>') // '<p>Hi</p>'
@@ -597,7 +620,8 @@ export declare function sanitize(html: string, options?: SanitizeOptions): strin
  * use it only with a configuration that is safe for where the output goes.
  * Failures as for `sanitize()`.
  *
- * @throws {TypeError} Only if `html` is not a string or `options` is invalid.
+ * @throws {TypeError} As for `sanitize()`: only if `html` is not a string or
+ *   `options` is invalid.
  *
  * @example
  * sanitizeUnsafe('<p>a<p>b') // '<p>a</p><p>b</p>'

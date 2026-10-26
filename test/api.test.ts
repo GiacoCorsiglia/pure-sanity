@@ -1443,6 +1443,21 @@ describe('$setAttributes outside "remove unsafe"', () => {
   })
 })
 
+describe('event handler attributes', () => {
+  test('SVG animation handlers and onmousewheel are handlers: sanitize() drops them even when listed', () => {
+    const handlers = ['onbegin', 'onend', 'onrepeat', 'onmousewheel']
+    const c: SanitizerConfig = { elements: [{ name: 'svg', namespace: SVG_NS }, { name: 'animate', namespace: SVG_NS }, 'p'], attributes: handlers }
+    for (const h of handlers) {
+      expect(use(c).sanitize(`<svg><animate ${h}="alert(1)"></animate></svg><p ${h}="alert(1)">x</p>`)).toBe('<svg><animate></animate></svg><p>x</p>')
+      expect(use(c).sanitizeUnsafe(`<p ${h}="alert(1)">x</p>`)).toBe(`<p ${h}="alert(1)">x</p>`)
+      expect(() => new Sanitizer().allowAttribute(h)).not.toThrow()
+    }
+    const s = new Sanitizer(c)
+    expect(s.removeUnsafe()).toBe(true)
+    expect(s.get().attributes).toEqual([])
+  })
+})
+
 describe('$onAttributes', () => {
   const html = '<p onfoo="x()" onnewevent="y()" onclick="z()" title="t">a</p>'
 

@@ -874,12 +874,13 @@ HTML: `onabort` `onafterprint` `onauxclick` `onbeforeinput` `onbeforematch`
 `onwebkittransitionend` `onwheel`
 
 Other specs and Chromium: `onanimationcancel` `onanimationend`
-`onanimationiteration` `onanimationstart` `onbeforecopy` `onbeforecut`
-`onbeforepaste` `onbeforexrselect` `oncontentvisibilityautostatechange`
-`onfocusin` `onfocusout` `onfullscreenchange` `onfullscreenerror`
-`ongotpointercapture` `onlostpointercapture` `onpointercancel`
-`onpointerdown` `onpointerenter` `onpointerleave` `onpointermove`
-`onpointerout` `onpointerover` `onpointerrawupdate` `onpointerup`
+`onanimationiteration` `onanimationstart` `onbegin` `onbeforecopy`
+`onbeforecut` `onbeforepaste` `onbeforexrselect`
+`oncontentvisibilityautostatechange` `onend` `onfocusin` `onfocusout`
+`onfullscreenchange` `onfullscreenerror` `ongotpointercapture`
+`onlostpointercapture` `onmousewheel` `onpointercancel` `onpointerdown`
+`onpointerenter` `onpointerleave` `onpointermove` `onpointerout`
+`onpointerover` `onpointerrawupdate` `onpointerup` `onrepeat`
 `onscrollsnapchange` `onscrollsnapchanging` `onsearch`
 `onselectionchange` `onselectstart` `ontouchcancel` `ontouchend`
 `ontouchmove` `ontouchstart` `ontransitioncancel` `ontransitionend`

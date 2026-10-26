@@ -42,12 +42,17 @@ import { SanitizerAction, type ParserSanitizer } from '../tree/builder.ts'
 import { SVG_TAG_ADJUST, TAG_NAMES, TagId, tagIdOf } from '../tokenizer/tag-ids.ts'
 import { CompiledCssPolicy, CssFilter } from '../css/filter.ts'
 import type { CanonicalConfig, CanonicalName } from './config.ts'
-import { XLINK_NS } from './constants.ts'
+import { NOT_EVENT_HANDLERS, XLINK_NS } from './constants.ts'
 import {
   PatternSet, URL_ATTRIBUTES, UrlChecker, UrlKind, nameKey, normalizeUrlWhitespace, srcsetAllowed, urlListAllowed,
   type ElementExtensions, type PreparedExtensions,
 } from './extensions.ts'
-import type { StylePolicy, UrlPolicy, ValueRule } from '../api.ts'
+import type * as Api from '../api.ts'
+
+// The validated forms: every list an array.
+type StylePolicy = Api.WithArrays<Api.StylePolicy>
+type UrlPolicy = Api.WithArrays<Api.UrlPolicy>
+type ValueRule = Api.WithArrays<Api.ValueRule>
 
 const TAG_COUNT = TAG_NAMES.length
 const HTML = NamespaceId.HTML
@@ -148,6 +153,11 @@ function mix(h: number): number {
 }
 
 /** Does `t`'s range starting at `start` (length name.length) equal `name`? */
+function isNotEventHandler(t: Tree, start: number, end: number, inBuf: boolean): boolean {
+  for (const name of NOT_EVENT_HANDLERS) if (end - start === name.length && rangeIs(t, start, inBuf, name)) return true
+  return false
+}
+
 function rangeIs(t: Tree, start: number, inBuf: boolean, name: string): boolean {
   if (inBuf) {
     const ch = t.chars
@@ -563,11 +573,17 @@ export class CompiledSanitizer implements ParserSanitizer {
       if ((lf & L_ALLOW) === 0) return false
     } else {
       if ((this.global[id]! & G_REMOVE) !== 0) return false
-      if (this.dropOn && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on')) return false
+      if (this.dropOn && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on') && !isNotEventHandler(t, at[r]!, at[r + 1]!, nameInBuf)) return false
     }
-    if (id !== 0 && id <= A_FORMACTION && !this.specValueAllowed(t, n, i, id)) return false
+    const specChecked = id !== 0 && id <= A_FORMACTION
+    if (specChecked && !this.specValueAllowed(t, n, i, id)) return false
     const x = this.ext
-    return x === null || x.check[id] === 0 || this.extensionsAllow(t, element, i, id, x)
+    if (x === null || x.check[id] === 0) return true
+    if (!this.extensionsAllow(t, element, i, id, x)) return false
+    // A value rule can rewrite the value (a tokens rule turns "safe
+    // javascript:x" into "javascript:x"): the spec's checks also hold for
+    // the value actually emitted.
+    return !specChecked || this.specValueAllowed(t, n, i, id)
   }
 
   /** The spec's value checks: navigating URL attributes, MathML href, animating URL attributes. */

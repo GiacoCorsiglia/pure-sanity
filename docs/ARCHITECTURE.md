@@ -871,6 +871,12 @@ HTML fragments" at whatwg/html `de953a7`.
     is per text node.
   - `<plaintext>`: its text, then the output ends (no end tags, no later
     siblings; everything after it would be its text anyway).
+  - HTML `style xmp iframe noembed noframes plaintext` are dropped with
+    their text when the nearest emitted `select` or `template` ancestor
+    (or, with neither, the context) is a `select`: legacy "in select"
+    parsing ignores their start tags and reads the raw text as markup
+    (SPEC "Serializer rules"). Tracked with one in-select bit per stack
+    entry, so it is O(1) per element.
   - Comments that wouldn't tokenize back as one comment (`-->`, `--!>`, a
     leading `>` or `->`) are dropped; `commentRoundTrips` is checked against
     the tokenizer for every string of up to 6 units over `-<!>a`. (Only DOM
@@ -1321,7 +1327,7 @@ Rules:
    page server-side (scripts included, unlike `innerHTML`). There are no
    "allow scripts/iframes from these hosts" keys: `sanitizeUnsafe` with an
    allowlist and `type: 'url'` host policies expresses them (recipe below).
-   The `sanitizer` value (and the constructor's argument) is recognized in
+   The `sanitizer` value is recognized in
    order (docs/SPEC.md, "Recognizing a sanitizer"): one of our Sanitizers
    (a private-field brand check, not `instanceof`: subclasses work,
    lookalikes don't); another copy of this library's Sanitizer, carrying
@@ -1333,7 +1339,9 @@ Rules:
    string `'default'`; else a dictionary: any object, as WebIDL converts
    one (class instances, arrays, functions included; `null` is `{}`). Other
    primitives (other strings, numbers, booleans, symbols, bigints) throw a
-   `TypeError`.
+   `TypeError`. The constructor's argument is only `'default'` or a
+   dictionary, as WebIDL's `(SanitizerConfig or SanitizerPresets)`: a
+   Sanitizer passed there reads as `{}`, as in the browser.
 2. **Spec keys keep their spec meaning.** With no `$` keys, output parses to
    what the corresponding browser method would produce with the same config
    (the WPT runner checks this), modulo the serializer's decided defaults
@@ -1472,7 +1480,10 @@ Rules:
     stays consistent. Its "on" match is the attribute's local name in the
     null namespace starting with `on` (parsed HTML names are lowercase),
     which also catches non-standard attributes like `onboarding` (false
-    positives): list them in an element's `attributes` to keep them. The modifiers run the spec's algorithms on entries
+    positives): for `sanitizeUnsafe`, list them in an element's
+    `attributes` to keep them. "Remove unsafe" (`removeUnsafeOnAttributes`)
+    also deletes every listed null-namespace `on*` entry, so `sanitize`
+    keeps none. The modifiers run the spec's algorithms on entries
     that carry their data: a modifier that takes an entry replaces the
     existing one wholesale (`allowAttribute('href')` when `href` has a
     `$value` drops it and returns true; the identical entry returns false;
@@ -1494,7 +1505,7 @@ Rules:
     changed the configuration. It is the function `sanitize` applies to
     its copy, so afterwards `sanitizeUnsafe(html, { sanitizer: s })` equals
     `sanitize(html, { sanitizer: s })` (except that `sanitize` gives `''`
-    for the `script` context). `sanitize` gets the `on*` rule only through
+    for the `script` context). `sanitize` gets the `on*` rules only through
     that copy; `sanitizeUnsafe` without `$onAttributes: false` keeps
     unlisted `on*` attributes, as the spec does. `setJavascriptURLs(allow)` is the spec's: it
     sets `javascriptURLs` (false if unchanged), which only

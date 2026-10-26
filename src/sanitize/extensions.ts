@@ -66,7 +66,13 @@ import { dictionary, toSequence } from './config.ts'
 import { HTML_NS } from './constants.ts'
 
 // The public extension types are declared in ../api.ts (normative).
-import type { Pattern, StylePolicy, UrlPolicy, ValueRule } from '../api.ts'
+import type * as Api from '../api.ts'
+
+type Pattern = Api.Pattern
+// The validated forms: every list an array.
+type StylePolicy = Api.WithArrays<Api.StylePolicy>
+type UrlPolicy = Api.WithArrays<Api.UrlPolicy>
+type ValueRule = Api.WithArrays<Api.ValueRule>
 
 // ---- Patterns ----
 

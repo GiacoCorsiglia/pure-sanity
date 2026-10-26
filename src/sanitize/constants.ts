@@ -127,13 +127,21 @@ export const EVENT_HANDLER_ATTRIBUTES: readonly string[] = [
   'onstalled', 'onstorage', 'onsubmit', 'onsuspend', 'ontimeupdate', 'ontoggle', 'onunhandledrejection',
   'onunload', 'onvolumechange', 'onwaiting', 'onwebkitanimationend', 'onwebkitanimationiteration',
   'onwebkitanimationstart', 'onwebkittransitionend', 'onwheel',
-  // Other specs and Chromium
-  'onanimationcancel', 'onanimationend', 'onanimationiteration', 'onanimationstart', 'onbeforecopy',
-  'onbeforecut', 'onbeforepaste', 'onbeforexrselect', 'oncontentvisibilityautostatechange', 'onfocusin',
+  // Other specs and Chromium (onbegin, onend and onrepeat are SVG animation events)
+  'onanimationcancel', 'onanimationend', 'onanimationiteration', 'onanimationstart', 'onbegin', 'onbeforecopy',
+  'onbeforecut', 'onbeforepaste', 'onbeforexrselect', 'oncontentvisibilityautostatechange', 'onend', 'onfocusin',
   'onfocusout', 'onfullscreenchange', 'onfullscreenerror', 'ongotpointercapture', 'onlostpointercapture',
-  'onpointercancel', 'onpointerdown', 'onpointerenter', 'onpointerleave', 'onpointermove', 'onpointerout',
-  'onpointerover', 'onpointerrawupdate', 'onpointerup', 'onscrollsnapchange', 'onscrollsnapchanging',
+  'onmousewheel', 'onpointercancel', 'onpointerdown', 'onpointerenter', 'onpointerleave', 'onpointermove', 'onpointerout',
+  'onpointerover', 'onpointerrawupdate', 'onpointerup', 'onrepeat', 'onscrollsnapchange', 'onscrollsnapchanging',
   'onsearch', 'onselectionchange', 'onselectstart', 'ontouchcancel', 'ontouchend', 'ontouchmove',
   'ontouchstart', 'ontransitioncancel', 'ontransitionend', 'ontransitionrun', 'ontransitionstart',
   'onwebkitfullscreenchange', 'onwebkitfullscreenerror',
 ]
+
+/**
+ * Names starting with "on" that are not event handlers: neither "remove
+ * unsafe" (which removes every other listed on* attribute) nor
+ * `$onAttributes: false` removes them. No standard attribute is one; `one`
+ * is WPT's example of an attribute the spec keeps.
+ */
+export const NOT_EVENT_HANDLERS: readonly string[] = ['one']

@@ -26,7 +26,7 @@ import {
 // The public types, and the documentation of everything exported here, are
 // in ./api.ts (normative); ./index.ts checks that this module matches it.
 import type {
-  SanitizerAttribute, SanitizerElementWithAttributes, SanitizeOptions, SanitizerConfig, SanitizerElement, SanitizerPI,
+  SanitizerAttribute, SanitizerElementWithAttributes, SanitizeOptions, SanitizerConfig, SanitizerElement, SanitizerPI, WithArrays,
 } from './api.ts'
 
 // ---- Shared state ----
@@ -130,36 +130,26 @@ export class Sanitizer {
   #safe: EngineOptions | null = null
   #unsafe: EngineOptions | null = null
 
-  // "Set a configuration" with the permissive defaults; `null` is `{}`. A
-  // Sanitizer (ours, another copy's, the browser's) gives its configuration.
+  // "Set a configuration" with the permissive defaults; `null` is `{}`. As
+  // WebIDL's (SanitizerConfig or SanitizerPresets), a Sanitizer (ours or the
+  // browser's) is just an object here: read as a dictionary, it is `{}`.
   constructor(config?: SanitizerConfig | 'default') {
     if (config === undefined) {
       this.#config = null
       return
     }
     const v: unknown = config
-    if (isSanitizer(v)) {
-      this.#config = v.#config === null ? null : cloneConfig(v.#config)
-      return
-    }
-    if (isObject(v)) {
-      const foreign = foreignSanitizerConfig(v, 'Sanitizer')
-      if (foreign !== undefined) {
-        this.#config = storeConfig(foreign.config, true)
-        return
-      }
-    }
     if (v === 'default') {
       this.#config = null
       return
     }
     if (typeof v === 'string') throw new TypeError(`Sanitizer: ${JSON.stringify(v)} is not a valid SanitizerPresets value`)
-    if (v !== null && !isObject(v)) throw new TypeError("Sanitizer: expected a Sanitizer, a SanitizerConfig dictionary (an object) or 'default'")
+    if (v !== null && !isObject(v)) throw new TypeError("Sanitizer: expected a SanitizerConfig dictionary (an object) or 'default'")
     this.#config = storeConfig(v, true)
   }
 
-  get(): SanitizerConfig {
-    return exportConfig(this.#config ?? builtinDefault()) as SanitizerConfig
+  get(): WithArrays<SanitizerConfig> {
+    return exportConfig(this.#config ?? builtinDefault()) as WithArrays<SanitizerConfig>
   }
 
   // In remove-list mode, $setAttributes has no entry to live on: false, as the spec's "not supported".

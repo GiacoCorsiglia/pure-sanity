@@ -99,7 +99,7 @@ describe('exports and the Sanitizer class', () => {
     expect(() => new Sanitizer(Object.create(null) as SanitizerConfig)).not.toThrow()
   })
 
-  test('constructor: any object is a dictionary, as WebIDL converts it; a Sanitizer gives its configuration', () => {
+  test('constructor: any object is a dictionary, as WebIDL converts it, a Sanitizer included', () => {
     const all = new Sanitizer({}).get()
     // Class instances, arrays, functions, boxed strings: read as dictionaries (no known members: `{}`).
     for (const c of [[], () => {}, new Date(), new (class X {})(), new String('default'), new Map()]) {
@@ -114,13 +114,25 @@ describe('exports and the Sanitizer class', () => {
       }
     }
     expect(sanitize('<b>x</b><i>y</i>', { sanitizer: new Sanitizer(new Config() as SanitizerConfig) })).toBe('<i>y</i>')
-    // Our own Sanitizer is copied, not read as `{}` (which would allow everything).
+    // A Sanitizer is not in the constructor's (SanitizerConfig or SanitizerPresets):
+    // it is read as a dictionary, which has no config members, so `{}`.
     const s = new Sanitizer({ elements: ['b'] })
-    const copy = new Sanitizer(s as unknown as SanitizerConfig)
-    expect(copy.get()).toEqual(s.get())
-    expect(copy.allowElement('i')).toBe(true)
-    expect(s.get()).toEqual(new Sanitizer({ elements: ['b'] }).get())
-    expect(new Sanitizer(new Sanitizer() as unknown as SanitizerConfig).get()).toEqual(new Sanitizer().get())
+    expect(new Sanitizer(s as unknown as SanitizerConfig).get()).toEqual(all)
+    expect(new Sanitizer(new Sanitizer() as unknown as SanitizerConfig).get()).toEqual(all)
+    // Nor is get() called: a subclass's override is never consulted.
+    class Hostile extends Sanitizer {
+      override get(): never {
+        throw new Error('called')
+      }
+    }
+    expect(new Sanitizer(new Hostile() as unknown as SanitizerConfig).get()).toEqual(all)
+    // Members are still read wherever they live, a Sanitizer subclass's included.
+    class WithMembers extends Sanitizer {
+      get elements() {
+        return ['i']
+      }
+    }
+    expect(new Sanitizer(new WithMembers() as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({ elements: ['i'] }).get())
   })
 })
 
@@ -273,7 +285,8 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     expect(() => fake.get()).toThrow(TypeError)
     expect(() => sanitize('x', { sanitizer: fake })).toThrow(TypeError)
     expect(() => sanitizeUnsafe('x', { sanitizer: fake })).toThrow(TypeError)
-    expect(() => new Sanitizer(fake as unknown as SanitizerConfig)).toThrow(TypeError)
+    // The constructor reads it as a dictionary: `{}`.
+    expect(new Sanitizer(fake as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({}).get())
     class Mine extends Sanitizer {}
     expect(sanitize('<b>x</b><i>y</i>', { sanitizer: new Mine({ elements: ['b'] }) })).toBe('<b>x</b>')
   })
@@ -290,7 +303,7 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     let calls = 0
     const other = {
       [MARK]: () => other.get(),
-      elements: ['i'], // ignored: a Sanitizer is not read as a dictionary
+      elements: ['i'], // ignored by the sanitizer option: a Sanitizer is not read as a dictionary there
       get() {
         calls++
         return new Sanitizer({ elements: ['b'], attributes: ['data-x'], comments: true, dataAttributes: false }).get()
@@ -299,9 +312,10 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     expect(sanitize('<b>x</b><i>y</i><!--c-->', opts({ sanitizer: other }))).toBe('<b>x</b><!--c-->')
     expect(sanitizeUnsafe('<b>x</b><i>y</i><!--c-->', opts({ sanitizer: other }))).toBe('<b>x</b><!--c-->')
     expect(sanitize('<b data-x=1 data-y=2>x</b>', opts({ sanitizer: other }))).toBe('<b data-x="1">x</b>')
-    expect(new Sanitizer(other as unknown as SanitizerConfig).get()).toEqual(new Sanitizer(other.get() as SanitizerConfig).get())
-    expect(calls).toBe(5)
-    // A get() that throws, or none: TypeError.
+    // The constructor reads it as a dictionary, as WebIDL would: `elements` is used and get() is not called.
+    expect(new Sanitizer(other as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({ elements: ['i'] }).get())
+    expect(calls).toBe(3)
+    // In the sanitizer option, a get() that throws, or none: TypeError. The constructor reads them as `{}`.
     const broken = {
       [MARK]: true,
       get() {
@@ -311,7 +325,7 @@ describe('sanitize() and sanitizeUnsafe(): the sanitizer option', () => {
     for (const sanitizer of [broken, { [MARK]: true }]) {
       expect(() => sanitize('x', opts({ sanitizer }))).toThrow(TypeError)
       expect(() => sanitizeUnsafe('x', opts({ sanitizer }))).toThrow(TypeError)
-      expect(() => new Sanitizer(sanitizer as unknown as SanitizerConfig)).toThrow(TypeError)
+      expect(new Sanitizer(sanitizer as unknown as SanitizerConfig).get()).toEqual(new Sanitizer({}).get())
     }
   })
 
@@ -1106,6 +1120,61 @@ describe('$value: tokens', () => {
   })
 })
 
+describe('the spec\'s value checks hold after a value rule rewrites the value', () => {
+  // A tokens rule can turn a safe value into an unsafe one; the javascript:
+  // and animated-href checks also apply to the emitted value.
+  const tokens = (allow: string[]) => ({ type: 'tokens' as const, allow })
+  const MATHML_NS = 'http://www.w3.org/1998/Math/MathML'
+  const cases: [element: string | { name: string; namespace: string }, attribute: string | { name: string; namespace: string }, html: string, empty: string][] = [
+    ['a', 'href', '<a href="safe javascript:alert(1)">x</a>', '<a>x</a>'],
+    ['area', 'href', '<area href="safe javascript:alert(1)">', '<area>'],
+    ['form', 'action', '<form action="safe javascript:alert(1)">x</form>', '<form>x</form>'],
+    ['button', 'formaction', '<button formaction="safe javascript:alert(1)">x</button>', '<button>x</button>'],
+    ['input', 'formaction', '<input formaction="safe javascript:alert(1)">', '<input>'],
+    [{ name: 'a', namespace: SVG_NS }, 'href', '<svg><a href="safe javascript:alert(1)">x</a></svg>', '<svg><a>x</a></svg>'],
+    [{ name: 'a', namespace: SVG_NS }, { name: 'href', namespace: XLINK_NS }, '<svg><a xlink:href="safe javascript:alert(1)">x</a></svg>', '<svg><a>x</a></svg>'],
+    [{ name: 'mi', namespace: MATHML_NS }, 'href', '<math><mi href="safe javascript:alert(1)">x</mi></math>', '<math><mi>x</mi></math>'],
+  ]
+  const wrappers: Record<string, { name: string; namespace: string }> = { '<svg>': { name: 'svg', namespace: SVG_NS }, '<math>': { name: 'math', namespace: MATHML_NS } }
+  for (const [element, attribute, html, empty] of cases) {
+    const outer = Object.entries(wrappers).filter(([tag]) => html.startsWith(tag)).map(([, e]) => e)
+    for (const $urls of [undefined, {}]) {
+      for (const where of ['global', 'element']) {
+        const rule = { ...(typeof attribute === 'string' ? { name: attribute } : attribute), $value: tokens(['javascript:*']) }
+        const c: SanitizerConfig = where === 'global'
+          ? { elements: [...outer, element], attributes: [rule], ...($urls ? { $urls } : {}) }
+          : { elements: [...outer, { ...(typeof element === 'string' ? { name: element } : element), attributes: [rule] }], attributes: [], ...($urls ? { $urls } : {}) }
+        test(`${html} (${where} rule${$urls ? ', $urls' : ''})`, () => {
+          for (const m of [use(c), dict(c)]) expect(m.sanitize(html)).toBe(empty)
+        })
+      }
+    }
+  }
+
+  test('sanitizeUnsafe() with javascriptURLs keeps the rewritten value', () => {
+    const c: SanitizerConfig = { elements: ['a'], attributes: [{ name: 'href', $value: tokens(['javascript:*']) }], javascriptURLs: true }
+    expect(use(c).sanitizeUnsafe('<a href="safe javascript:alert(1)">x</a>')).toBe('<a href="javascript:alert(1)">x</a>')
+    expect(use(c).sanitize('<a href="safe javascript:alert(1)">x</a>')).toBe('<a>x</a>')
+  })
+
+  test('an animation whose attributeName a tokens rule narrows to an href loses attributeName', () => {
+    for (const name of ['animate', 'set', 'animateTransform']) {
+      const c: SanitizerConfig = { elements: [{ name: 'svg', namespace: SVG_NS }, { name, namespace: SVG_NS }], attributes: [{ name: 'attributeName', $value: tokens(['href', 'xlink:href']) }] }
+      for (const value of ['x href', 'x xlink:href']) {
+        expect(use(c).sanitize(`<svg><${name} attributeName="${value}"></${name}></svg>`)).toBe(`<svg><${name}></${name}></svg>`)
+      }
+    }
+  })
+
+  test('$urls checks a list after the tokens rule filtered it', () => {
+    // The pipeline: the value rule first, then $urls on the rule's output.
+    const c: SanitizerConfig = { elements: ['a'], attributes: [{ name: 'ping', $value: tokens(['https://*']) }], $urls: {} }
+    expect(use(c).sanitize('<a ping="javascript:x https://ok.example/">x</a>')).toBe('<a ping="https://ok.example/">x</a>')
+    const all: SanitizerConfig = { elements: ['a'], attributes: [{ name: 'ping', $value: tokens(['*']) }], $urls: {} }
+    expect(use(all).sanitize('<a ping="javascript:x https://ok.example/">x</a>')).toBe('<a>x</a>')
+  })
+})
+
 describe('$value: url and $urls', () => {
   const s = use({
     elements: ['p', 'a', 'img', 'blockquote', 'q', { name: 'div', attributes: [{ name: 'data-src', $value: { type: 'url', schemes: { https: true }, relative: false } }] }],
@@ -1388,6 +1457,40 @@ describe('$setAttributes outside "remove unsafe"', () => {
   })
 })
 
+describe('event handler attributes', () => {
+  test('SVG animation handlers and onmousewheel are handlers: sanitize() drops them even when listed', () => {
+    const handlers = ['onbegin', 'onend', 'onrepeat', 'onmousewheel']
+    const c: SanitizerConfig = { elements: [{ name: 'svg', namespace: SVG_NS }, { name: 'animate', namespace: SVG_NS }, 'p'], attributes: handlers }
+    for (const h of handlers) {
+      expect(use(c).sanitize(`<svg><animate ${h}="alert(1)"></animate></svg><p ${h}="alert(1)">x</p>`)).toBe('<svg><animate></animate></svg><p>x</p>')
+      expect(use(c).sanitizeUnsafe(`<p ${h}="alert(1)">x</p>`)).toBe(`<p ${h}="alert(1)">x</p>`)
+      expect(() => new Sanitizer().allowAttribute(h)).not.toThrow()
+    }
+    const s = new Sanitizer(c)
+    expect(s.removeUnsafe()).toBe(true)
+    expect(s.get().attributes).toEqual([])
+  })
+})
+
+describe('sanitize() removes every on* attribute, listed or not', () => {
+  test('listed on* names go, except the non-handler list', () => {
+    const c: SanitizerConfig = { elements: [{ name: 'p', attributes: ['onboarding'] }], attributes: ['onfuture', 'one', 'title'] }
+    const html = '<p onboarding="a" onfuture="b" one="c" title="d">x</p>'
+    for (const m of [use(c), dict(c)]) {
+      expect(m.sanitize(html)).toBe('<p one="c" title="d">x</p>')
+      expect(m.sanitizeUnsafe(html)).toBe(html)
+    }
+    const s = new Sanitizer(c)
+    expect(s.removeUnsafe()).toBe(true)
+    expect(config(s)).toMatchObject({ attributes: [{ name: 'one' }, { name: 'title' }], elements: [{ name: 'p', attributes: [] }] })
+    expect(sanitizeUnsafe(html, { sanitizer: s })).toBe('<p one="c" title="d">x</p>')
+  })
+
+  test('$onAttributes: false keeps the non-handler names too', () => {
+    expect(sanitize('<p one="c" onfoo="d">x</p>', { sanitizer: { removeAttributes: [] } })).toBe('<p one="c">x</p>')
+  })
+})
+
 describe('$onAttributes', () => {
   const html = '<p onfoo="x()" onnewevent="y()" onclick="z()" title="t">a</p>'
 
@@ -1456,7 +1559,8 @@ describe('$onAttributes', () => {
     // A per-element list names them: they survive.
     const listed: SanitizerConfig = { elements: [{ name: 'p', attributes: ['onfoo', 'onboarding'] }], $onAttributes: false }
     expect(sanitizeUnsafe('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p onfoo="x" onboarding="y">a</p>')
-    expect(sanitize('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p onfoo="x" onboarding="y">a</p>')
+    // sanitize() drops every on* attribute, listed or not.
+    expect(sanitize('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p>a</p>')
     // A per-element remove list doesn't name the others.
     expect(sanitizeUnsafe('<p onfoo=x id=i>a</p>', { sanitizer: { elements: [{ name: 'p', removeAttributes: ['id'] }], $onAttributes: false } })).toBe('<p>a</p>')
     // In foreign content too (null namespace); namespaced attributes are not affected.
@@ -1662,6 +1766,16 @@ const API_CONFIGS: [string, SanitizerConfig | undefined][] = [
   }],
 ]
 
+describe('legacy select parsing', () => {
+  test('raw text under a select is dropped, so a legacy parser cannot read it as markup', () => {
+    for (const m of [use({ removeElements: [] }), dict({ removeElements: [] })]) {
+      expect(m.sanitize('<select><xmp><input autofocus onfocus=alert(1)></xmp></select>')).toBe('<select></select>')
+      expect(m.sanitizeUnsafe('<select><style><input autofocus onfocus=alert(1)></style></select>')).toBe('<select></select>')
+      expect(m.sanitizeUnsafe('<option>a</option><xmp><img src=x onerror=alert(1)></xmp>', { context: 'select' })).toBe('<option>a</option>')
+    }
+  })
+})
+
 describe('mXSS regressions, public API', () => {
   for (const [name, config] of API_CONFIGS) {
     const s = use(config)
@@ -1680,4 +1794,104 @@ describe('mXSS regressions, public API', () => {
       })
     }
   }
+})
+
+describe('documented behavior the spec review pinned down', () => {
+  test('CSS canonical values: what value patterns match', () => {
+    const only = (property: string, pattern: string) => use({ elements: [{ name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: { [property]: [pattern] } } }] }] })
+    const keeps = (property: string, pattern: string, value: string) => only(property, pattern).sanitize(`<p style="${property}:${value}">x</p>`) !== '<p>x</p>'
+    // Numbers as written.
+    expect(keeps('opacity', '1.0', '1.0')).toBe(true)
+    expect(keeps('opacity', '1.0', '1.00')).toBe(false)
+    expect(keeps('opacity', '1', '1.0')).toBe(false)
+    // Identifiers through "serialize an identifier"; case kept.
+    expect(keeps('color', 'red', '\\72 ed')).toBe(true)
+    expect(keeps('color', 'red', 'RED')).toBe(false)
+    // Whitespace: runs collapse, ends trimmed, kept inside functions.
+    expect(keeps('margin', '1px 2px', '  1px \t 2px  ')).toBe(true)
+    expect(keeps('color', 'rgb( 1 , 2 ,3 )', 'rgb(  1 , 2   ,3 )')).toBe(true)
+    expect(keeps('color', 'rgb(1,2,3)', 'rgb( 1 , 2 ,3 )')).toBe(false)
+    // !important is not part of the value.
+    expect(only('color', 'red').sanitize('<p style="color: red !IMPORTANT">x</p>')).toBe('<p style="color: red !important;">x</p>')
+  })
+
+  test('a style rule without urls or $urls checks URLs against the policy {}', () => {
+    const s = use({ elements: [{ name: 'p', attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'] } }] }] })
+    expect(s.sanitize('<p style="background: url(https://a.example/x.png)">x</p>')).toBe('<p style="background: url(https://a.example/x.png);">x</p>')
+    expect(s.sanitize('<p style="background: url(/x.png)">x</p>')).toBe('<p style="background: url(/x.png);">x</p>')
+    expect(s.sanitize('<p style="background: url(//a.example/x.png)">x</p>')).toBe('<p>x</p>')
+    expect(s.sanitize('<p style="background: url(javascript:x)">x</p>')).toBe('<p>x</p>')
+  })
+
+  test('$onAttributes exceptions are per element', () => {
+    const c: SanitizerConfig = { removeAttributes: [], $onAttributes: false, elements: [{ name: 'p', attributes: ['onboarding'] }, 'div'] }
+    expect(use(c).sanitizeUnsafe('<p onboarding="x">a</p><div onboarding="x">b</div>')).toBe('<p onboarding="x">a</p><div>b</div>')
+  })
+
+  test('host lists on custom schemes match lowercase ASCII hosts only; file://localhost matches nothing', () => {
+    const run = (schemes: Record<string, string[]>, href: string) => use({ elements: ['a'], attributes: ['href'], $urls: { schemes } }).sanitize(`<a href="${href}">x</a>`)
+    expect(run({ foo: ['www.example.com'] }, 'foo://www.example.com/')).toBe('<a href="foo://www.example.com/">x</a>')
+    expect(run({ foo: ['WWW.Example.COM'] }, 'foo://WWW.Example.COM/')).toBe('<a>x</a>')
+    expect(run({ file: ['localhost'] }, 'file://localhost/x')).toBe('<a>x</a>')
+    expect(run({ https: ['WWW.Example.COM'] }, 'https://WWW.Example.COM/')).toBe('<a href="https://WWW.Example.COM/">x</a>')
+  })
+
+  test('the script context gives the parsed script text', () => {
+    expect(sanitizeUnsafe('a\rb\r\nc\u0000d</script><!--', { context: 'script' })).toBe('a\nb\nc�d</script><!--')
+  })
+
+  test('maps: null prototype and other realms accepted, non-enumerable keys ignored, symbol keys throw', async () => {
+    const vm = await import('node:vm')
+    const schemesOf = (schemes: object) => (config(new Sanitizer({ $urls: { schemes } } as unknown as SanitizerConfig)).$urls as { schemes: object }).schemes
+    expect(schemesOf(Object.assign(Object.create(null) as object, { https: true }))).toEqual({ https: true })
+    expect(schemesOf(vm.runInNewContext('({ https: true })') as object)).toEqual({ https: true })
+    expect(schemesOf(Object.defineProperty({ https: true }, 'http', { value: true, enumerable: false }))).toEqual({ https: true })
+    expect(() => schemesOf(Object.create({ http: true }) as object)).toThrow(TypeError)
+    expect(() => schemesOf({ https: true, [Symbol('x')]: true })).toThrow(TypeError)
+    // null in place of a dictionary is an empty one; elsewhere it is a wrong type.
+    expect(config(new Sanitizer({ $urls: null } as unknown as SanitizerConfig)).$urls).toEqual({})
+    expect(() => new Sanitizer({ $urls: { relative: null } } as unknown as SanitizerConfig)).toThrow(TypeError)
+    expect(() => new Sanitizer({ attributes: [{ name: 'class', $value: { type: 'tokens' } }] } as unknown as SanitizerConfig)).toThrow(TypeError)
+  })
+
+  test('get() leaves omitted extension members out and keeps pattern order and duplicates', () => {
+    const s = new Sanitizer({ attributes: [{ name: 'href', $value: { type: 'url' } }, { name: 'class', $value: { type: 'tokens', allow: ['b', 'a', 'a'] } }], elements: [{ name: 'a', $setAttributes: {} }] })
+    expect(config(s).attributes).toEqual([
+      { name: 'class', namespace: null, $value: { type: 'tokens', allow: ['b', 'a', 'a'] } },
+      { name: 'href', namespace: null, $value: { type: 'url' } },
+    ])
+    expect(config(s).elements).toEqual([{ name: 'a', namespace: HTML_NS, removeAttributes: [] }])
+    // Identical entries: equal canonical data, in order.
+    expect(s.allowAttribute({ name: 'class', $value: { type: 'tokens', allow: ['b', 'a', 'a'] } })).toBe(false)
+    expect(s.allowAttribute({ name: 'class', $value: { type: 'tokens', allow: ['a', 'b', 'a'] } })).toBe(true)
+  })
+
+  test('removing modifiers ignore $ members; adding ones validate them even when they change nothing', () => {
+    const s = new Sanitizer({ removeAttributes: [], removeElements: [] })
+    expect(s.removeAttribute({ name: 'x', $value: { type: 'nope' } } as never)).toBe(true)
+    expect(s.removeElement({ name: 'p', $setAttributes: 5 } as never)).toBe(true)
+    expect(() => s.allowAttribute({ name: 'y', $value: { type: 'nope' } } as never)).toThrow(TypeError)
+    expect(s.allowAttribute({ name: 'y', $value: { type: 'tokens', allow: ['z'] } })).toBe(false)
+    // An empty $setAttributes counts as absent.
+    expect(s.allowElement({ name: 'p', $setAttributes: {} })).toBe(true)
+  })
+
+  test('fix-ups drop the data of the entries they delete', () => {
+    const s = new Sanitizer({ elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { https: true } } }] }], attributes: [] })
+    expect(s.allowAttribute('href')).toBe(true)
+    expect(config(s)).toMatchObject({ attributes: [{ name: 'href', namespace: null }], elements: [{ name: 'a', attributes: [] }] })
+    const g = new Sanitizer({ elements: ['a'], attributes: [{ name: 'href', $value: { type: 'url' } }] })
+    expect(g.allowElement({ name: 'a', attributes: [{ name: 'href', $value: { type: 'tokens', allow: ['x'] } }] })).toBe(true)
+    expect(config(g)).toMatchObject({ attributes: [{ name: 'href', $value: { type: 'url' } }], elements: [{ name: 'a', attributes: [] }] })
+  })
+
+  test('depth: an unwrapped element is not a level, a template\'s contents are its children', () => {
+    const deep = (open: string, close: string, n: number) => open.repeat(n) + 'x' + close.repeat(n)
+    const keepsText = (c: SanitizerConfig, html: string) => sanitize(html, { sanitizer: c }).includes('x')
+    expect(keepsText({ elements: ['div'] }, deep('<div>', '</div>', 256))).toBe(false)
+    expect(keepsText({ elements: ['div'] }, deep('<div>', '</div>', 255))).toBe(true)
+    expect(keepsText({ elements: ['div'], replaceWithChildrenElements: ['span'] }, '<span>'.repeat(10) + deep('<div>', '</div>', 255))).toBe(true)
+    expect(keepsText({ elements: ['div', 'template'] }, '<template>' + deep('<div>', '</div>', 254) + '</template>')).toBe(true)
+    expect(keepsText({ elements: ['div', 'template'] }, '<template>' + deep('<div>', '</div>', 255) + '</template>')).toBe(false)
+  })
 })

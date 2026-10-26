@@ -101,3 +101,23 @@ describe('the public interface', () => {
     expect(publicSource).not.toMatch(/^export\s+(?:\*|default)/m)
   })
 })
+
+// ---- Lists: arrays or readonly arrays in, mutable arrays out ----
+
+const readonlyElements = ['p', 'b'] as const
+const readonlyConfig: Api.SanitizerConfig = {
+  elements: readonlyElements,
+  attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['a', 'b'] as const } }] as const,
+  $urls: { schemes: { https: ['example.com'] as const } },
+}
+const fromGet = new index.Sanitizer(readonlyConfig).get()
+fromGet.elements?.push('i')
+fromGet.attributes?.push('title')
+export type Lists = [
+  // A mutable array is still a list.
+  Assert<string[] extends NonNullable<Api.SanitizerConfig['removeElements']> ? true : false>,
+  // get() gives mutable arrays.
+  Assert<NonNullable<ReturnType<Api.Sanitizer['get']>['elements']> extends unknown[] ? true : false>,
+]
+// @ts-expect-error a string is not a list (a TypeError at runtime)
+export const stringList: Api.SanitizerConfig = { elements: 'p' }

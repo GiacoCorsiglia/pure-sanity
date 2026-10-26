@@ -6,6 +6,24 @@ normative: docs/SPEC.md describes what the library does today.
 
 None open at the moment.
 
+## Deferred
+
+Decided "not now", each revisitable without breaking anything.
+
+- **Case-insensitive patterns.** Patterns are case-sensitive (right for
+  class names; HTML treats some enumerated values case-insensitively). An
+  `ignoreCase` flag on `exact` and `tokens` rules could be added later.
+- **`mailto` recipient-domain matching.** A host list on `mailto` throws
+  today, reserved so it can later mean "every recipient's domain matches"
+  (all of `to`, `cc`, `bcc` per RFC 6068).
+- **Dropping only bad `srcset` candidates.** One failing URL drops the
+  whole attribute; sanitize-html drops just the bad candidates.
+- **Modifier methods for top-level extensions** (`$urls`,
+  `$onAttributes`). Today: `new Sanitizer({ ...s.get(), $urls: … })`.
+- **The remaining super-linear complexity case** (`bench/complexity-known.json`):
+  the formatting-list scan, fixed by the hostile-input design in
+  docs/ARCHITECTURE.md §8, which the rewrite builds.
+
 ## Resolved
 
 ### 1. URL values that hold lists (resolved 2026-10-25)

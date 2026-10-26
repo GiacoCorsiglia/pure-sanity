@@ -1486,45 +1486,51 @@ describe('sanitize() removes every on* attribute, listed or not', () => {
     expect(sanitizeUnsafe(html, { sanitizer: s })).toBe('<p one="c" title="d">x</p>')
   })
 
-  test('$onAttributes: false keeps the non-handler names too', () => {
+  test('the on* rule keeps the non-handler names too', () => {
     expect(sanitize('<p one="c" onfoo="d">x</p>', { sanitizer: { removeAttributes: [] } })).toBe('<p one="c">x</p>')
   })
 })
 
-describe('$onAttributes', () => {
+describe('$safeOnAttributes', () => {
   const html = '<p onfoo="x()" onnewevent="y()" onclick="z()" title="t">a</p>'
 
-  test('validation: a boolean, and only without a global attributes list (TypeError)', () => {
-    for (const v of [0, 1, 'false', null, {}]) {
-      expect(() => new Sanitizer({ $onAttributes: v as never }), String(v)).toThrow(TypeError)
-      expect(() => sanitize('', { sanitizer: { $onAttributes: v as never } }), String(v)).toThrow(TypeError)
+  test('validation: strings starting with "on", none an event handler (TypeError)', () => {
+    for (const v of [0, true, 'onfoo', null, {}, [1], [null]]) {
+      expect(() => new Sanitizer({ $safeOnAttributes: v as never }), String(v)).toThrow(TypeError)
+      expect(() => sanitize('', { sanitizer: { $safeOnAttributes: v as never } }), String(v)).toThrow(TypeError)
     }
-    expect(() => new Sanitizer({ attributes: ['id'], $onAttributes: false })).toThrow(TypeError)
-    expect(() => new Sanitizer({ attributes: [], $onAttributes: true })).toThrow(/\$onAttributes/)
-    expect(() => sanitizeUnsafe('', { sanitizer: { attributes: [], $onAttributes: false } })).toThrow(TypeError)
-    expect(() => new Sanitizer({ removeAttributes: ['id'], $onAttributes: false })).not.toThrow()
-    expect(() => new Sanitizer({ $onAttributes: undefined } as never)).not.toThrow()
+    for (const name of ['title', 'xonfoo', '', 'o']) {
+      expect(() => new Sanitizer({ $safeOnAttributes: [name] }), name).toThrow(/does not start with "on"/)
+    }
+    for (const name of ['onclick', 'ONCLICK', 'onbegin', 'onmousewheel']) {
+      expect(() => new Sanitizer({ $safeOnAttributes: [name] }), name).toThrow(/is an event handler/)
+      expect(() => sanitizeUnsafe('', { sanitizer: { $safeOnAttributes: [name] } }), name).toThrow(TypeError)
+    }
+    // Both attribute modes, any iterable, and `one` (already kept) are fine.
+    expect(() => new Sanitizer({ attributes: ['id'], $safeOnAttributes: ['onboarding'] })).not.toThrow()
+    expect(() => new Sanitizer({ removeAttributes: ['id'], $safeOnAttributes: new Set(['onboarding', 'one']) as never })).not.toThrow()
+    expect(() => new Sanitizer({ $safeOnAttributes: undefined } as never)).not.toThrow()
   })
 
-  test('canonical form: kept in remove-list mode, never with a global attributes list', () => {
-    expect(config(new Sanitizer({ $onAttributes: false }))).toMatchObject({ removeAttributes: [], $onAttributes: false })
-    expect(config(new Sanitizer({ removeAttributes: ['id'], $onAttributes: true })).$onAttributes).toBe(true)
-    expect('$onAttributes' in config(new Sanitizer({}))).toBe(false)
-    expect('$onAttributes' in config(new Sanitizer())).toBe(false)
-    const allow = new Sanitizer({ attributes: ['id'] })
-    expect(allow.removeUnsafe()).toBe(true)
-    expect('$onAttributes' in config(allow)).toBe(false)
-    // No modifier switches modes, so it stays where it is.
-    const remove = new Sanitizer({ $onAttributes: false })
-    remove.allowAttribute('onfoo')
-    remove.removeAttribute('onfoo')
-    remove.removeAttribute('id')
-    remove.allowAttribute('id')
-    expect(config(remove)).toMatchObject({ removeAttributes: [{ name: 'onfoo', namespace: null }], $onAttributes: false })
+  test('canonical form: ASCII-lowercased, order and duplicates kept, absent stays absent', () => {
+    expect(config(new Sanitizer({ $safeOnAttributes: ['OnBoarding', 'onzz', 'onboarding'] })).$safeOnAttributes).toEqual(['onboarding', 'onzz', 'onboarding'])
+    expect(config(new Sanitizer({ attributes: ['id'], $safeOnAttributes: [] })).$safeOnAttributes).toEqual([])
+    expect('$safeOnAttributes' in config(new Sanitizer({}))).toBe(false)
+    expect('$safeOnAttributes' in config(new Sanitizer())).toBe(false)
+    // get() returns a copy.
+    const s = new Sanitizer({ $safeOnAttributes: ['onboarding'] })
+    ;(s.get().$safeOnAttributes as string[]).push('onzz')
+    expect(config(s).$safeOnAttributes).toEqual(['onboarding'])
   })
 
   test('get() round-trips through new Sanitizer(get())', () => {
-    for (const c of [{ $onAttributes: false }, { removeElements: ['b'], $onAttributes: true }, { elements: [{ name: 'p', attributes: ['onfoo'] }], $onAttributes: false }] as SanitizerConfig[]) {
+    const configs: SanitizerConfig[] = [
+      { $safeOnAttributes: [] },
+      { removeElements: ['b'], $safeOnAttributes: ['onfoo'] },
+      { elements: [{ name: 'p', attributes: ['onfoo'] }], $safeOnAttributes: ['onfoo'] },
+      { attributes: ['title', 'onfoo'], $safeOnAttributes: ['onfoo'] },
+    ]
+    for (const c of configs) {
       const s = new Sanitizer(c)
       const t = new Sanitizer(s.get())
       expect(t.get()).toEqual(s.get())
@@ -1533,42 +1539,70 @@ describe('$onAttributes', () => {
     }
   })
 
-  test('removeUnsafe() sets it to false in remove-list mode, and says so', () => {
+  test('removeUnsafe() sets it to [] when absent in remove-list mode, and says so', () => {
+    // Make the spec's part safe first; then only $safeOnAttributes is left to change.
     const s = new Sanitizer({ removeAttributes: [], removeElements: [], javascriptURLs: false })
-    // Make the spec's part safe first; then only $onAttributes is left to change.
-    const spec = new Sanitizer({ removeAttributes: [], removeElements: [], javascriptURLs: false, $onAttributes: false })
+    const spec = new Sanitizer({ removeAttributes: [], removeElements: [], javascriptURLs: false, $safeOnAttributes: [] })
     expect(spec.removeUnsafe()).toBe(true)
     expect(spec.removeUnsafe()).toBe(false)
     expect(s.removeUnsafe()).toBe(true)
-    expect(config(s).$onAttributes).toBe(false)
+    expect(config(s).$safeOnAttributes).toEqual([])
     expect(config(s)).toEqual(config(spec))
-    const t = new Sanitizer({ $onAttributes: true })
-    t.removeUnsafe()
-    expect(config(t).$onAttributes).toBe(false)
-    expect(t.removeUnsafe()).toBe(false)
-    const already = new Sanitizer({ $onAttributes: false })
-    already.removeUnsafe()
-    expect(already.removeUnsafe()).toBe(false)
+    // With a global allow list nothing unlisted gets through: a safe config stays as it is.
+    const allow = new Sanitizer({ elements: ['p'], attributes: ['id'], javascriptURLs: false })
+    expect(allow.removeUnsafe()).toBe(false)
+    expect('$safeOnAttributes' in config(allow)).toBe(false)
+    // A list given is kept as is.
+    const given = new Sanitizer({ $safeOnAttributes: ['onboarding'] })
+    given.removeUnsafe()
+    expect(config(given).$safeOnAttributes).toEqual(['onboarding'])
+    expect(given.removeUnsafe()).toBe(false)
   })
 
-  test('sanitizeUnsafe(): default and true keep unlisted on* attributes; false drops them', () => {
+  test('removeUnsafe() keeps listed entries the list names, with their data', () => {
+    const s = new Sanitizer({ attributes: ['title', 'onboarding', 'onfoo', { name: 'onzz', $value: { type: 'exact', allow: ['1'] } }], $safeOnAttributes: ['onboarding', 'onzz'] })
+    expect(s.removeUnsafe()).toBe(true)
+    expect(config(s).attributes).toEqual([
+      { name: 'onboarding', namespace: null },
+      { name: 'onzz', namespace: null, $value: { type: 'exact', allow: ['1'] } },
+      { name: 'title', namespace: null },
+    ])
+  })
+
+  test('absent: sanitizeUnsafe() follows the attribute lists, as the spec does', () => {
     expect(sanitizeUnsafe(html, { sanitizer: {} })).toBe(html)
-    expect(sanitizeUnsafe(html, { sanitizer: { $onAttributes: true } })).toBe(html)
-    expect(sanitizeUnsafe(html, { sanitizer: { $onAttributes: false } })).toBe('<p title="t">a</p>')
-    expect(sanitizeUnsafe('<p ONFOO=x onboarding=y>a</p>', { sanitizer: { $onAttributes: false } })).toBe('<p>a</p>')
-    // A per-element list names them: they survive.
-    const listed: SanitizerConfig = { elements: [{ name: 'p', attributes: ['onfoo', 'onboarding'] }], $onAttributes: false }
-    expect(sanitizeUnsafe('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p onfoo="x" onboarding="y">a</p>')
-    // sanitize() drops every on* attribute, listed or not.
-    expect(sanitize('<p onfoo=x onboarding=y onbar=z>a</p>', { sanitizer: listed })).toBe('<p>a</p>')
-    // A per-element remove list doesn't name the others.
-    expect(sanitizeUnsafe('<p onfoo=x id=i>a</p>', { sanitizer: { elements: [{ name: 'p', removeAttributes: ['id'] }], $onAttributes: false } })).toBe('<p>a</p>')
-    // In foreign content too (null namespace); namespaced attributes are not affected.
-    expect(sanitizeUnsafe('<svg><a xlink:href="#x" onfoo="y"></a></svg>', { sanitizer: { $onAttributes: false } })).toBe('<svg><a xlink:href="#x"></a></svg>')
+    expect(sanitizeUnsafe(html, { sanitizer: { attributes: ['onfoo', 'title'] } })).toBe('<p onfoo="x()" title="t">a</p>')
+    expect(sanitizeUnsafe(html, { sanitizer: { removeAttributes: ['onfoo'] } })).toBe('<p onnewevent="y()" onclick="z()" title="t">a</p>')
   })
 
-  test('sanitize() drops unlisted on* attributes whatever the config says, as before', () => {
-    for (const c of [{}, { $onAttributes: true }, { $onAttributes: false }] as SanitizerConfig[]) {
+  test('present: every on* attribute it does not name goes, listed or not, in both methods', () => {
+    expect(sanitizeUnsafe(html, { sanitizer: { $safeOnAttributes: [] } })).toBe('<p title="t">a</p>')
+    expect(sanitizeUnsafe('<p ONFOO=x onboarding=y one=z>a</p>', { sanitizer: { $safeOnAttributes: [] } })).toBe('<p one="z">a</p>')
+    const listed: SanitizerConfig = { attributes: ['title', 'onfoo', 'onboarding'], $safeOnAttributes: ['onboarding'] }
+    const h = '<p onfoo=x onboarding=y onbar=z title=t>a</p>'
+    for (const m of [use(listed), dict(listed)]) {
+      expect(m.sanitizeUnsafe(h)).toBe('<p onboarding="y" title="t">a</p>')
+      expect(m.sanitize(h)).toBe('<p onboarding="y" title="t">a</p>')
+    }
+    // In remove-list mode a named attribute needs no list entry.
+    const remove: SanitizerConfig = { $safeOnAttributes: ['onboarding'] }
+    expect(sanitize(h, { sanitizer: remove })).toBe('<p onboarding="y" title="t">a</p>')
+    expect(sanitizeUnsafe(h, { sanitizer: remove })).toBe('<p onboarding="y" title="t">a</p>')
+    // Per-element lists still decide what they name.
+    const perElement: SanitizerConfig = { $safeOnAttributes: ['onboarding'], elements: [{ name: 'p', attributes: ['onfoo', 'title'] }, 'div'] }
+    expect(sanitizeUnsafe('<p onboarding=x onfoo=y title=t>a</p><div onboarding=x>b</div>', { sanitizer: perElement })).toBe('<p title="t">a</p><div onboarding="x">b</div>')
+    // In foreign content too (null namespace); namespaced attributes are not affected.
+    expect(sanitizeUnsafe('<svg><a xlink:href="#x" onfoo="y"></a></svg>', { sanitizer: { $safeOnAttributes: [] } })).toBe('<svg><a xlink:href="#x"></a></svg>')
+  })
+
+  test('$setAttributes: sanitize() sets the on* names the list holds; sanitizeUnsafe() sets all', () => {
+    const c: SanitizerConfig = { elements: [{ name: 'p', $setAttributes: { onboarding: 'a', onfoo: 'b', one: 'c' } }], $safeOnAttributes: ['onboarding'] }
+    expect(sanitize('<p>x</p>', { sanitizer: c })).toBe('<p onboarding="a" one="c">x</p>')
+    expect(sanitizeUnsafe('<p>x</p>', { sanitizer: c })).toBe('<p onboarding="a" onfoo="b" one="c">x</p>')
+  })
+
+  test('sanitize() drops the on* attributes the list does not name, whatever the config says', () => {
+    for (const c of [{}, { $safeOnAttributes: [] }, { attributes: ['onfoo', 'onnewevent', 'onclick', 'title'] }] as SanitizerConfig[]) {
       expect(sanitize(html, { sanitizer: c }), JSON.stringify(c)).toBe('<p title="t">a</p>')
       const s = new Sanitizer(c)
       expect(sanitize(html, { sanitizer: s })).toBe('<p title="t">a</p>')
@@ -1821,11 +1855,6 @@ describe('documented behavior the spec review pinned down', () => {
     expect(s.sanitize('<p style="background: url(/x.png)">x</p>')).toBe('<p style="background: url(/x.png);">x</p>')
     expect(s.sanitize('<p style="background: url(//a.example/x.png)">x</p>')).toBe('<p>x</p>')
     expect(s.sanitize('<p style="background: url(javascript:x)">x</p>')).toBe('<p>x</p>')
-  })
-
-  test('$onAttributes exceptions are per element', () => {
-    const c: SanitizerConfig = { removeAttributes: [], $onAttributes: false, elements: [{ name: 'p', attributes: ['onboarding'] }, 'div'] }
-    expect(use(c).sanitizeUnsafe('<p onboarding="x">a</p><div onboarding="x">b</div>')).toBe('<p onboarding="x">a</p><div>b</div>')
   })
 
   test('host lists on custom schemes match lowercase ASCII hosts only; file://localhost matches nothing', () => {

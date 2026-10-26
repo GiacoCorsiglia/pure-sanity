@@ -2,8 +2,8 @@
 // (./config.ts) with each `$` extension on the entry it belongs to, so the
 // spec's modifier algorithms carry, replace and remove it with its entry:
 // `$value` on attribute entries, `$setAttributes` on element entries, and
-// `$urls` and `$onAttributes` at the top (no modifier touches them; only
-// "remove unsafe" sets `$onAttributes`). From here, the compiler's
+// `$urls` and `$safeOnAttributes` at the top (no modifier touches them; only
+// "remove unsafe" sets `$safeOnAttributes`). From here, the compiler's
 // view (extensionsOf), "remove unsafe" for the spec and the extensions
 // (removeUnsafe() and sanitize()), and get()'s export.
 
@@ -36,8 +36,8 @@ export interface StoredElement extends CanonicalElement {
 export interface StoredConfig extends CanonicalConfig {
   elements?: StoredElement[]
   attributes?: StoredAttribute[]
-  /** Only without a global `attributes` list (canonical form; see removeUnsafeOnAttributes). */
-  $onAttributes?: boolean
+  /** Lowercase names (as validated; see removeUnsafeOnAttributes). */
+  $safeOnAttributes?: string[]
   $urls?: UrlPolicy
 }
 
@@ -63,11 +63,7 @@ export function storeConfig(raw: unknown, permissiveDefaults: boolean): StoredCo
     if (rule !== undefined) c.attributes![i]!.$value = rule
   })
   p.elements?.forEach((x, i) => attachElement(c.elements![i]!, x))
-  if (p.onAttributes !== undefined) {
-    // As the spec rejects `dataAttributes` without `attributes`.
-    if (c.attributes !== undefined) throw new TypeError('Invalid SanitizerConfig: $onAttributes needs remove-list mode (no global attributes list)')
-    c.$onAttributes = p.onAttributes
-  }
+  if (p.safeOnAttributes !== undefined) c.$safeOnAttributes = p.safeOnAttributes
   if (p.urls !== undefined) c.$urls = p.urls
   return c
 }
@@ -102,27 +98,34 @@ export const sameEntry = (a: unknown, b: unknown): boolean => stable(a) === stab
 
 export const cloneConfig = (c: StoredConfig): StoredConfig => structuredClone(c)
 
+/** The on* names a config keeps under the on* rule: NOT_EVENT_HANDLERS and its `$safeOnAttributes`. */
+export const safeOnNames = (c: { $safeOnAttributes?: readonly string[] }): string[] => [...NOT_EVENT_HANDLERS, ...(c.$safeOnAttributes ?? [])]
+
 /**
  * The `on*` part of "remove unsafe", beyond the spec's handler list: remove
- * every null-namespace attribute entry whose name starts with "on" (except
- * NOT_EVENT_HANDLERS) from the global and per-element lists, as the spec removes the handlers it knows,
- * and in remove-list mode (no global `attributes` list) set `$onAttributes`
- * to false, so unlisted ones are dropped too. A finite handler list can't
- * know the handlers of every browser that reads the output. True if it
- * changed. A config the spec layer made (no other `$` data) gets it this
- * way too (parserSanitizer).
+ * every null-namespace attribute entry whose name starts with "on" and that
+ * safeOnNames doesn't hold from the global and per-element lists, as the
+ * spec removes the handlers it knows, and in remove-list mode (no global
+ * `attributes` list) set `$safeOnAttributes` to `[]` when absent, so
+ * unlisted ones are dropped too. (With a global allow list, nothing unlisted
+ * gets through, so a safe config such as the built-in default stays
+ * unchanged and removeUnsafe() returns false, as in the spec.) A finite
+ * handler list can't know the handlers of every browser that reads the
+ * output. True if it changed. A config the spec layer made (no other `$`
+ * data) gets it this way too (parserSanitizer).
  */
-export function removeUnsafeOnAttributes(c: CanonicalConfig & { $onAttributes?: boolean }): boolean {
+export function removeUnsafeOnAttributes(c: CanonicalConfig & { $safeOnAttributes?: string[] }): boolean {
+  const safeOn = safeOnNames(c)
   const names = new Set<string>()
   const collect = (list: readonly CanonicalName[] | undefined) => {
-    for (const a of list ?? []) if (a.namespace === null && /^on/i.test(a.name) && !NOT_EVENT_HANDLERS.includes(a.name)) names.add(a.name)
+    for (const a of list ?? []) if (a.namespace === null && /^on/i.test(a.name) && !safeOn.includes(a.name)) names.add(a.name)
   }
   collect(c.attributes)
   for (const e of c.elements ?? []) collect(e.attributes)
   let changed = false
   for (const name of names) if (removeAttribute(c, { name, namespace: null })) changed = true
-  if (c.attributes === undefined && c.$onAttributes !== false) {
-    c.$onAttributes = false
+  if (c.attributes === undefined && c.$safeOnAttributes === undefined) {
+    c.$safeOnAttributes = []
     changed = true
   }
   return changed
@@ -130,11 +133,11 @@ export function removeUnsafeOnAttributes(c: CanonicalConfig & { $onAttributes?: 
 
 /**
  * "Remove unsafe" for a configuration with `$` data, in place: the spec's
- * algorithm, then the same for the extensions: `$onAttributes` set to false
- * in remove-list mode, the `javascript` key deleted from
+ * algorithm, then the same for the extensions: every listed on* attribute
+ * removed and, in remove-list mode, `$safeOnAttributes` set (removeUnsafeOnAttributes), the `javascript` key deleted from
  * every URL policy's `schemes` (`$urls`, `url` rules, style rules' `urls`),
  * and the `$setAttributes` entries the spec's part would remove (event
- * handlers, javascript: URL values, href animations). True if anything
+ * handlers outside `$safeOnAttributes`, javascript: URL values, href animations). True if anything
  * changed. Sanitizer.removeUnsafe() runs it on the configuration, sanitize()
  * on its copy, so a Sanitizer after removeUnsafe() gives sanitizeUnsafe()
  * the configuration sanitize() uses.
@@ -149,6 +152,7 @@ export function removeUnsafeWithExtensions(c: StoredConfig): boolean {
       changed = true
     }
   }
+  const safeOn = safeOnNames(c)
   const fix = (a: StoredAttribute) => {
     if (a.$value === undefined) return
     const rule = safeRule(a.$value)
@@ -162,7 +166,7 @@ export function removeUnsafeWithExtensions(c: StoredConfig): boolean {
     e.attributes?.forEach(fix)
     if (e.$setAttributes === undefined) continue
     const all = Object.entries(e.$setAttributes)
-    const kept = all.filter((s) => !unsafeSet(s))
+    const kept = all.filter((s) => !unsafeSet(s, safeOn))
     if (kept.length === all.length) continue
     changed = true
     if (kept.length > 0) e.$setAttributes = Object.fromEntries(kept)
@@ -214,7 +218,7 @@ const exportPIs = (list: readonly CanonicalPI[]) =>
 /**
  * get(): a fresh copy, lists sorted as the spec's get() sorts them, members
  * in WebIDL order (the dictionary's, lexicographic), the `$` data on its
- * entries and `$onAttributes`, `$urls` last.
+ * entries and `$safeOnAttributes`, `$urls` last.
  */
 export function exportConfig(c: StoredConfig): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -228,7 +232,7 @@ export function exportConfig(c: StoredConfig): Record<string, unknown> {
   if (c.removeElements !== undefined) out.removeElements = sortNames(c.removeElements).map(exportName)
   if (c.removeProcessingInstructions !== undefined) out.removeProcessingInstructions = exportPIs(c.removeProcessingInstructions)
   if (c.replaceWithChildrenElements !== undefined) out.replaceWithChildrenElements = sortNames(c.replaceWithChildrenElements).map(exportName)
-  if (c.$onAttributes !== undefined) out.$onAttributes = c.$onAttributes
+  if (c.$safeOnAttributes !== undefined) out.$safeOnAttributes = [...c.$safeOnAttributes]
   if (c.$urls !== undefined) out.$urls = structuredClone(c.$urls)
   return out
 }

@@ -11,12 +11,13 @@
 // - Navigating URL attributes also include area href, form action and
 //   button/input formaction (as WPT and the earlier Sanitizer API spec do;
 //   the spec at de953a7 only marks a href).
-// - `$onAttributes: false` (an extension; "remove unsafe" sets it in
-//   remove-list mode, so sanitize() always has it there): in remove-list
-//   mode, an attribute allowed only because no list names it is also dropped
-//   when its name starts with "on", so event handlers the built-in list
-//   doesn't know can't get through. Non-standard attributes like
-//   `onboarding` are dropped too unless a list names them.
+// - `$safeOnAttributes` (an extension; "remove unsafe" sets it to `[]` when
+//   absent in remove-list mode, and removes the listed on* entries it doesn't
+//   name, so sanitize() always gets this rule): when present, a null-namespace
+//   attribute whose name starts with "on" is dropped, listed or not, unless
+//   the list or NOT_EVENT_HANDLERS holds it, so event handlers the built-in
+//   list doesn't know can't get through. Non-standard attributes like
+//   `onboarding` are dropped too unless `$safeOnAttributes` names them.
 // - [stricter] Where javascript: URLs are removed (javascriptURLs false,
 //   always in sanitize()), a URL attribute is also removed when its value
 //   fails the URL parser but starts with "javascript:" as the parser would
@@ -152,9 +153,9 @@ function mix(h: number): number {
   return h ^ (h >>> 16)
 }
 
-/** Does `t`'s range starting at `start` (length name.length) equal `name`? */
-function isNotEventHandler(t: Tree, start: number, end: number, inBuf: boolean): boolean {
-  for (const name of NOT_EVENT_HANDLERS) if (end - start === name.length && rangeIs(t, start, inBuf, name)) return true
+/** Does `t`'s range [start, end) equal one of `names`? */
+function rangeIsOneOf(t: Tree, start: number, end: number, inBuf: boolean, names: readonly string[]): boolean {
+  for (const name of names) if (end - start === name.length && rangeIs(t, start, inBuf, name)) return true
   return false
 }
 
@@ -368,7 +369,8 @@ export class CompiledSanitizer implements ParserSanitizer {
   private readonly dataAttributes: boolean
   /** Attribute allow-list mode (config["attributes"] exists), else remove-list mode. */
   private readonly allowMode: boolean
-  private readonly dropOn: boolean
+  /** The on* names kept when `$safeOnAttributes` is present (with NOT_EVENT_HANDLERS); null: no on* rule. */
+  private readonly safeOn: readonly string[] | null
   /** Action for elements no list names. */
   private readonly defaultAction: number
 
@@ -396,15 +398,15 @@ export class CompiledSanitizer implements ParserSanitizer {
   private readonly ext: Extensions | null = null
 
   /**
-   * `config` may carry `$onAttributes` (false: drop "on*" attributes that
-   * only remove-list mode would allow; ignored with a global attributes list).
+   * `config` may carry `$safeOnAttributes` (present: drop every "on*"
+   * attribute it and NOT_EVENT_HANDLERS don't name).
    */
-  constructor(config: CanonicalConfig & { $onAttributes?: boolean }, options: CompileOptions = {}) {
+  constructor(config: CanonicalConfig & { $safeOnAttributes?: readonly string[] }, options: CompileOptions = {}) {
     this.comments = config.comments
     this.javascriptURLs = config.javascriptURLs
     this.dataAttributes = config.dataAttributes === true
     this.allowMode = config.attributes !== undefined
-    this.dropOn = config.$onAttributes === false && !this.allowMode
+    this.safeOn = config.$safeOnAttributes === undefined ? null : [...NOT_EVENT_HANDLERS, ...config.$safeOnAttributes]
     this.defaultAction = config.elements !== undefined ? SanitizerAction.REMOVE : SanitizerAction.KEEP
 
     // Elements.
@@ -564,6 +566,8 @@ export class CompiledSanitizer implements ParserSanitizer {
     const id = adj !== 0 ? this.adjAttribute[adj]! : this.attributeNames.findRange(t, at[r]!, at[r + 1]!, nameInBuf, 0)
     const lf = element !== 0 && id !== 0 ? this.local[element * this.attrStride + id]! : 0
     if ((lf & L_REMOVE) !== 0) return false
+    const safeOn = this.safeOn
+    if (safeOn !== null && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on') && !rangeIsOneOf(t, at[r]!, at[r + 1]!, nameInBuf, safeOn)) return false
     if (this.allowMode) {
       if ((this.global[id]! & G_ALLOW) === 0 && (lf & L_ALLOW) === 0) {
         // Custom data attributes: "data-" prefix, no namespace.
@@ -573,7 +577,6 @@ export class CompiledSanitizer implements ParserSanitizer {
       if ((lf & L_ALLOW) === 0) return false
     } else {
       if ((this.global[id]! & G_REMOVE) !== 0) return false
-      if (this.dropOn && adj === 0 && rangeStartsWith(t, at[r]!, at[r + 1]!, nameInBuf, 'on') && !isNotEventHandler(t, at[r]!, at[r + 1]!, nameInBuf)) return false
     }
     const specChecked = id !== 0 && id <= A_FORMACTION
     if (specChecked && !this.specValueAllowed(t, n, i, id)) return false

@@ -31,6 +31,7 @@ Updated 2026-10-26.
 | S7 | Decided: arguments convert as WebIDL converts them. The `sanitizer` option recognizes ours, other copies and native Sanitizers; the constructor reads any Sanitizer as a dictionary, as the browser does |
 | S26 | Decided: lists typed as `T[]` or `readonly T[]` |
 | S28 | Decided: keep ignoring unknown keys everywhere (WebIDL); SPEC warns that typos are silent |
+| S24 | Superseded: `$onAttributes` was replaced by `$safeOnAttributes`, a top-level list of `on*` names that are not handlers, so there are no list-based exceptions left to scope |
 
 ## Priorities
 

@@ -55,7 +55,7 @@ const ATTRS: [name: string, values: string[]][] = [
   ['itemtype', ['https://a.example/T https://a.example/U', 'https://a.example/T https://evil.example/U', 'javascript:x']],
   ['action', URL_VALUES], ['formaction', URL_VALUES], ['poster', URL_VALUES], ['cite', URL_VALUES], ['data-src', URL_VALUES],
   ['style', STYLE_VALUES], ['class', TOKEN_VALUES], ['title', ['t', 'javascript:x']], ['onclick', ['alert(1)']], ['dir', ['ltr', 'rtl', 'x']],
-  // Not in the event handler list: only `$onAttributes: false` drops them.
+  // Not in the event handler list: only the on* rule (`$safeOnAttributes`) drops them.
   ['onfoo', ['alert(1)']], ['onnewevent', ['alert(1)']], ['ONNEWEVENT', ['alert(1)']],
 ]
 
@@ -125,7 +125,7 @@ const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc.record({
   $urls: fc.option(urlPolicy),
   javascriptURLs: fc.boolean(),
   dataAttributes: fc.option(fc.boolean()),
-  $onAttributes: fc.option(fc.boolean()),
+  $safeOnAttributes: fc.option(fc.subarray(['onfoo', 'onboarding', 'one'])),
 }).map((r) => {
   const c: Record<string, unknown> = { javascriptURLs: r.javascriptURLs }
   if (r.elements !== null) c.elements = r.elements
@@ -133,7 +133,8 @@ const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc.record({
   if (r.attributes !== null) {
     c.attributes = r.attributes
     if (r.dataAttributes !== null) c.dataAttributes = r.dataAttributes
-  } else if (r.$onAttributes !== null) c.$onAttributes = r.$onAttributes
+  }
+  if (r.$safeOnAttributes !== null) c.$safeOnAttributes = r.$safeOnAttributes
   if (r.$urls !== null) c.$urls = r.$urls
   return c as SanitizerConfig
 })
@@ -333,8 +334,8 @@ function walk(t: Tree, visit: (n: number) => void): void {
 const JS_SCHEME = /^[\0- ]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i
 const EVENT_HANDLERS = new Set(EVENT_HANDLER_ATTRIBUTES)
 
-/** What "remove unsafe" removes, found in a reparsed tree. */
-function unsafeContent(t: Tree): string[] {
+/** What "remove unsafe" removes, found in a reparsed tree (on* names in `safeOn` aside, unless they are known handlers). */
+function unsafeContent(t: Tree, safeOn: readonly string[] = []): string[] {
   const found: string[] = []
   walk(t, (n) => {
     const elNs = NAMESPACE_URI[t.ns[n]!]!
@@ -344,7 +345,7 @@ function unsafeContent(t: Tree): string[] {
       const attr = t.attrLocalName(i)
       const ns = ATTR_NS_URI(t, i)
       const value = t.attrValue(i)
-      if (ns === null && (EVENT_HANDLERS.has(attr) || attr.toLowerCase().startsWith('on'))) found.push(`${el} ${attr}`)
+      if (ns === null && (EVENT_HANDLERS.has(attr) || (attr.toLowerCase().startsWith('on') && !safeOn.includes(attr)))) found.push(`${el} ${attr}`)
       const navigating = (elNs === HTML_NS && ((attr === 'href' && (el === 'a' || el === 'area')) || (attr === 'action' && el === 'form') ||
         (attr === 'formaction' && (el === 'button' || el === 'input')))) ||
         ((elNs === MATHML_NS || (elNs === SVG_NS && el === 'a')) && attr === 'href' && (ns === null || ns === XLINK_NS))
@@ -420,7 +421,7 @@ describe('public API properties', () => {
       const out = s.sanitize(html, { context })
       for (const reparseContext of ['body', 'div']) {
         for (const scripting of [true, false]) {
-          const found = unsafeContent(b.parseFragment(out, reparseContext, { scripting }))
+          const found = unsafeContent(b.parseFragment(out, reparseContext, { scripting }), c.$safeOnAttributes)
           expect(found, `${JSON.stringify(html)} -> ${JSON.stringify(out)} (${reparseContext}, scripting ${scripting})`).toEqual([])
         }
       }
@@ -438,7 +439,7 @@ describe('public API properties', () => {
   }, 120_000)
 
   test('after removeUnsafe(), sanitizeUnsafe() gives what sanitize() gives', () => {
-    // Unlisted on* attributes included ($onAttributes): no exception.
+    // Unlisted on* attributes included (the on* rule, `$safeOnAttributes`): no exception.
     let unlistedOn = 0
     fc.assert(fc.property(unsafeConfigArbitrary, fc.array(input, { minLength: 1, maxLength: 4 }), (c, inputs) => {
       let s: Sanitizer
@@ -454,12 +455,13 @@ describe('public API properties', () => {
       // Nothing unsafe is left in the stored config, and a second call changes nothing.
       expect(s.removeUnsafe()).toBe(false)
       expect(after.javascriptURLs).toBe(false)
-      expect(after.$onAttributes).toBe(after.attributes === undefined ? false : undefined)
+      if (after.attributes === undefined) expect(after.$safeOnAttributes).toBeDefined()
+      const safeOn = ['one', ...(after.$safeOnAttributes ?? [])]
       expect(JSON.stringify(after)).not.toMatch(/"javascript"/)
       for (const e of after.elements ?? []) {
         if (typeof e === 'string') continue
         for (const [name, value] of Object.entries(e.$setAttributes ?? {})) {
-          expect(name.startsWith('on') || /^\s*javascript:/i.test(value) || (name === 'attributename' && /href$/.test(value)), `${e.name} ${name}=${value}`).toBe(false)
+          expect((name.startsWith('on') && !safeOn.includes(name)) || /^\s*javascript:/i.test(value) || (name === 'attributename' && /href$/.test(value)), `${e.name} ${name}=${value}`).toBe(false)
         }
       }
       if (!changed) expect(after).toEqual(new Sanitizer(c).get())
@@ -469,7 +471,7 @@ describe('public API properties', () => {
     }), {
       numRuns: NUM_RUNS,
       // Random configs keep an unlisted on* attribute only now and then; this one always does.
-      examples: [[{ removeElements: ['base'], $onAttributes: true }, ['<p onfoo="alert(1)">x</p>']]],
+      examples: [[{ removeElements: ['base'] }, ['<p onfoo="alert(1)">x</p>']]],
     })
     expect(unlistedOn, 'inputs with unlisted on* attributes that the config kept before removeUnsafe()').toBeGreaterThan(0)
   }, 120_000)

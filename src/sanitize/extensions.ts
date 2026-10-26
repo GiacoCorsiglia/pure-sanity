@@ -56,14 +56,14 @@
 //   sets them. `Sanitizer.removeUnsafe()` removes both from the
 //   configuration, as sanitize() does on its copy (removeUnsafeWithExtensions
 //   in ./stored.ts).
-// - `$onAttributes` only means something without a global `attributes`
-//   list, as `dataAttributes` only means something with one: the spec makes
-//   `dataAttributes` without `attributes` invalid, so `$onAttributes` with
-//   `attributes` throws (storeConfig in ./stored.ts). No modifier switches
-//   between the allow-list and remove-list modes, so it stays consistent.
+// - `$safeOnAttributes` (names starting with "on" that are not event
+//   handlers) is ASCII-lowercased, as parsed attribute names are; an entry
+//   that doesn't start with "on", or that names a known event handler,
+//   throws. Its presence is the switch: with it, every other "on*" attribute
+//   is dropped, listed or not, in either attribute mode (CompiledSanitizer).
 
 import { dictionary, toSequence } from './config.ts'
-import { HTML_NS } from './constants.ts'
+import { EVENT_HANDLER_ATTRIBUTES, HTML_NS } from './constants.ts'
 
 // The public extension types are declared in ../api.ts (normative).
 import type * as Api from '../api.ts'
@@ -600,9 +600,27 @@ function setAttributes(v: unknown, where: string): [string, string][] {
   return out
 }
 
-/** A `$setAttributes` entry "remove unsafe" would remove: an event handler, a javascript: URL value, or an href animation. */
-export function unsafeSet([name, value]: [string, string]): boolean {
-  return name.startsWith('on') || urlScheme(value) === 'javascript' || (name === 'attributename' && /^(?:[^:]*:)?href$/.test(value))
+/**
+ * `$safeOnAttributes`: strings, ASCII-lowercased, each starting with "on"
+ * and none a known event handler (the escape hatch is for names that are
+ * not handlers, such as `onboarding`; it can't let a handler through).
+ */
+function safeOnNames(v: unknown, where: string): string[] {
+  return strings(v, where).map((raw) => {
+    const name = raw.replace(/[A-Z]+/g, (u) => u.toLowerCase())
+    if (!name.startsWith('on')) fail(where, `${JSON.stringify(raw)} does not start with "on"`)
+    if (EVENT_HANDLER_ATTRIBUTES.includes(name)) fail(where, `${JSON.stringify(raw)} is an event handler`)
+    return name
+  })
+}
+
+/**
+ * A `$setAttributes` entry "remove unsafe" would remove: an event handler
+ * (a name starting with "on" not in `safeOn`, the names kept by the on*
+ * rule), a javascript: URL value, or an href animation.
+ */
+export function unsafeSet([name, value]: [string, string], safeOn: readonly string[]): boolean {
+  return (name.startsWith('on') && !safeOn.includes(name)) || urlScheme(value) === 'javascript' || (name === 'attributename' && /^(?:[^:]*:)?href$/.test(value))
 }
 
 /** A URL policy without the `javascript` scheme key (the safe methods ignore it, like javascriptURLs); the same object if it has none. */
@@ -680,7 +698,7 @@ export interface PreparedConfig {
   /** A plain WHATWG SanitizerConfig (for convertSanitizerConfig). */
   config: Record<string, unknown>
   urls: UrlPolicy | undefined
-  onAttributes: boolean | undefined
+  safeOnAttributes: string[] | undefined
   /** Aligned with config.attributes; undefined: no list. */
   attributeRules: (ValueRule | undefined)[] | undefined
   /** Aligned with config.elements; undefined: no list. */
@@ -709,7 +727,7 @@ export function prepareConfig(raw: unknown): PreparedConfig {
     if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e) => preparePI(e))
   }
   const urls = raw.$urls !== undefined ? urlPolicy(raw.$urls, `${root}.$urls`) : undefined
-  const onAttributes = boolean(raw.$onAttributes, `${root}.$onAttributes`)
+  const safeOnAttributes = raw.$safeOnAttributes !== undefined ? safeOnNames(raw.$safeOnAttributes, `${root}.$safeOnAttributes`) : undefined
   let attributeRules: (ValueRule | undefined)[] | undefined
   if (raw.attributes !== undefined) {
     const list = sequence(raw.attributes, `${root}.attributes`).map((a, i) => prepareAttribute(a, `${root}.attributes[${i}]`))
@@ -721,5 +739,5 @@ export function prepareConfig(raw: unknown): PreparedConfig {
     elements = sequence(raw.elements, `${root}.elements`).map((e, i) => prepareElement(e, `${root}.elements[${i}]`))
     config.elements = elements.map((e) => e.plain)
   }
-  return { config, urls, onAttributes, attributeRules, elements }
+  return { config, urls, safeOnAttributes, attributeRules, elements }
 }

@@ -98,7 +98,7 @@ In short:
   (`elements`, `removeElements`, `replaceWithChildrenElements`,
   `attributes`, `removeAttributes`, `comments`, `dataAttributes`,
   `processingInstructions`, `removeProcessingInstructions`,
-  `javascriptURLs`), plus the extensions `$urls` and `$onAttributes` at the
+  `javascriptURLs`), plus the extensions `$urls` and `$safeOnAttributes` at the
   top, `$value` on attribute entries and `$setAttributes` on element
   entries (see "Extensions").
 - **Types match TypeScript's DOM types (`lib.dom.d.ts`), except that
@@ -357,8 +357,8 @@ contain `$`, so the spec can never define one: extensions never collide
 with spec keys, and a config with `$` keys can be passed to a browser's
 `setHTML`, which ignores them. Ignoring them means not enforcing them: a
 browser given such a config keeps what the `$` keys would have removed
-(URLs outside `$urls`, values outside `$value`, unlisted `on*`
-attributes). All extensions only **restrict** what the
+(URLs outside `$urls`, values outside `$value`, `on*` attributes
+`$safeOnAttributes` would have removed). All extensions only **restrict** what the
 spec config would keep, except `$setAttributes`, which adds content the
 config's author wrote.
 
@@ -650,36 +650,50 @@ throws `TypeError`; values must be strings.
 The author wrote these values, so they are trusted: they are not checked
 against `$value` or `$urls`. But `sanitize` silently skips the entries
 "remove unsafe" would remove (as it silently drops a listed `onclick`):
-a name starting with `on`, a value whose URL scheme is `javascript` (on any
-attribute), or an `attributeName` value naming an `href` (any prefix:
+a name starting with `on` (unless the `on*` rule keeps it: `one`, or a
+name in `$safeOnAttributes`), a value whose URL scheme is `javascript` (on
+any attribute), or an `attributeName` value naming an `href` (any prefix:
 `href`, `xlink:href`, `zlink:href`). `sanitizeUnsafe` sets them all.
 
-### `$onAttributes`: unknown event handlers
+### `$safeOnAttributes`: `on*` names that are not event handlers
 
 ```ts
-$onAttributes?: boolean  // default true
+$safeOnAttributes?: string[]  // absent by default
 ```
 
-Whether attributes whose names start with `on`, and that neither a
-global list nor the current element's lists name, are allowed: a rule
-naming `onboarding` on `p` doesn't exempt `onboarding` on `div`. `false` removes them. It only means something
-without a global `attributes` allowlist (where unlisted attributes are
-removed anyway); a config with both `attributes` and `$onAttributes`
-throws `TypeError`, as the spec rejects `dataAttributes` without
-`attributes`. "Starts with `on`" is the attribute's local name in the null
-namespace (parsed HTML names are lowercase), excluding the non-handler
-names in the appendix (`one`). This also catches non-standard names such
-as `onboarding`; with `sanitizeUnsafe`, list them
-on an element to keep them.
+The `on*` rule. When this key is **present**, every attribute whose local
+name starts with `on`, in the null namespace (parsed HTML names are
+lowercase), is removed, **listed or not**, unless this list or the
+[non-handler list](#appendix-event-handler-attributes) (`one`) names it.
+It applies in both attribute modes (with or without a global `attributes`
+list). It only removes: a name it holds is kept only if the attribute
+lists allow it, so with a global allowlist it must be listed there too:
+`{ attributes: ['onboarding'], $safeOnAttributes: ['onboarding'] }`
+keeps `onboarding` with `sanitize`. Without one, nothing else is needed.
 
-`sanitize` drops every `on*` attribute, listed or not: "remove unsafe"
-removes the listed ones and sets this to `false`. Why: see "Deviations
-from the specs" §2.
+When it is **absent**, `sanitizeUnsafe` follows the attribute lists
+exactly, as `setHTMLUnsafe` does.
+
+`sanitize` always applies the rule: "remove unsafe" removes the listed
+`on*` entries the list doesn't name and, without a global `attributes`
+list, sets it to `[]` when absent (with one, nothing unlisted gets through
+anyway). So `sanitize` keeps an `on*` attribute only if this list names
+it. Why: see "Deviations from the specs" §2.
+
+Entries are strings, ASCII-lowercased. An entry that doesn't start with
+`on`, or that names an attribute in the
+[event handler list](#appendix-event-handler-attributes), throws
+`TypeError`: the list is for names such as `onboarding` that are not
+handlers, and it can't let a known handler through. It can't protect
+against a handler our list doesn't know yet, though: a name listed here
+that a later browser treats as an event handler is kept, and runs. List
+only names you know are not handlers, and remove them if a browser
+starts treating them as one.
 
 ### Extensions and the modifiers
 
 - Extension data belongs to its entry: `$value` to an attribute entry,
-  `$setAttributes` to an element entry. `$urls` and `$onAttributes` are
+  `$setAttributes` to an element entry. `$urls` and `$safeOnAttributes` are
   top-level, and only `removeUnsafe()` touches them; there are no modifier
   methods for them. To change one, build a new Sanitizer:
   `new Sanitizer({ ...s.get(), $urls: … })`.
@@ -714,14 +728,15 @@ from the specs" §2.
   (no defaults are filled in: `{ type: 'url' }` stays `{ type: 'url' }`),
   and empty `$setAttributes` is left out. Pattern lists keep their order
   and duplicates. Scheme keys and host entries are canonicalized as above,
-  in the order given. `$onAttributes` appears only in attribute
-  remove-list mode, so `new Sanitizer(s.get())` always accepts it.
+  in the order given. `$safeOnAttributes` appears only when set, lowercased,
+  in the order given and with duplicates kept.
 - **`removeUnsafe()`** runs the spec's algorithm, then removes every
   remaining null-namespace entry whose name starts with `on` (ASCII
-  case-insensitive), except the non-handler names in the appendix, from
-  the global and per-element `attributes` lists, with its data (as the
-  spec's algorithm removes the handlers it knows); in attribute
-  remove-list mode, sets `$onAttributes: false`; deletes the `javascript` key from
+  case-insensitive), except the non-handler names in the appendix and the
+  names in `$safeOnAttributes`, from the global and per-element
+  `attributes` lists, with its data (as the spec's algorithm removes the
+  handlers it knows); in attribute remove-list mode, sets
+  `$safeOnAttributes: []` if it is absent; deletes the `javascript` key from
   every `schemes` map (`$urls`, `url` rules, `style` rules' `urls`; a map
   left empty then allows no absolute URLs); and deletes
   the `$setAttributes` entries `sanitize` would skip. It returns `true` if
@@ -822,18 +837,16 @@ plain elements.
 The output will be parsed by a browser we don't know — possibly older or
 newer than the specs we follow, possibly with scripting on.
 
-- **Every `on*` attribute** is removed by `sanitize`, listed or not:
-  "remove unsafe" removes every null-namespace attribute entry whose name
-  starts with `on` and sets `$onAttributes: false`. The spec removes only
-  the event handlers it knows, which is complete for the browser running
-  `setHTML`, but a browser reading our output later may know handlers our
-  list doesn't. The price is false positives: `sanitize` never keeps
-  `onboarding`, even when listed; `sanitizeUnsafe` with a config that
-  lists it does. The exception is the
+- **Every `on*` attribute** is removed by `sanitize`, listed or not
+  (the `on*` rule, see `$safeOnAttributes`): "remove unsafe" removes every
+  null-namespace attribute entry whose name starts with `on` and, without
+  a global `attributes` list, sets `$safeOnAttributes: []`. The spec
+  removes only the event handlers it knows, which is complete for the
+  browser running `setHTML`, but a browser reading our output later may
+  know handlers our list doesn't. The price is false positives: `sanitize`
+  keeps `onboarding` only when `$safeOnAttributes` names it. The
   [non-handler list](#appendix-event-handler-attributes) (today only
-  `one`, which WPT expects a listed config to keep): names on it are not
-  event handlers, so neither this rule nor `$onAttributes: false` removes
-  them.
+  `one`, which WPT expects a listed config to keep) is always exempt.
 - **Event handler list.** "Remove unsafe" also removes the attributes in
   the [appendix](#appendix-event-handler-attributes) from the remove
   lists' point of view as the spec does (HTML's index of event handler
@@ -1134,5 +1147,5 @@ Other specs and Chromium: `onanimationcancel` `onanimationend`
 `ontransitionrun` `ontransitionstart` `onwebkitfullscreenchange`
 `onwebkitfullscreenerror`
 
-Not event handlers (kept by the `on*` rules in §2 and `$onAttributes`):
-`one`.
+Not event handlers (kept by the `on*` rule in §2, as if every
+`$safeOnAttributes` list named them): `one`.

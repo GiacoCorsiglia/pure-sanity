@@ -113,7 +113,11 @@ the same name and returns what it returns, with these additions:
   objects, class instances, arrays, functions), at the top level too, and
   read only the members they know, wherever they live (own or inherited). **Unknown keys are ignored at every level**,
   `$`-prefixed ones included. The `$` extensions follow the same rules
-  (see "Extensions" for their few stricter points).
+  (see "Extensions" for their few stricter points). This is deliberate
+  (decided 2026-10-26: WebIDL's behavior, and what `setHTML` does with the
+  same config), and it means a misspelled key is silently ignored:
+  `$url` for `$urls` sets no URL policy, `element` for `elements` leaves
+  every element allowed. TypeScript catches these in object literals.
 - **The constructor** runs "set a configuration" with the spec's
   *permissive* defaults, then validates. Anything invalid, including
   invalid extension values, throws `TypeError`. No argument, `undefined`

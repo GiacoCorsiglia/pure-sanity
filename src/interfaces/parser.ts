@@ -13,9 +13,9 @@
 // only on purpose, together with docs/TESTING.md.
 //
 // Declarations only: this module has no runtime code. The implementation
-// provides the values in src/parser.ts, which checks at compile time that
-// they match these declarations exactly, as src/index.ts does for
-// ./public.ts. The parsers here are the spec's algorithms alone: no config, no
+// provides the values in src/parser.ts, and src/parser.test-d.ts checks at
+// compile time that they match these declarations exactly, as
+// src/index.test-d.ts does for ./public.ts. The parsers here are the spec's algorithms alone: no config, no
 // round-trip check, no depth limit and no node budget.
 
 // ---- HTML ----

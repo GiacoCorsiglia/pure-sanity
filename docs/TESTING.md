@@ -22,7 +22,9 @@ real browsers are the final judge.
 ```
 src/
   index.ts            the package entry: the implementation's values, typed by interfaces/public.ts
+  index.test-d.ts     type-level check that index.ts matches interfaces/public.ts exactly
   parser.ts           the test-only entry: the implementation's parsers, typed by interfaces/parser.ts
+  parser.test-d.ts    the same check for parser.ts
   interfaces/         NORMATIVE declarations, no runtime code
     public.ts         the barrel of what the package exports
     sanitizer.ts      the Sanitizer class and the config types
@@ -31,9 +33,11 @@ src/
   implementation/     everything else; replaceable
 ```
 
-Each entry checks at compile time that its exports match its interface
-exactly, so a change to an interface without the implementation (or the
-reverse) fails `pnpm typecheck`.
+Each entry has a `.test-d.ts` beside it that checks at compile time that
+its exports match its interface exactly (identical types, not just
+assignable), so a change to an interface without the implementation (or
+the reverse) fails `pnpm typecheck`. These are the only files outside
+`src/implementation/` that import from it.
 
 ## Principles
 
@@ -72,9 +76,8 @@ parsers through one internal seam, declared in `src/interfaces/parser.ts`:
 Every return value is in a format the suite defines, so the seam fixes
 what the parsers compute and nothing about how they are built. It is
 locked like `src/interfaces/public.ts`. The implementation provides it in
-`src/parser.ts`, the test-only counterpart of `src/index.ts`, which checks
-at compile time that its exports match the declarations exactly. It is
-not built or published.
+`src/parser.ts`, the test-only counterpart of `src/index.ts`, checked by
+`src/parser.test-d.ts`. It is not built or published.
 
 ## External suites
 

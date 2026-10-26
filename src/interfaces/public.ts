@@ -8,9 +8,9 @@
 //
 // - The implementation (src/implementation/) imports its public types from
 //   here and declares none of its own.
-// - src/index.ts checks at compile time that the exported class and
-//   functions match these declarations exactly (`pnpm typecheck` fails on
-//   any difference).
+// - src/index.test-d.ts checks at compile time that the class and
+//   functions src/index.ts exports match these declarations exactly
+//   (`pnpm typecheck` fails on any difference).
 // - The published dist/index.d.ts is generated from these files alone
 //   (tsdown.config.ts), doc comments included.
 //

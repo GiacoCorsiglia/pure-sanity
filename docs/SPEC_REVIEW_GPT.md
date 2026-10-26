@@ -1,35 +1,40 @@
 # Adversarial specification review
 
 Reviewed 2026-10-25. Scope: [SPEC.md](SPEC.md) and the normative declarations
-and comments in [src/api.ts](../src/api.ts). No implementation or existing
-tests were reviewed or executed. Three independent reviewers covered the
-contract, HTML security, and extensions/resources; findings were
+and comments in [src/api.ts](../src/api.ts). Three independent reviewers
+covered the contract, HTML security, and extensions/resources; findings were
 cross-examined and consolidated.
 
-**Resolve the security-ordering, context, and comparison contracts before
-the rewrite.** The remaining findings affect deterministic behavior or
-make stated guarantees impossible to satisfy.
+Triaged 2026-10-26: every finding below was checked against the current
+implementation (by running `src/` under Node) and its browser claims were
+re-run in Chromium 153. Findings that were not worth acting on were removed;
+inaccurate claims were corrected in place.
 
-These are specification findings, not demonstrated vulnerabilities in the
-current implementation. References use the reviewed files' line numbers.
-Proposed resolutions below are recommendations, not approved spec changes.
+**Fix R1 first: it is a reproduced bypass of `sanitize`'s no-`javascript:`
+guarantee, not only a spec gap.** R2 and R5 leave observable behavior
+undefined. The rest are places where the code already does something
+reasonable and the spec text lags it.
+
+References use SPEC.md's line numbers. Proposed resolutions are
+recommendations, not approved spec changes.
 
 ## Findings
 
 | ID | Priority | Finding | Evidence |
 |---|---|---|---|
-| R1 | P1 | Value transformations can invalidate earlier safety checks | Missing operation order; concrete transformation |
-| R2 | P1 | A context tag does not determine the destination parse | Standard and browser counterexamples |
-| R3 | P1 | `isEqualNode` omits template contents | Standard and browser counterexample |
-| R4 | P2 | CSS token preservation conflicts with CSSOM equality | Browser counterexample |
-| R5 | P2 | CSS policy decisions depend on unspecified serialization | Competing conforming representations |
-| R6 | P2 | Native recognition skips `'default'` | Contradictory algorithm branches |
-| R7 | P2 | Script passthrough conflicts with mandatory parsing | Browser counterexample |
-| R8 | P2 | Extension map conversion is incomplete | Competing interpretations |
+| R1 | P1 | Value transformations can invalidate earlier safety checks | Reproduced in the implementation |
+| R2 | P2 | A context tag does not determine the destination parse | Standard and browser counterexamples |
+| R5 | P2 | CSS policy decisions depend on informative serialization | Reproduced in the implementation |
+| R3 | P3 | Spec names `isEqualNode`, which omits template contents | Code already compares them |
+| R4 | P3 | CSS "browsers agree" invariant is stated against CSSOM | Oracle already scopes the comparison |
+| R6 | P3 | Native recognition text skips `'default'` | Code is correct |
+| R7 | P3 | Script context promises unchanged input | Code returns parsed text |
+| R8 | P3 | Extension map conversion is undefined | Code defines it; spec doesn't |
+| R9 | P3 | "Throws `TypeError` only for" ignores user-code exceptions | Code propagates them |
 
-P1 means a security boundary or its verification contract needs resolution;
-it does not imply a reproduced exploit. P2 means observable behavior cannot
-be implemented consistently as written.
+P1: a security guarantee is violated by the current code. P2: observable
+behavior cannot be implemented consistently from the spec as written. P3:
+the code is reasonable, but the spec text is wrong or silent; fix the text.
 
 ### R1. Check safety after value transformations
 
@@ -46,26 +51,32 @@ sanitize('<a href="safe javascript:alert(1)">x</a>', {
     }],
   },
 });
+// current output: '<a href="javascript:alert(1)">x</a>'
 ```
 
 The original value is relative. The token rule produces
 `javascript:alert(1)`. The spec imports the standard safety checks and adds
-value rules without ordering them or requiring a final recheck. Checking
-the original value and then applying the extension violates the final
-safety promise. Tree round-trip equality cannot detect this: the dangerous
-attribute can serialize and reparse unchanged.
+value rules without ordering them or requiring a final recheck, and the
+implementation does exactly that: `specValueAllowed` in
+`src/sanitize/compile.ts` checks the original value, then `extensionsAllow`
+rewrites it. The same happens on `form action` and on SVG href animations:
+an `animate` with a tokens rule allowing `href` turns
+`attributeName="x href"` into `attributeName="href"`, which "remove unsafe"
+would have removed. With `$urls` set, the URL policy happens to catch the
+`href` case. Tree round-trip equality cannot detect this: the dangerous
+attribute serializes and reparses unchanged.
 
-This establishes a missing composition rule, not an observed library
-bypass. An implementer can infer the required outcome from the global
-promise, but the algorithm should state it.
+The config has to allow a pattern that matches the dangerous token, but
+`sanitize` promises safety for every config.
 
 **Resolution:** define the value-processing pipeline. After every value
-transformation, apply the applicable final-value safety and URL checks.
-Keep the documented trusted `$setAttributes` exceptions explicit.
+transformation, apply the applicable final-value safety and URL checks to
+the value actually emitted. Keep the documented trusted `$setAttributes`
+exceptions explicit.
 
-**Acceptance:** the example removes `href`. Cover token rules on other
-navigating attributes, with and without `$urls`, and ensure URL policy
-checks inspect the value actually emitted.
+**Acceptance:** the example removes `href`; the `animate` example removes
+`attributeName`. Cover token rules on every navigating attribute, with and
+without `$urls`.
 
 ### R2. Specify the complete parsing environment
 
@@ -73,7 +84,7 @@ checks inspect the value actually emitted.
 
 The contract says matching the destination element's kind suffices for
 tree equality. Fragment parsing also depends on ancestors and document
-mode. In Chromium 156:
+mode. Confirmed in Chromium 153:
 
 | Destination | Input | Parsed children |
 |---|---|---|
@@ -83,137 +94,114 @@ mode. In Chromium 156:
 | Quirks-mode `div` | Same | `table` remains inside `p` |
 
 The [HTML fragment algorithm](https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm)
-inherits document mode and initializes the form pointer from the context's
-ancestors. Neither is represented by `context: 'body'`. The synthetic
-document's mode is also unspecified.
+initializes the form pointer from the nearest `form` ancestor and inherits
+the document's mode. The form case is already representable: `context:
+'form'` sets the pointer, and its parse matches a `div` beneath a `form`.
+The spec just never tells users to pick it for a destination that merely
+has a `form` ancestor. Document mode is not representable: the
+implementation always parses in no-quirks mode, and the spec doesn't say so.
 
-**Resolution:** define a detached, standards-mode synthetic context and
-state the destination preconditions under which equality holds. If form
-ancestry or quirks documents must be supported, represent that state in the
-API. Limit the guarantee to a specified fragment-insertion operation;
-embedding output into a larger HTML source string is a different parse.
+**Resolution:** state that the guarantee assumes a standards-mode (or
+limited-quirks) document and fragment insertion such as `innerHTML` or
+`setHTMLUnsafe`; embedding output into a larger HTML source string is a
+different parse. Say that a destination with a `form` ancestor needs
+`context: 'form'`. Either declare quirks-mode documents unsupported or add
+a way to request quirks parsing.
 
-**Acceptance:** specify outcomes for both tables above, including whether
-each destination is supported. Test destination parsing independently of
-the library's parser.
-
-### R3. Compare template contents explicitly
-
-**Clauses:** SPEC 208–211, 555–562.
-
-The round-trip comparator is `isEqualNode`, with listed exceptions. DOM
-equality compares child nodes; a template's contents live in a separate
-document fragment. Chromium 156 confirms:
-
-```js
-const first = document.createElement('template');
-const second = document.createElement('template');
-first.innerHTML = '<b>one</b>';
-second.innerHTML = '<i>two</i>';
-
-first.isEqualNode(second);                 // true
-first.content.isEqualNode(second.content); // false
-```
-
-The same omission occurs when comparing ancestors containing these
-templates. Thus the stated comparator can approve unequal serialized
-content. No exploit or sanitizer failure is claimed.
-
-**Resolution:** define structural equality that recursively compares
-template contents, including nested templates, in addition to ordinary
-children. Apply only the explicitly listed normalization exceptions.
-
-**Acceptance:** different template contents fail comparison; equal
-contents pass; differences inside nested templates fail.
-
-Sources: [DOM equality](https://dom.spec.whatwg.org/#concept-node-equals),
-[template contents](https://html.spec.whatwg.org/multipage/scripting.html#template-contents).
-
-### R4. Separate CSS syntax equality from CSSOM behavior
-
-**Clauses:** SPEC 445–455, 689–716, 730–738.
-
-A style policy allowing `color` accepts the generic declaration
-`color: definitely-not-a-color`. None of the specified filters rejects it:
-property-value grammar validation is absent. Token round-trip preservation
-requires keeping its value. Yet Chromium 156 returns an empty `cssText`
-when that string is assigned to a style attribute.
-
-Likewise, `color: red; color: blue;` contains two syntax declarations, but
-CSSOM readback returns only `color: blue;`. CSSOM is not a lossless view of
-the token-level declaration list.
-
-**Resolution:** retain syntax round-trip equality as a separate invariant.
-Define browser comparison in terms of each browser's supported, parsed
-CSSOM result before versus after serialization. Do not require CSSOM to
-equal the original token list. Alternatively, specify property grammar
-validation and its supported property/version set.
-
-**Acceptance:** cover invalid values, duplicate declarations, shorthands,
-unknown properties, and browser-specific properties with separate syntax
-and browser expectations.
-
-Source: [CSSOM declaration-block parsing](https://drafts.csswg.org/cssom/#parse-a-css-declaration-block).
+**Acceptance:** the spec gives the outcome, or the unsupported status, for
+each row above.
 
 ### R5. Pin the representation used for CSS pattern matching
 
-**Clauses:** SPEC 452–453, 724–750, 769–775; api.ts `StylePolicy.properties`.
+**Clauses:** SPEC 452–453, 724–756, 770–777; api.ts `StylePolicy.properties`.
 
 ```js
 { type: 'style', properties: { opacity: ['1.0'] } }
 ```
 
-For `opacity:1.0`, a serializer emitting `1.0` retains the declaration;
-one emitting `1.00` rejects it. Both spellings preserve numeric value and
-number-token type. The source-preserving numeric rule is informative,
-while exact serialization is expressly allowed to vary.
+Patterns match the declaration's "canonical re-serialized value", but that
+serialization is only informative and "may change". Today numbers keep
+their source text, so `opacity:1.0` is kept and `opacity:1.00` is removed
+(confirmed in the implementation). A later serializer that normalized
+numbers would flip that decision. This changes policy acceptance, not just
+output formatting.
 
-This changes policy acceptance, not just output formatting. The same
-problem applies to equivalent identifier escapes.
+Identifier escapes are not affected today: names are decoded and written
+with CSSOM's "serialize an identifier", so `color:\72 ed` matches `red`.
+But that, like whitespace collapsing, is also only stated informatively.
 
-**Resolution:** specify a stable canonical representation for matching.
-Presentation serialization may vary only if matching decisions remain
-unchanged. Alternatively, make the entire canonical serializer normative.
+**Resolution:** make the representation used for matching normative
+(numbers as written, identifiers via "serialize an identifier", single
+spaces, function syntax). Presentation serialization may then vary only
+where matching decisions stay the same.
 
-**Acceptance:** publish exact match strings for numeric spellings,
-identifier escapes, whitespace, and functions; require stable retention
-decisions across serializer changes.
+**Acceptance:** the spec gives exact match strings for numeric spellings,
+identifier escapes, whitespace, and functions, and tests pin them.
 
-### R6. Continue native-brand failures at step 4
+### R3. Name the structural equality the round-trip check uses
+
+**Clauses:** SPEC 208–211, 555–562.
+
+The spec names `isEqualNode` as the round-trip comparator. DOM equality
+does not compare a template's contents, which live in a separate document
+fragment (Chromium 153: two templates with different contents are
+`isEqualNode`-equal). The implementation does not have this hole:
+`src/serialize/match.ts` descends into template contents. Only the spec's
+description is wrong.
+
+**Resolution:** describe the comparison as structural equality that
+recurses into template contents, with the listed exceptions.
+
+Sources: [DOM equality](https://dom.spec.whatwg.org/#concept-node-equals),
+[template contents](https://html.spec.whatwg.org/multipage/scripting.html#template-contents).
+
+### R4. Scope the CSS "browsers agree" invariant
+
+**Clauses:** SPEC 445–455, 689–716, 730–738.
+
+Invariant 3 says browsers parse the output to "the same declarations",
+checked through `element.style`. But a `color` policy keeps
+`color: definitely-not-a-color` (no property grammar is validated), and
+Chromium's `element.style` drops it. `color: red; color: blue;` keeps both
+declarations, and CSSOM shows only the last. CSSOM is not a lossless view
+of the declaration list, so read literally the invariant cannot hold.
+
+The verification already accounts for this: `fuzz/css-oracle.ts` compares
+only custom properties and single named colors, and models last-wins and
+`!important`. The spec should say what the oracle does.
+
+**Resolution:** keep invariant 1 (syntax round trip) as is. Restate
+invariant 3 as: for what syntax alone decides (custom properties,
+importance, which declaration wins), browsers read the output as our
+parser does. Property-grammar validity is out of scope unless the spec
+adds grammar validation.
+
+Source: [CSSOM declaration-block parsing](https://drafts.csswg.org/cssom/#parse-a-css-declaration-block).
+
+### R6. Fix the native-brand failure branch
 
 **Clauses:** SPEC 119–120, 150–155, 197–205.
 
-In a runtime exposing native `Sanitizer`, the recognition algorithm tries
-the captured native getter. Its brand failure explicitly jumps to step 5,
-skipping step 4's `'default'` recognition. Step 5 accepts objects or
-`null`, contradicting the constructor and options table.
+Recognition step 3 says a native brand-check failure goes to step 5, which
+skips step 4's `'default'` string and leaves it matching nothing. The
+implementation never sends `'default'` to the native getter, so behavior is
+correct; only the text is wrong.
 
-**Resolution:** continue at step 4 after native-brand failure.
-
-**Acceptance:** `new Sanitizer('default')` and both functions with
-`sanitizer: 'default'` behave identically with and without a native
-`Sanitizer`. Real native instances still copy their configuration.
+**Resolution:** continue at step 4 after a native brand failure, or check
+for `'default'` before step 3.
 
 ### R7. Promise parsed script text, not unchanged input
 
 **Clauses:** SPEC 143–148, 250; api.ts `SanitizeOptions.context`.
 
-The script row says `sanitizeUnsafe` returns its input as raw script text,
-but the general contract requires HTML fragment parsing. That parsing
-normalizes CR/CRLF and replaces NUL in script data. Chromium 156:
+The `script` row says `sanitizeUnsafe` returns its input as raw script
+text. Fragment parsing preprocesses it first: CR and CRLF become LF and NUL
+becomes U+FFFD (Chromium 153 does the same). The implementation returns
+the parsed text: `'a\rb\r\nc\u0000d'` comes back as `'a\nb\nc�d'`,
+while `</script>` and `<!--` are kept verbatim.
 
-```js
-const script = document.createElement('script');
-script.innerHTML = 'a\rb\r\nc\u0000d';
-script.innerHTML === 'a\nb\nc\uFFFDd'; // true
-```
-
-**Resolution:** say that the result contains parsed script text, subject
-to input preprocessing and applicable serialization rules. If verbatim
-passthrough is intended, define it as an explicit parsing exception.
-
-**Acceptance:** give exact outputs for CR, CRLF, NUL, `</script>`, and
-`<!--`, alongside the safe function's empty result.
+**Resolution:** say the result is the parsed script text, after input
+preprocessing.
 
 Source: [HTML input preprocessing](https://html.spec.whatwg.org/multipage/parsing.html#preprocessing-the-input-stream).
 
@@ -221,65 +209,42 @@ Source: [HTML input preprocessing](https://html.spec.whatwg.org/multipage/parsin
 
 **Clauses:** SPEC 110–116, 278–282, 327–332, 479–486.
 
-```js
-const schemes = Object.defineProperty({}, 'https', { value: true });
-// With $urls: { schemes }, are HTTPS URLs allowed?
-```
+Name → value maps take "plain objects only", but the spec defines neither
+"plain" nor which keys are read. The implementation does define both
+(`plainRecord` in `src/sanitize/extensions.ts`): a nonenumerable key is
+ignored, a null-prototype object is accepted, and an object with another
+prototype throws `TypeError`. Cross-realm objects and symbol keys are not
+specified either.
 
-This is a plain object with a nonenumerable key. The spec does not say
-whether map enumeration includes that key. Its general dictionary rule
-reads inherited members, while record conversion normally reads enumerable
-own properties. Null-prototype and cross-realm plain objects are also
-undefined, as is symbol-key handling.
+**Resolution:** write the implementation's rule into the spec: the plain
+object predicate (including cross-realm objects), own enumerable string
+keys only, and iteration order (which decides `$setAttributes` order).
 
-**Resolution:** define the plain-object predicate and map conversion,
-including property selection and iteration order. Reference
-[WebIDL record conversion](https://webidl.spec.whatwg.org/#es-record)
-with explicit deviations where needed.
+### R9. Say what happens when user code throws during conversion
 
-**Acceptance:** cover ordinary, null-prototype, and cross-realm maps;
-inherited, nonenumerable, and symbol keys; normalized duplicate keys;
-and observable ordering of forced attributes.
+**Clauses:** SPEC 110–116, 170–181.
 
-## Remaining decisions and verification limits
+The spec says `sanitize` and `sanitizeUnsafe` throw `TypeError` "only for"
+a listed set of cases. Getters, proxies and iterators in the options or
+config run user code, and the implementation propagates whatever they
+throw unchanged (a getter throwing `RangeError` or `42` surfaces as is).
+That is the WebIDL behavior and probably right, but it contradicts "only".
 
-- **Resource guarantees:** SPEC 659–671 specifies a node cap but claims a
-  processing-time bound. Text length, attribute length, config processing,
-  and output expansion are not bounded by node count. For example, a short
-  `<p>` input can receive an arbitrarily long configured `title` through
-  `$setAttributes`. Narrow the guarantee to the specified node/depth caps,
-  or define additional work/output limits. The acknowledged superlinear
-  parser case was not investigated.
-- **Exception propagation:** getters, proxies, and iterators can throw
-  arbitrary values during conversion. State whether those propagate or
-  become `TypeError`; distinguish them from content rejection. See
-  [WebIDL dictionary conversion](https://webidl.spec.whatwg.org/#es-dictionary).
-- **Browser envelope:** name supported versions and insertion mechanisms.
-  Same-parser round-trip equality does not establish agreement with every
-  older or newer browser. In particular, the `select` context's stated
-  suppression of `input` did not match the Chromium 156 probe. Resolve
-  against the pinned HTML revision before classifying this as a spec bug
-  or browser divergence.
-- **Safety scope:** explicitly distinguish script-execution protection
-  from network confinement, CSS effects, DOM clobbering, and behavior of
-  application-defined custom elements. Trusted config values and ambient
-  page code/styles need stated assumptions. No new vulnerability is
-  asserted in these areas.
+**Resolution:** state that exceptions thrown by user code during argument
+conversion propagate unchanged, and that the `TypeError` list covers only
+the library's own rejections.
+See [WebIDL dictionary conversion](https://webidl.spec.whatwg.org/#es-dictionary).
 
-Browser experiments used detached elements in HeadlessChrome
-156.0.0.0 on macOS. No payload was executed or attached to a live document.
-Firefox and WebKit were not tested. Primary living standards were checked,
-but the pinned HTML/CSS commit snapshots were not retrieved; findings
-requiring revision-specific verification remain qualified above. Existing
-conformance claims, WPT coverage, and performance claims were not audited.
+## Verification notes
+
+The original review ran its browser experiments on detached elements in
+HeadlessChrome 156 on macOS; the triage re-ran them in Chromium 153 on
+Linux with the same results. Firefox and WebKit were not tested.
 
 ## Recommended resolution order
 
-1. Define the trust boundary and supported destination environment (R2).
-2. Define final-value safety checks and structural equality (R1, R3).
-3. Separate CSS syntax, matching, and browser guarantees (R4, R5).
-4. Resolve recognition, script text, and map conversion (R6–R8).
-5. Turn each acceptance case into rewrite requirements before coding.
-
-No spec, public declarations, or implementation files were changed by this
-review.
+1. Fix and specify final-value safety checks (R1).
+2. Define the supported destination environment (R2).
+3. Make CSS matching normative (R5).
+4. Bring the spec text in line with the code (R3, R4, R6–R9).
+5. Turn each acceptance case into tests before coding.

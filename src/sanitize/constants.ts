@@ -139,9 +139,27 @@ export const EVENT_HANDLER_ATTRIBUTES: readonly string[] = [
 ]
 
 /**
- * Names starting with "on" that are not event handlers: neither "remove
- * unsafe" (which removes every other listed on* attribute) nor
- * `$onAttributes: false` removes them. No standard attribute is one; `one`
+ * Event handler content attributes of other engines (WebKit, Gecko) that
+ * the list above doesn't hold. "Remove unsafe" doesn't need them (`sanitize`
+ * drops every on* attribute `$safeOnAttributes` doesn't name), but
+ * `$safeOnAttributes` rejects them, as it rejects the list above, as it does
+ * any name starting with `onwebkit` or `onmoz`.
+ */
+export const OTHER_ENGINE_EVENT_HANDLERS: readonly string[] = [
+  // WebKit
+  'ongesturechange', 'ongestureend', 'ongesturestart', 'ontouchforcechange', 'onwebkitbeginfullscreen',
+  'onwebkitcurrentplaybacktargetiswirelesschanged', 'onwebkitendfullscreen', 'onwebkitmouseforcechanged',
+  'onwebkitmouseforcedown', 'onwebkitmouseforceup', 'onwebkitmouseforcewillbegin',
+  'onwebkitplaybacktargetavailabilitychanged', 'onwebkitpresentationmodechanged', 'onwebkitwillrevealbottom',
+  'onwebkitwillrevealleft', 'onwebkitwillrevealright', 'onwebkitwillrevealtop',
+  // Gecko
+  'onmozfullscreenchange', 'onmozfullscreenerror',
+]
+
+/**
+ * Names starting with "on" that are not event handlers, always kept by the
+ * on* rule ("remove unsafe" and `$safeOnAttributes`), as if every
+ * `$safeOnAttributes` list held them. No standard attribute is one; `one`
  * is WPT's example of an attribute the spec keeps.
  */
 export const NOT_EVENT_HANDLERS: readonly string[] = ['one']

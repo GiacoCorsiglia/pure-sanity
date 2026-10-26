@@ -310,10 +310,11 @@ function javascriptScheme(value: string): boolean {
   return containsJavascriptURL(value) || (!URL.canParse(value) && v.toLowerCase().startsWith('javascript:'))
 }
 
-/** "Sanitizer config allows an attribute" (plus the safe methods' unlisted "on*" rule). */
-function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: string, el: string, elNs: string | null, dropOn: boolean): boolean {
+/** "Sanitizer config allows an attribute" (plus `$safeOnAttributes`' "on*" rule, given as `safeOn`; `one` is never a handler). */
+function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: string, el: string, elNs: string | null, safeOn: readonly string[] | undefined): boolean {
   const local = c.elements?.find((e) => sameName(e, el, elNs))
   if (local?.removeAttributes?.some((a) => sameName(a, name, ns))) return false
+  if (safeOn !== undefined && ns === null && name.startsWith('on') && name !== 'one' && !safeOn.includes(name)) return false
   if (c.attributes !== undefined) {
     if (!c.attributes.some((a) => sameName(a, name, ns)) && !(local?.attributes ?? []).some((a) => sameName(a, name, ns))) {
       if (!name.startsWith('data-') || ns !== null || c.dataAttributes !== true) return false
@@ -322,7 +323,6 @@ function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: 
     if (!local.attributes.some((a) => sameName(a, name, ns))) return false
   } else {
     if (c.removeAttributes!.some((a) => sameName(a, name, ns))) return false
-    if (dropOn && ns === null && name.startsWith('on')) return false
   }
   if (c.javascriptURLs) return true
   if (NAVIGATING.some(([e, en, a, an]) => e === el && en === elNs && a === name && an === ns) && javascriptScheme(value)) return false
@@ -331,8 +331,8 @@ function specAllows(c: CanonicalConfig, name: string, ns: string | null, value: 
   return true
 }
 
-/** A valid config (or null), as the safe or unsafe methods would get it (the safe ones with `$onAttributes: false`, as parserSanitizer does). */
-function tryConfig(raw: unknown, safe: boolean): (CanonicalConfig & { $onAttributes?: boolean }) | null {
+/** A valid config (or null), as the safe or unsafe methods would get it (the safe ones with "remove unsafe"'s on* rule, as parserSanitizer does). */
+function tryConfig(raw: unknown, safe: boolean): (CanonicalConfig & { $safeOnAttributes?: string[] }) | null {
   try {
     const c = getSanitizerConfig(raw, safe)
     if (c !== null && safe) removeUnsafeOnAttributes(c)
@@ -380,7 +380,7 @@ describe('compiled config agrees with the spec algorithms', () => {
           for (let i = t.a[n]!; i < t.b[n]!; i++) {
             const ns = t.attrNamespace(i)
             const name = t.attrLocalName(i)
-            const expected = specAllows(c, name, ns === 0 ? null : NAMESPACE_URI[ns]!, t.attrValue(i), el, elNs, safe)
+            const expected = specAllows(c, name, ns === 0 ? null : NAMESPACE_URI[ns]!, t.attrValue(i), el, elNs, c.$safeOnAttributes)
             expect(!t.attrRemoved(i), `${el} ${name}=${t.attrValue(i)}`).toBe(expected)
           }
         }

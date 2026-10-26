@@ -40,9 +40,10 @@ methods (`get()`, `allowElement`, `removeElement`,
 `allowProcessingInstruction`, `removeProcessingInstruction`,
 `setComments`, `setDataAttributes`, `setJavascriptURLs`, `removeUnsafe`).
 `removeUnsafe()` also removes unsafe `$` data (`javascript` scheme keys,
-unsafe `$setAttributes`) and sets `$onAttributes: false` without a global
-`attributes` list, so `sanitizeUnsafe` with that Sanitizer then gives what
-`sanitize` gives. Options:
+unsafe `$setAttributes`), removes listed `on*` attributes that
+`$safeOnAttributes` doesn't name and sets `$safeOnAttributes: []` without a
+global `attributes` list, so `sanitizeUnsafe` with that Sanitizer then
+gives what `sanitize` gives. Options:
 
 - `sanitizer`: a `Sanitizer`, a config dictionary, or `'default'`. A dictionary is
   validated and compiled on every call (as the spec processes it), so build
@@ -128,13 +129,16 @@ Extensions are `$`-prefixed keys, which the spec can never define, so the
 same object still works with a browser's `setHTML` (which ignores them).
 They only remove more, except `$setAttributes`:
 
-- **`$onAttributes`** (top level, boolean, default `true`): `false` drops
-  attributes starting with `on` that no list names, so event handlers the
-  built-in list doesn't know yet can't get through. Only without a global
-  `attributes` allowlist (a `TypeError` with one, where unlisted attributes
-  are dropped anyway). `sanitize` always applies it (`removeUnsafe()` sets
-  it). It also drops non-standard attributes like `onboarding`: list them
-  (e.g. per element) to keep them.
+- **`$safeOnAttributes`** (top level, list of names): when present,
+  every attribute starting with `on` (in no namespace) is dropped, listed
+  or not, unless this list or the built-in non-handler list (`one`) names it, so event handlers the built-in list doesn't know yet can't
+  get through. `sanitize` always applies it (as `[]` when absent); when
+  absent, `sanitizeUnsafe` follows the attribute lists as the spec does.
+  It is the escape hatch for non-standard attributes like `onboarding`:
+  `{ attributes: ['onboarding'], $safeOnAttributes: ['onboarding'] }`.
+  Names must be attribute names starting with `on` and must not be event
+  handlers any engine is known to have (`TypeError`). If a browser later makes a listed name a handler, it
+  runs: list only names you know are not handlers.
 - **`$urls`** (top level): a URL policy for every URL-valued attribute
   (`href`, `src`, `action`, `formaction`, `cite`, `poster`, `xlink:href`,
   each `srcset` candidate, …) and every `url()` in style values.
@@ -175,8 +179,9 @@ An attribute's rule under an element entry beats the global one.
 Extension data belongs to its entry: `allowAttribute('href')` replaces an
 `href` entry that had a `$value` (dropping it), `allowElement(entry)`
 replaces the element's entry with its `$setAttributes`, removing an entry
-removes its data, and no method touches `$urls` or `$onAttributes`
-(except `removeUnsafe()`, which sets the latter to `false`).
+removes its data, and no method touches `$urls` or `$safeOnAttributes`
+(except `removeUnsafe()`, which sets the latter to `[]` without a global
+`attributes` list).
 
 ```ts
 const blog = new Sanitizer({

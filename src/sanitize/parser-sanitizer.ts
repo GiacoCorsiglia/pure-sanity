@@ -8,7 +8,7 @@ import { removeUnsafeOnAttributes } from './stored.ts'
  * "default" when absent, and unsafe markup always removed), otherwise the
  * unsafe ones (null, no sanitizing, when absent). Throws a TypeError for an
  * invalid configuration. The safe methods also get "remove unsafe"'s
- * `$onAttributes: false` (./stored.ts), as sanitize() does.
+ * on* rule (removeUnsafeOnAttributes in ./stored.ts), as sanitize() does.
  */
 export function parserSanitizer(sanitizer: unknown, safe: boolean): CompiledSanitizer | null {
   const config = getSanitizerConfig(sanitizer, safe)

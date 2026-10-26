@@ -379,19 +379,27 @@ export interface SanitizerConfig {
 
   // ---- Extensions ----
   /**
-   * Whether attributes whose names start with `on`, and that neither a
-   * global list nor the element's own lists name, are allowed (docs/SPEC.md,
-   * "`$onAttributes`: unknown event handlers"). Default `true` (the spec's
-   * behavior). `false`: remove them, unless such a list names them; this
-   * also catches non-standard names such as `onboarding`.
+   * Attributes whose names start with `on` that are not event handlers and
+   * may be kept (docs/SPEC.md, "`$safeOnAttributes`: on* names that are not
+   * event handlers"). Absent: `sanitizeUnsafe()` follows the attribute
+   * lists, as the spec does. Present: every null-namespace attribute whose
+   * name starts with `on` and that the list doesn't name is removed, listed
+   * or not, in both methods. `sanitize()` always behaves as if it were
+   * present (`[]` when absent; "remove unsafe" sets that without a global
+   * `attributes` list, where nothing unlisted is kept anyway), so it keeps
+   * an `on*` attribute (other than `one`) only when it is both allowed by
+   * the attribute lists and named here.
    *
-   * Only without a global `attributes` list: with one, a `TypeError` (as the
-   * spec rejects `dataAttributes` without one). It only matters for
-   * `sanitizeUnsafe()`: `sanitize()` removes every `on*` attribute, listed
-   * or not ("remove unsafe" removes the listed ones and sets this to
-   * `false`).
+   * Entries are ASCII-lowercased. An entry that isn't an attribute name
+   * starting with `on`, or that names an event handler some engine is known
+   * to have (including any `onwebkit*` or `onmoz*` name), is a `TypeError`. The built-in
+   * handler list can go stale: an entry that a future browser treats as a
+   * handler is kept, so name only attributes you know are not handlers.
+   *
+   * @example
+   * { attributes: ['onboarding'], $safeOnAttributes: ['onboarding'] }
    */
-  $onAttributes?: boolean
+  $safeOnAttributes?: List<string>
   /**
    * The default URL policy for every URL-valued attribute (`href`, `src`,
    * `action`, `formaction`, `cite`, `poster`, `xlink:href`, `srcset`
@@ -585,9 +593,11 @@ export declare class Sanitizer {
   /**
    * The spec's "remove unsafe", in place, extended to the `$` data: removes
    * the unsafe elements, the event handler attributes and every other
-   * listed attribute whose name starts with `on` (with their entries' data),
-   * sets `javascriptURLs` to `false`, sets `$onAttributes` to `false` in
-   * remove-list mode, deletes the `javascript` key from every
+   * listed attribute whose name starts with `on` and that
+   * `$safeOnAttributes` doesn't name (with their entries' data), sets
+   * `javascriptURLs` to `false`, sets `$safeOnAttributes` to `[]` if it is
+   * absent and there is no global `attributes` list, deletes the
+   * `javascript` key from every
    * `schemes` map, and deletes the `$setAttributes` entries `sanitize()`
    * would skip. Afterwards `sanitizeUnsafe()` with this `Sanitizer` gives
    * what `sanitize()` gives (except in the `script` context).

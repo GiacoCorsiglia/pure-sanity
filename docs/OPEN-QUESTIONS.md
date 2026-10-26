@@ -19,7 +19,7 @@ Decided "not now", each revisitable without breaking anything.
 - **Dropping only bad `srcset` candidates.** One failing URL drops the
   whole attribute; sanitize-html drops just the bad candidates.
 - **Modifier methods for top-level extensions** (`$urls`,
-  `$onAttributes`). Today: `new Sanitizer({ ...s.get(), $urls: … })`.
+  `$safeOnAttributes`). Today: `new Sanitizer({ ...s.get(), $urls: … })`.
 - **The remaining super-linear complexity case** (`bench/complexity-known.json`):
   the formatting-list scan, fixed by the hostile-input design in
   docs/ARCHITECTURE.md §8, which the rewrite builds.

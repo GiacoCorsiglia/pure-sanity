@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "node --test 'test/**/*.test.ts'",
+    "test": "node --test 'test/**/*.test.ts' 'src/implementation/**/*.test.ts'",
     "bench": "node --experimental-strip-types --no-warnings bench/run.ts",
     "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts",
     "bench:complexity": "node --experimental-strip-types --no-warnings --expose-gc bench/complexity.ts"

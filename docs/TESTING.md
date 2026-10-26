@@ -30,7 +30,9 @@ src/
     sanitizer.ts      the Sanitizer class and the config types
     sanitize.ts       sanitize(), sanitizeUnsafe() and their options
     parser.ts         the internal parser interface
-  implementation/     everything else; replaceable
+  implementation/     everything else; replaceable, with its own *.test.ts beside the code
+test/                 contract tests (from the outside)
+oracles/              browser oracles (from the outside)
 ```
 
 Each entry has a `.test-d.ts` beside it that checks at compile time that
@@ -39,12 +41,33 @@ assignable), so a change to an interface without the implementation (or
 the reverse) fails `pnpm typecheck`. These are the only files outside
 `src/implementation/` that import from it.
 
+## Testing from the outside and from the inside
+
+There are two kinds of tests, with different owners and different rules.
+
+- **Contract tests** (`test/`, `oracles/`) test from the outside. They are
+  written from SPEC.md and `src/interfaces/`, they are what this document
+  specifies, and they decide whether an implementation conforms. A
+  rewrite must pass them unchanged.
+- **Implementation tests** (`src/implementation/**/*.test.ts`, beside the
+  code they test) test from the inside. The implementer writes them for
+  internal functions (a tokenizer state, a table lookup, an arena
+  invariant), they may import anything in `src/implementation/`, and they
+  belong to the implementation: a rewrite replaces or deletes them with
+  the code. This document sets no rules for what they cover. They use the
+  same runner, and `pnpm test` runs them alongside the contract tests, so
+  they must pass too.
+
+Nothing proves conformance only through an implementation test: if a rule
+in SPEC.md matters, a contract test checks it. The principles below are
+for contract tests.
+
 ## Principles
 
-1. **Black box.** Tests import two modules only: `src/index.ts` (the
-   public API) and `src/parser.ts` (the parser interface, below). Nothing
-   under `src/implementation/` is imported by a test, a property, an
-   oracle or a test script.
+1. **Black box.** Contract tests import two modules only: `src/index.ts`
+   (the public API) and `src/parser.ts` (the parser interface, below).
+   Nothing under `src/implementation/` is imported by a contract test, a
+   property, an oracle or a test script.
 2. **Every hand-written test cites what it checks.** Its top-level
    `describe` names a SPEC.md heading (see "Spec tests"). Cases taken from
    elsewhere (an oracle finding, a known mXSS vector) also say where they
@@ -170,7 +193,8 @@ state. Bumping the pin stays a deliberate pull request.
 | Package | `test/package/` | The built package |
 | Oracles | `oracles/` | Real browsers |
 
-All of them except the oracles run with `pnpm test`, which uses Node's
+All of them except the oracles, plus the implementation tests, run with
+`pnpm test`, which uses Node's
 built-in test runner (`node --test`) on the `.ts` files directly, with
 `node:assert/strict`. Development needs Node 22.18 or later, where
 TypeScript runs without flags; the package itself still supports

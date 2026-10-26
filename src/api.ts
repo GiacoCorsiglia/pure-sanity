@@ -386,11 +386,13 @@ export interface SanitizerConfig {
    * name starts with `on` and that the list doesn't name is removed, listed
    * or not, in both methods. `sanitize()` always behaves as if it were
    * present (`[]` when absent; "remove unsafe" sets that without a global
-   * `attributes` list, where nothing unlisted is kept anyway), so it keeps an `on*` attribute only when it
-   * is both allowed by the attribute lists and named here.
+   * `attributes` list, where nothing unlisted is kept anyway), so it keeps
+   * an `on*` attribute (other than `one`) only when it is both allowed by
+   * the attribute lists and named here.
    *
-   * Entries are ASCII-lowercased. An entry that doesn't start with `on`, or
-   * that names a known event handler, is a `TypeError`. The built-in
+   * Entries are ASCII-lowercased. An entry that isn't an attribute name
+   * starting with `on`, or that names an event handler some engine is known
+   * to have (including any `onwebkit*` or `onmoz*` name), is a `TypeError`. The built-in
    * handler list can go stale: an entry that a future browser treats as a
    * handler is kept, so name only attributes you know are not handlers.
    *

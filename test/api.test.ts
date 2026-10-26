@@ -1502,7 +1502,11 @@ describe('$safeOnAttributes', () => {
     for (const name of ['title', 'xonfoo', '', 'o']) {
       expect(() => new Sanitizer({ $safeOnAttributes: [name] }), name).toThrow(/does not start with "on"/)
     }
-    for (const name of ['onclick', 'ONCLICK', 'onbegin', 'onmousewheel']) {
+    for (const name of ['on foo', 'on=', 'onx"y']) {
+      expect(() => new Sanitizer({ $safeOnAttributes: [name] }), name).toThrow(/not a supported attribute name/)
+    }
+    // Known handlers, other engines' included (and any onwebkit* / onmoz* name).
+    for (const name of ['onclick', 'ONCLICK', 'onbegin', 'onmousewheel', 'ongesturestart', 'onwebkitmouseforcedown', 'onwebkitnew', 'onmozfullscreenchange', 'onmoznew']) {
       expect(() => new Sanitizer({ $safeOnAttributes: [name] }), name).toThrow(/is an event handler/)
       expect(() => sanitizeUnsafe('', { sanitizer: { $safeOnAttributes: [name] } }), name).toThrow(TypeError)
     }
@@ -1510,6 +1514,11 @@ describe('$safeOnAttributes', () => {
     expect(() => new Sanitizer({ attributes: ['id'], $safeOnAttributes: ['onboarding'] })).not.toThrow()
     expect(() => new Sanitizer({ removeAttributes: ['id'], $safeOnAttributes: new Set(['onboarding', 'one']) as never })).not.toThrow()
     expect(() => new Sanitizer({ $safeOnAttributes: undefined } as never)).not.toThrow()
+  })
+
+  test('the old $onAttributes key is unknown, so ignored (WebIDL)', () => {
+    expect(sanitizeUnsafe('<b onfoo=1>x</b>', { sanitizer: { $onAttributes: false } as never })).toBe('<b onfoo="1">x</b>')
+    expect('$onAttributes' in config(new Sanitizer({ $onAttributes: false } as never))).toBe(false)
   })
 
   test('canonical form: ASCII-lowercased, order and duplicates kept, absent stays absent', () => {

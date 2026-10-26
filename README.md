@@ -40,9 +40,10 @@ methods (`get()`, `allowElement`, `removeElement`,
 `allowProcessingInstruction`, `removeProcessingInstruction`,
 `setComments`, `setDataAttributes`, `setJavascriptURLs`, `removeUnsafe`).
 `removeUnsafe()` also removes unsafe `$` data (`javascript` scheme keys,
-unsafe `$setAttributes`), removes listed `on*` attributes and sets
-`$safeOnAttributes: []` without a global `attributes` list, so `sanitizeUnsafe` with that Sanitizer then gives what
-`sanitize` gives. Options:
+unsafe `$setAttributes`), removes listed `on*` attributes that
+`$safeOnAttributes` doesn't name and sets `$safeOnAttributes: []` without a
+global `attributes` list, so `sanitizeUnsafe` with that Sanitizer then
+gives what `sanitize` gives. Options:
 
 - `sanitizer`: a `Sanitizer`, a config dictionary, or `'default'`. A dictionary is
   validated and compiled on every call (as the spec processes it), so build
@@ -129,14 +130,14 @@ same object still works with a browser's `setHTML` (which ignores them).
 They only remove more, except `$setAttributes`:
 
 - **`$safeOnAttributes`** (top level, list of names): when present,
-  every attribute starting with `on` is dropped, listed or not, unless this
-  list names it, so event handlers the built-in list doesn't know yet can't
+  every attribute starting with `on` (in no namespace) is dropped, listed
+  or not, unless this list or the built-in non-handler list (`one`) names it, so event handlers the built-in list doesn't know yet can't
   get through. `sanitize` always applies it (as `[]` when absent); when
   absent, `sanitizeUnsafe` follows the attribute lists as the spec does.
   It is the escape hatch for non-standard attributes like `onboarding`:
   `{ attributes: ['onboarding'], $safeOnAttributes: ['onboarding'] }`.
-  Names must start with `on` and must not be known event handlers
-  (`TypeError`). If a browser later makes a listed name a handler, it
+  Names must be attribute names starting with `on` and must not be event
+  handlers any engine is known to have (`TypeError`). If a browser later makes a listed name a handler, it
   runs: list only names you know are not handlers.
 - **`$urls`** (top level): a URL policy for every URL-valued attribute
   (`href`, `src`, `action`, `formaction`, `cite`, `poster`, `xlink:href`,

@@ -677,14 +677,16 @@ exactly, as `setHTMLUnsafe` does.
 `sanitize` always applies the rule: "remove unsafe" removes the listed
 `on*` entries the list doesn't name and, without a global `attributes`
 list, sets it to `[]` when absent (with one, nothing unlisted gets through
-anyway). So `sanitize` keeps an `on*` attribute only if this list names
-it. Why: see "Deviations from the specs" §2.
+anyway). So `sanitize` keeps an `on*` attribute only if this list (or
+the non-handler list, `one`) names it. Why: see "Deviations from the specs" §2.
 
-Entries are strings, ASCII-lowercased. An entry that doesn't start with
-`on`, or that names an attribute in the
-[event handler list](#appendix-event-handler-attributes), throws
-`TypeError`: the list is for names such as `onboarding` that are not
-handlers, and it can't let a known handler through. It can't protect
+Entries are strings, ASCII-lowercased. An entry that isn't an attribute
+name starting with `on` (names as in `$setAttributes`), or that names an
+event handler some engine is known to have, throws `TypeError`: the
+[event handler list](#appendix-event-handler-attributes), the other
+engines' handlers listed there, and any name starting with `onwebkit` or
+`onmoz`. The list is for names such as `onboarding` that are not handlers,
+and it can't let a known handler through. It can't protect
 against a handler our list doesn't know yet, though: a name listed here
 that a later browser treats as an event handler is kept, and runs. List
 only names you know are not handlers, and remove them if a browser
@@ -837,10 +839,11 @@ plain elements.
 The output will be parsed by a browser we don't know — possibly older or
 newer than the specs we follow, possibly with scripting on.
 
-- **Every `on*` attribute** is removed by `sanitize`, listed or not
-  (the `on*` rule, see `$safeOnAttributes`): "remove unsafe" removes every
-  null-namespace attribute entry whose name starts with `on` and, without
-  a global `attributes` list, sets `$safeOnAttributes: []`. The spec
+- **Every `on*` attribute** that `$safeOnAttributes` doesn't name is
+  removed by `sanitize`, listed or not (the `on*` rule): "remove unsafe"
+  removes every other null-namespace attribute entry whose name starts
+  with `on` and, without a global `attributes` list, sets
+  `$safeOnAttributes: []`. The spec
   removes only the event handlers it knows, which is complete for the
   browser running `setHTML`, but a browser reading our output later may
   know handlers our list doesn't. The price is false positives: `sanitize`
@@ -1146,6 +1149,19 @@ Other specs and Chromium: `onanimationcancel` `onanimationend`
 `ontouchmove` `ontouchstart` `ontransitioncancel` `ontransitionend`
 `ontransitionrun` `ontransitionstart` `onwebkitfullscreenchange`
 `onwebkitfullscreenerror`
+
+Other engines' handlers, which `$safeOnAttributes` rejects too (as any
+name starting with `onwebkit` or `onmoz`); `sanitize` drops them by the
+`on*` rule: WebKit `ongesturechange` `ongestureend` `ongesturestart`
+`ontouchforcechange` `onwebkitbeginfullscreen`
+`onwebkitcurrentplaybacktargetiswirelesschanged` `onwebkitendfullscreen`
+`onwebkitmouseforcechanged` `onwebkitmouseforcedown`
+`onwebkitmouseforceup` `onwebkitmouseforcewillbegin`
+`onwebkitplaybacktargetavailabilitychanged`
+`onwebkitpresentationmodechanged` `onwebkitwillrevealbottom`
+`onwebkitwillrevealleft` `onwebkitwillrevealright`
+`onwebkitwillrevealtop`; Gecko `onmozfullscreenchange`
+`onmozfullscreenerror`.
 
 Not event handlers (kept by the `on*` rule in §2, as if every
 `$safeOnAttributes` list named them): `one`.

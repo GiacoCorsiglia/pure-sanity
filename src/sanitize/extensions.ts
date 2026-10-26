@@ -58,12 +58,12 @@
 //   in ./stored.ts).
 // - `$safeOnAttributes` (names starting with "on" that are not event
 //   handlers) is ASCII-lowercased, as parsed attribute names are; an entry
-//   that doesn't start with "on", or that names a known event handler,
-//   throws. Its presence is the switch: with it, every other "on*" attribute
+//   that isn't an attribute name starting with "on", or that names an event
+//   handler some engine is known to have, throws. Its presence is the switch: with it, every other "on*" attribute
 //   is dropped, listed or not, in either attribute mode (CompiledSanitizer).
 
 import { dictionary, toSequence } from './config.ts'
-import { EVENT_HANDLER_ATTRIBUTES, HTML_NS } from './constants.ts'
+import { EVENT_HANDLER_ATTRIBUTES, HTML_NS, OTHER_ENGINE_EVENT_HANDLERS } from './constants.ts'
 
 // The public extension types are declared in ../api.ts (normative).
 import type * as Api from '../api.ts'
@@ -601,15 +601,19 @@ function setAttributes(v: unknown, where: string): [string, string][] {
 }
 
 /**
- * `$safeOnAttributes`: strings, ASCII-lowercased, each starting with "on"
- * and none a known event handler (the escape hatch is for names that are
- * not handlers, such as `onboarding`; it can't let a handler through).
+ * `$safeOnAttributes`: strings, ASCII-lowercased, each an attribute name
+ * (as `$setAttributes` names) starting with "on", and none an event handler
+ * we know of in any engine. The escape hatch is for names that are not
+ * handlers, such as `onboarding`; it can't catch a handler no list knows.
  */
-function safeOnNames(v: unknown, where: string): string[] {
+function safeOnAttributes(v: unknown, where: string): string[] {
   return strings(v, where).map((raw) => {
     const name = raw.replace(/[A-Z]+/g, (u) => u.toLowerCase())
     if (!name.startsWith('on')) fail(where, `${JSON.stringify(raw)} does not start with "on"`)
-    if (EVENT_HANDLER_ATTRIBUTES.includes(name)) fail(where, `${JSON.stringify(raw)} is an event handler`)
+    if (!SET_ATTRIBUTE_NAME.test(name)) fail(where, `${JSON.stringify(raw)} is not a supported attribute name`)
+    if (EVENT_HANDLER_ATTRIBUTES.includes(name) || OTHER_ENGINE_EVENT_HANDLERS.includes(name) || /^on(?:webkit|moz)/.test(name)) {
+      fail(where, `${JSON.stringify(raw)} is an event handler`)
+    }
     return name
   })
 }
@@ -726,8 +730,9 @@ export function prepareConfig(raw: unknown): PreparedConfig {
   for (const k of ['processingInstructions', 'removeProcessingInstructions'] as const) {
     if (raw[k] !== undefined) config[k] = sequence(raw[k], `${root}.${k}`).map((e) => preparePI(e))
   }
+  // `$` members in WebIDL's (lexicographic) order.
+  const safeOn = raw.$safeOnAttributes !== undefined ? safeOnAttributes(raw.$safeOnAttributes, `${root}.$safeOnAttributes`) : undefined
   const urls = raw.$urls !== undefined ? urlPolicy(raw.$urls, `${root}.$urls`) : undefined
-  const safeOnAttributes = raw.$safeOnAttributes !== undefined ? safeOnNames(raw.$safeOnAttributes, `${root}.$safeOnAttributes`) : undefined
   let attributeRules: (ValueRule | undefined)[] | undefined
   if (raw.attributes !== undefined) {
     const list = sequence(raw.attributes, `${root}.attributes`).map((a, i) => prepareAttribute(a, `${root}.attributes[${i}]`))
@@ -739,5 +744,5 @@ export function prepareConfig(raw: unknown): PreparedConfig {
     elements = sequence(raw.elements, `${root}.elements`).map((e, i) => prepareElement(e, `${root}.elements[${i}]`))
     config.elements = elements.map((e) => e.plain)
   }
-  return { config, urls, safeOnAttributes, attributeRules, elements }
+  return { config, urls, safeOnAttributes: safeOn, attributeRules, elements }
 }

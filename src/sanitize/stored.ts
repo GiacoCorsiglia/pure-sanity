@@ -99,12 +99,12 @@ export const sameEntry = (a: unknown, b: unknown): boolean => stable(a) === stab
 export const cloneConfig = (c: StoredConfig): StoredConfig => structuredClone(c)
 
 /** The on* names a config keeps under the on* rule: NOT_EVENT_HANDLERS and its `$safeOnAttributes`. */
-export const safeOnNames = (c: { $safeOnAttributes?: readonly string[] }): string[] => [...NOT_EVENT_HANDLERS, ...(c.$safeOnAttributes ?? [])]
+export const keptOnNames = (c: { $safeOnAttributes?: readonly string[] }): string[] => [...NOT_EVENT_HANDLERS, ...(c.$safeOnAttributes ?? [])]
 
 /**
  * The `on*` part of "remove unsafe", beyond the spec's handler list: remove
  * every null-namespace attribute entry whose name starts with "on" and that
- * safeOnNames doesn't hold from the global and per-element lists, as the
+ * keptOnNames doesn't hold from the global and per-element lists, as the
  * spec removes the handlers it knows, and in remove-list mode (no global
  * `attributes` list) set `$safeOnAttributes` to `[]` when absent, so
  * unlisted ones are dropped too. (With a global allow list, nothing unlisted
@@ -115,7 +115,7 @@ export const safeOnNames = (c: { $safeOnAttributes?: readonly string[] }): strin
  * data) gets it this way too (parserSanitizer).
  */
 export function removeUnsafeOnAttributes(c: CanonicalConfig & { $safeOnAttributes?: string[] }): boolean {
-  const safeOn = safeOnNames(c)
+  const safeOn = keptOnNames(c)
   const names = new Set<string>()
   const collect = (list: readonly CanonicalName[] | undefined) => {
     for (const a of list ?? []) if (a.namespace === null && /^on/i.test(a.name) && !safeOn.includes(a.name)) names.add(a.name)
@@ -134,11 +134,12 @@ export function removeUnsafeOnAttributes(c: CanonicalConfig & { $safeOnAttribute
 /**
  * "Remove unsafe" for a configuration with `$` data, in place: the spec's
  * algorithm, then the same for the extensions: every listed on* attribute
- * removed and, in remove-list mode, `$safeOnAttributes` set (removeUnsafeOnAttributes), the `javascript` key deleted from
- * every URL policy's `schemes` (`$urls`, `url` rules, style rules' `urls`),
- * and the `$setAttributes` entries the spec's part would remove (event
- * handlers outside `$safeOnAttributes`, javascript: URL values, href animations). True if anything
- * changed. Sanitizer.removeUnsafe() runs it on the configuration, sanitize()
+ * removed and, in remove-list mode, `$safeOnAttributes` set
+ * (removeUnsafeOnAttributes), the `javascript` key deleted from every URL
+ * policy's `schemes` (`$urls`, `url` rules, style rules' `urls`), and the
+ * `$setAttributes` entries the spec's part would remove (event handlers
+ * outside `$safeOnAttributes`, javascript: URL values, href animations).
+ * True if anything changed. Sanitizer.removeUnsafe() runs it on the configuration, sanitize()
  * on its copy, so a Sanitizer after removeUnsafe() gives sanitizeUnsafe()
  * the configuration sanitize() uses.
  */
@@ -152,7 +153,7 @@ export function removeUnsafeWithExtensions(c: StoredConfig): boolean {
       changed = true
     }
   }
-  const safeOn = safeOnNames(c)
+  const safeOn = keptOnNames(c)
   const fix = (a: StoredAttribute) => {
     if (a.$value === undefined) return
     const rule = safeRule(a.$value)

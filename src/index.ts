@@ -23,20 +23,20 @@ export type { SanitizerConfig, SanitizeOptions } from './interfaces/public.ts'
 // Identity, not assignability: method parameters are compared bivariantly
 // by assignability, and optional members, extra members or a wider
 // parameter type would slip through. Any difference fails `pnpm typecheck`.
-// The type tests (docs/TESTING.md) check that these checks catch drift.
+// The types below are local: they exist only for this check.
 
 /** True iff A and B are identical types. */
-export type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 
 /** A class's public shape: constructor parameters, public instance members, static members (`prototype` aside). */
-export type ClassShape<C extends abstract new (...args: never) => unknown> = {
+type ClassShape<C extends abstract new (...args: never) => unknown> = {
   constructorParameters: C extends abstract new (...args: infer P) => unknown ? P : never
   instance: { [K in keyof InstanceType<C>]: InstanceType<C>[K] }
   statics: { [K in Exclude<keyof C, 'prototype'>]: C[K] }
 }
 
 type Assert<T extends true> = T
-export type Conformance = [
+type Conformance = [
   Assert<Same<ClassShape<typeof Impl.Sanitizer>, ClassShape<typeof Api.Sanitizer>>>,
   Assert<Same<typeof Impl.sanitize, typeof Api.sanitize>>,
   Assert<Same<typeof Impl.sanitizeUnsafe, typeof Api.sanitizeUnsafe>>,

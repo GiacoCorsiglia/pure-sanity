@@ -17,31 +17,48 @@ const suite = new SuiteFiles('wpt')
 const baseline = new Baseline('tree-construction')
 const outputs = new Baseline('tree-construction-sanitize-unsafe')
 
-for (const file of claimFiles(suite, 'tree-construction')) {
-  const cases = parseDat(suite.readCounted(file, (t) => parseDat(t).length))
-  const short = file.slice(file.lastIndexOf('/') + 1)
-  describe(short, () => {
-    cases.forEach((c, i) => {
-      const html = c.data ?? ''
-      const context = c['document-fragment']
-      const expected = c.document ?? ''
-      const modes = 'script-on' in c ? [true] : 'script-off' in c ? [false] : [true, false]
-      for (const scripting of modes) {
-        const id = `${short}#${i} scripting ${scripting ? 'on' : 'off'}`
-        test(`${i} scripting ${scripting ? 'on' : 'off'}: ${JSON.stringify(html).slice(0, 60)}`, () => {
-          baseline.checkThrows(
-            id,
-            () => (context !== undefined ? parseHtmlFragment(html, context, { scripting }) : parseHtmlDocument(html, { scripting })),
-            expected,
-          )
-        })
-      }
-      if (context !== undefined && !('script-off' in c)) {
+const files = claimFiles(suite, 'tree-construction').map((file) => ({
+  short: file.slice(file.lastIndexOf('/') + 1),
+  cases: parseDat(suite.readCounted(file, (t) => parseDat(t).length)),
+}))
+
+// Two groups, so that the parser cases can gate on their own (test/milestones.json).
+describe('parseHtmlDocument and parseHtmlFragment', () => {
+  for (const { short, cases } of files) {
+    describe(short, () => {
+      cases.forEach((c, i) => {
+        const html = c.data ?? ''
+        const context = c['document-fragment']
+        const expected = c.document ?? ''
+        const modes = 'script-on' in c ? [true] : 'script-off' in c ? [false] : [true, false]
+        for (const scripting of modes) {
+          const id = `${short}#${i} scripting ${scripting ? 'on' : 'off'}`
+          test(`${i} scripting ${scripting ? 'on' : 'off'}: ${JSON.stringify(html).slice(0, 60)}`, () => {
+            baseline.checkThrows(
+              id,
+              () => (context !== undefined ? parseHtmlFragment(html, context, { scripting }) : parseHtmlDocument(html, { scripting })),
+              expected,
+            )
+          })
+        }
+      })
+    })
+  }
+})
+
+describe('sanitizeUnsafe', () => {
+  for (const { short, cases } of files) {
+    describe(short, () => {
+      cases.forEach((c, i) => {
+        const context = c['document-fragment']
+        if (context === undefined || 'script-off' in c) return
+        const html = c.data ?? ''
+        const expected = c.document ?? ''
         const mapped = mapContext(context)
         const id = `${short}#${i} sanitizeUnsafe`
         if ('skip' in mapped) test(`${i} sanitizeUnsafe`, { skip: mapped.skip }, () => {})
         else test(`${i} sanitizeUnsafe in ${mapped.context}`, () => outputs.checkThrows(id, () => checkOutput(html, mapped.context, expected), ''))
-      }
+      })
     })
-  })
-}
+  }
+})

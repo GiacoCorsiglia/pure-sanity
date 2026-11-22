@@ -263,14 +263,25 @@ export class Tokenizer {
       case CDATA_SECTION: {
         if (p >= len) return this.eof()
         const e = s.indexOf(']]>', p)
-        this.state = DATA
-        if (e < 0) {
-          this.pos = len
-          return p < len ? this.chars(p, len) : this.eof()
+        const end = e < 0 ? len : e
+        if (p === end) {
+          this.state = DATA
+          this.pos = e + 3
+          return this.next()
         }
-        this.pos = e + 3
-        if (e === p) return this.next()
-        return this.chars(p, e)
+        // U+0000s are their own runs, as in the data state: foreign content turns them into U+FFFD.
+        if (s.charCodeAt(p) === 0) {
+          let q = p + 1
+          while (q < end && s.charCodeAt(q) === 0) q++
+          this.pos = q
+          this.chars(p, q)
+          this.nul = true
+          return CHARS
+        }
+        const z = this.nul0(p)
+        const q = z < end ? z : end
+        this.pos = q
+        return this.chars(p, q)
       }
       default:
         return this.eof()
@@ -371,24 +382,65 @@ export class Tokenizer {
       c = p < len ? s.charCodeAt(p) : -1
       if (c === 0x3e) return this.emitComment(start, end, false, p + 1)
       if (c < 0) return this.emitComment(start, end, false, len)
-      if (c === 0x2d) return this.commentEnd(start, end, p + 1, false)
+      if (c === 0x2d) return this.commentBody(start, end, p + 1, false, true)
       end = p // append "-", reconsume in the comment state
     }
     return this.commentBody(start, end, p, false)
   }
 
-  /** The comment state at `p`, with data `input[start, end)` appended so far. */
-  private commentBody(start: number, end: number, p: number, nul: boolean): number {
+  /**
+   * The comment state at `p` (or, with `atEnd`, the comment end state, with
+   * "--" consumed and not appended), with data `input[start, end)` appended
+   * so far. One loop, so that a run of "--!" doesn't recurse per run.
+   */
+  private commentBody(start: number, end: number, p: number, nul: boolean, atEnd = false): number {
     const s = this.input
     const len = this.len
     for (;;) {
       if (p >= len) return this.emitComment(start, end, nul, len)
       const c = s.charCodeAt(p)
+      if (atEnd) {
+        if (c === 0x3e) return this.emitComment(start, end, nul, p + 1)
+        if (c === 0x21) {
+          // Comment end bang.
+          p++
+          if (p >= len) return this.emitComment(start, end, nul, len)
+          const d = s.charCodeAt(p)
+          if (d === 0x3e) return this.emitComment(start, end, nul, p + 1)
+          end = p // append "--!"
+          atEnd = false
+          if (d === 0x2d) {
+            // Comment end dash.
+            p++
+            if (p >= len) return this.emitComment(start, end, nul, len)
+            if (s.charCodeAt(p) === 0x2d) {
+              p++
+              atEnd = true
+              continue
+            }
+            end = p
+          }
+          continue
+        }
+        if (c === 0x2d) {
+          // Append one "-" of the three.
+          end = p - 1
+          p++
+          continue
+        }
+        end = p // append "--", reconsume in the comment state
+        atEnd = false
+        continue
+      }
       if (c === 0x2d) {
         // Comment end dash.
         p++
         if (p >= len) return this.emitComment(start, end, nul, len)
-        if (s.charCodeAt(p) === 0x2d) return this.commentEnd(start, end, p + 1, nul)
+        if (s.charCodeAt(p) === 0x2d) {
+          p++
+          atEnd = true
+          continue
+        }
         end = p // append "-", reconsume in the comment state
         continue
       }
@@ -401,7 +453,11 @@ export class Tokenizer {
           // Comment less-than sign bang dash, dash dash: reconsume in comment end dash / comment end.
           if (p < len && s.charCodeAt(p) === 0x2d) {
             p++
-            if (p < len && s.charCodeAt(p) === 0x2d) return this.commentEnd(start, end, p + 1, nul)
+            if (p < len && s.charCodeAt(p) === 0x2d) {
+              p++
+              atEnd = true
+              continue
+            }
             // Comment end dash with the "-" consumed.
             if (p >= len) return this.emitComment(start, end, nul, len)
             end = p
@@ -411,45 +467,6 @@ export class Tokenizer {
         continue
       }
       end = ++p
-    }
-  }
-
-  /** The comment end state at `p`, with "--" consumed and not appended. */
-  private commentEnd(start: number, end: number, p: number, nul: boolean): number {
-    const s = this.input
-    const len = this.len
-    for (;;) {
-      if (p >= len) return this.emitComment(start, end, nul, len)
-      const c = s.charCodeAt(p)
-      if (c === 0x3e) return this.emitComment(start, end, nul, p + 1)
-      if (c === 0x21) {
-        // Comment end bang.
-        p++
-        if (p >= len) return this.emitComment(start, end, nul, len)
-        const d = s.charCodeAt(p)
-        if (d === 0x3e) return this.emitComment(start, end, nul, p + 1)
-        end = p // append "--!"
-        if (d === 0x2d) {
-          // Comment end dash.
-          p++
-          if (p >= len) return this.emitComment(start, end, nul, len)
-          if (s.charCodeAt(p) === 0x2d) {
-            p++
-            continue
-          }
-          end = p
-          return this.commentBody(start, end, p, nul)
-        }
-        return this.commentBody(start, end, p, nul)
-      }
-      if (c === 0x2d) {
-        // Append one "-" of the three.
-        end = p - 1
-        p++
-        continue
-      }
-      end = p // append "--", reconsume in the comment state
-      return this.commentBody(start, end, p, nul)
     }
   }
 

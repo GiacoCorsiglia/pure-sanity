@@ -19,23 +19,30 @@ const deviations = new Deviations<TreeInput>('tree', TREE_DEVIATIONS)
 const sanitized = fc
   .tuple(htmlArbitrary, fc.option(configArbitrary, { nil: undefined }), contextArbitrary, fc.boolean())
   .map(([html, config, context, safe]) => ({ html: (safe ? sanitize : sanitizeUnsafe)(html, { sanitizer: config, context } as SanitizeOptions), context }))
-const inputs: fc.Arbitrary<TreeInput> = fc.oneof(
+const generated: fc.Arbitrary<TreeInput> = fc.oneof(
   { weight: 5, arbitrary: fc.record({ html: htmlArbitrary, context: contextArbitrary }) },
-  { weight: 3, arbitrary: sanitized },
   { weight: 1, arbitrary: fc.record({ html: deepHtmlArbitrary, context: contextArbitrary }) },
 )
 
-test('the browser parses fragments as parseHtmlFragment does', async (t) => {
-  for (const { engine, page } of pages()) {
-    await t.test(engine, async () => {
-      const theirs = (html: string, context: Context): Promise<string> =>
-        page.evaluate(([h, c]) => (window as unknown as { __parse(h: string, c: string): string }).__parse(h, c), [html, context] as [string, Context])
-      const ours = (html: string, context: Context): string => parseHtmlFragment(html, context, { scripting: true })
-      await deviations.confirmProbes(engine, async ({ html, context }) => (await theirs(html, context)) !== ours(html, context))
-      await check('tree', engine, inputs, async ({ html, context }) => {
-        if (deviations.covers(engine, { html, context })) return
-        assert.equal(await theirs(html, context), ours(html, context))
-      }, 300)
-    })
-  }
-})
+// Two tests, so that generated markup can gate before sanitize() exists (docs/REWRITE.md, M2 and M5b).
+const cases: [string, fc.Arbitrary<TreeInput>, number, boolean][] = [
+  ['the browser parses generated markup as parseHtmlFragment does', generated, 200, true],
+  ['the browser parses sanitized output as parseHtmlFragment does', sanitized, 100, false],
+]
+
+for (const [name, inputs, runs, probes] of cases) {
+  test(name, async (t) => {
+    for (const { engine, page } of pages()) {
+      await t.test(engine, async () => {
+        const theirs = (html: string, context: Context): Promise<string> =>
+          page.evaluate(([h, c]) => (window as unknown as { __parse(h: string, c: string): string }).__parse(h, c), [html, context] as [string, Context])
+        const ours = (html: string, context: Context): string => parseHtmlFragment(html, context, { scripting: true })
+        if (probes) await deviations.confirmProbes(engine, async ({ html, context }) => (await theirs(html, context)) !== ours(html, context))
+        await check('tree', engine, inputs, async ({ html, context }) => {
+          if (deviations.covers(engine, { html, context })) return
+          assert.equal(await theirs(html, context), ours(html, context))
+        }, runs)
+      })
+    }
+  })
+}

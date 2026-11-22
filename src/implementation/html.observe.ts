@@ -5,7 +5,9 @@ import type { HtmlContext, HtmlToken, HtmlTokenizerState } from '../interfaces/p
 import {
   CDATA_SECTION, CHARS, COMMENT, DATA, DOCTYPE, END_TAG, EOF, PI, PLAINTEXT, RAWTEXT, RCDATA, SCRIPT_DATA, START_TAG, Tokenizer,
 } from './html/tokenizer.ts'
-import { notImplemented } from './stub.ts'
+import { TreeBuilder } from './html/builder.ts'
+import { dump } from './html/dump.ts'
+import { NS_HTML, NS_MATH, NS_SVG } from './html/tree.ts'
 
 const STATES: Record<HtmlTokenizerState, number> = {
   'Data state': DATA,
@@ -56,10 +58,26 @@ export function tokenizeHtml(input: string, options: { initialState: HtmlTokeniz
   return out
 }
 
+let builder: TreeBuilder | undefined
+
 export function parseHtmlDocument(html: string, options: { scripting: boolean }): string {
-  return notImplemented('parseHtmlDocument()', html, options)
+  builder ??= new TreeBuilder()
+  try {
+    return dump(builder.parseDocument(html, { scripting: options.scripting, unbounded: true }))
+  } finally {
+    builder.release()
+  }
 }
 
 export function parseHtmlFragment(html: string, context: HtmlContext, options: { scripting: boolean }): string {
-  return notImplemented('parseHtmlFragment()', html, context, options)
+  builder ??= new TreeBuilder()
+  const sp = context.indexOf(' ')
+  const prefix = sp < 0 ? '' : context.slice(0, sp)
+  const ns = prefix === 'svg' ? NS_SVG : prefix === 'math' ? NS_MATH : NS_HTML
+  const name = (sp < 0 ? context : context.slice(sp + 1)).toLowerCase()
+  try {
+    return dump(builder.parseFragment(html, ns, name, { scripting: options.scripting, unbounded: true }))
+  } finally {
+    builder.release()
+  }
 }

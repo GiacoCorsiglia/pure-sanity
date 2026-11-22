@@ -75,3 +75,13 @@ test('names whose hashes collide are told apart, and removing one keeps the othe
   assert.equal(t.lookupString('zz'), -1)
   assert.equal(t.idOfString('zz'), c - 1)
 })
+
+test('a table that shrinks after a flood still grows (a known count whose quadruple is no power of two)', () => {
+  const known = Array.from({ length: 600 }, (_, i) => `k${i}`)
+  const t = new NameTable(known)
+  for (let round = 0; round < 3; round++) {
+    const names = Array.from({ length: 9000 }, (_, i) => `n${round}-${i}`)
+    names.forEach((n, i) => assert.equal(t.idOfString(n), known.length + i))
+    t.reset()
+  }
+})

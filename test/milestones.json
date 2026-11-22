@@ -1,5 +1,5 @@
 {
-  "comment": "The gating list (docs/TESTING.md, 'During the rewrite'): the tests that fail the build. A file, or '<file> > <test> [> <subtest>\u2026]' for that test and everything under it. Each milestone PR extends it; deleted at M6, when every test gates again.",
+  "comment": "The gating list (docs/TESTING.md, 'During the rewrite'): the tests that fail the build. A file, or '<file> > <test> [> <subtest>…]' for that test and everything under it. Each milestone PR extends it; deleted at M6, when every test gates again.",
   "gate": [
     "test/meta/baselines.test.ts",
     "test/meta/coverage.test.ts",
@@ -7,6 +7,12 @@
     "test/differential/parse5-suite.test.ts",
     "test/conformance/tokenizer.test.ts",
     "test/differential/parse5.test.ts > tokenizeHtml matches parse5 from each initial state",
+    "test/conformance/tree-construction.test.ts > parseHtmlDocument and parseHtmlFragment",
+    "test/differential/parse5.test.ts > parseHtmlDocument matches parse5",
+    "test/differential/parse5.test.ts > parseHtmlFragment matches parse5 in every context",
+    "oracles/tree.test.ts > the browser parses generated markup as parseHtmlFragment does",
+    "src/implementation/html/builder.test.ts",
+    "src/implementation/names/table.test.ts",
     "test/package/package.test.ts > dist/ is built",
     "test/package/package.test.ts > the code uses no Node.js built-ins",
     "test/package/package.test.ts > dist/index.d.ts exports the five names, with nothing marked internal",

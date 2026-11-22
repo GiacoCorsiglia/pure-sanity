@@ -74,6 +74,10 @@ export class Items<T extends Name> {
     return this.m.values()
   }
 
+  keys(): IterableIterator<string> {
+    return this.m.keys()
+  }
+
   /** Removes the entries `drop` returns true for; returns whether any was removed. */
   filterOut(drop: (n: T) => boolean): boolean {
     let changed = false
@@ -442,13 +446,16 @@ export function allowElement(c: Config, element: Elem): boolean {
       if (e.removeAttributes !== undefined) e.removeAttributes.filterOut((a) => c.removeAttributes!.has(a))
     }
     const current = c.elements.get(e)
+    const index = localIndexes.get(c)
     if (current === undefined) {
       c.elements.add(e)
+      if (index !== undefined) indexElem(index, e)
       return true
     }
     if (sameElem(e, current)) return modified
     c.elements.delete(e)
     c.elements.add(e)
+    if (index !== undefined) indexElem(index, e)
     return true
   }
   // Element remove-list mode: there is no entry to hold lists or $setAttributes.
@@ -484,6 +491,47 @@ export function replaceElementWithChildren(c: Config, element: Name): boolean {
   return modified
 }
 
+// The modifiers that take an attribute out of every element's lists would
+// visit every element entry per call; with many entries, many calls are
+// quadratic. Instead each config keeps, built on first use, the element
+// lists by the attribute names they hold. It may hold lists that no
+// longer have the name, or entries no longer in the config (deleting from
+// those changes nothing); it must hold every list that has the name, so
+// allowElement adds the lists of each entry it puts in.
+
+interface LocalIndex {
+  readonly allow: Map<string, Items<Name>[]>
+  readonly remove: Map<string, Items<Name>[]>
+}
+
+const localIndexes = new WeakMap<Config, LocalIndex>()
+
+function indexList(into: Map<string, Items<Name>[]>, list: Items<Name> | undefined): void {
+  if (list === undefined) return
+  for (const k of list.keys()) {
+    const at = into.get(k)
+    if (at === undefined) into.set(k, [list])
+    else at.push(list)
+  }
+}
+
+function indexElem(index: LocalIndex, e: Elem): void {
+  indexList(index.allow, e.attributes)
+  indexList(index.remove, e.removeAttributes)
+}
+
+/** The element lists that may hold `attr`: allow lists and remove lists. */
+function localLists(c: Config, attr: Name): { allow: readonly Items<Name>[]; remove: readonly Items<Name>[] } {
+  let index = localIndexes.get(c)
+  if (index === undefined) {
+    index = { allow: new Map(), remove: new Map() }
+    for (const e of c.elements!.values()) indexElem(index, e)
+    localIndexes.set(c, index)
+  }
+  const k = keyOf(attr)
+  return { allow: index.allow.get(k) ?? [], remove: index.remove.get(k) ?? [] }
+}
+
 /** The allowAttribute(attribute) steps; an entry with other `$value` data replaces the existing one. */
 export function allowAttribute(c: Config, attr: Attr): boolean {
   if (c.attributes !== undefined) {
@@ -494,7 +542,7 @@ export function allowAttribute(c: Config, attr: Attr): boolean {
       c.attributes.set(attr)
       return true
     }
-    if (c.elements !== undefined) for (const e of c.elements.values()) e.attributes?.delete(attr)
+    if (c.elements !== undefined) for (const l of localLists(c, attr).allow) l.delete(attr)
     c.attributes.add(attr)
     return true
   }
@@ -508,19 +556,17 @@ export function removeAttribute(c: Config, attr: Name): boolean {
   if (c.attributes !== undefined) {
     let modified = c.attributes.delete(attr)
     if (c.elements !== undefined) {
-      for (const e of c.elements.values()) {
-        if (e.attributes?.delete(attr)) modified = true
-        if (e.removeAttributes?.delete(attr)) modified = true
-      }
+      const { allow, remove } = localLists(c, attr)
+      for (const l of allow) if (l.delete(attr)) modified = true
+      for (const l of remove) if (l.delete(attr)) modified = true
     }
     return modified
   }
   if (c.removeAttributes!.has(attr)) return false
   if (c.elements !== undefined) {
-    for (const e of c.elements.values()) {
-      e.attributes?.delete(attr)
-      e.removeAttributes?.delete(attr)
-    }
+    const { allow, remove } = localLists(c, attr)
+    for (const l of allow) l.delete(attr)
+    for (const l of remove) l.delete(attr)
   }
   c.removeAttributes!.add(attr)
   return true

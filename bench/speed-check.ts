@@ -1,5 +1,5 @@
 // Speed regression gate for the public API: `pnpm bench --check`.
-// See docs/ARCHITECTURE.md, "Verification" ("Speed and complexity gates").
+// See docs/BENCHMARKING.md, "Speed".
 //
 // Absolute times vary 2–3× between CI machines and with load on one machine,
 // so each case is timed relative to a calibration workload run in the same

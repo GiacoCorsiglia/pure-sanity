@@ -1,6 +1,6 @@
 // Adversarial complexity gate: hostile inputs at sizes N, 2N and 4N must take
-// about linear time. See docs/ARCHITECTURE.md, "Verification" ("Speed and
-// complexity gates").
+// about linear time. See docs/BENCHMARKING.md, "Complexity",
+// and docs/FINDINGS.md §5.
 //   pnpm bench:complexity                  # report every case
 //   pnpm bench:complexity --check          # CI: exit 1 unless every case matches bench/complexity-known.json
 //   pnpm bench:complexity --only table     # substring match on case name

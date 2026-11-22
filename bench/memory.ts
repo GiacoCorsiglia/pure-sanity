@@ -1,5 +1,5 @@
 // Memory benchmark: allocation per call, leaks, peak/retained memory on large
-// and adversarial inputs, and fixed footprint. See docs/ARCHITECTURE.md, "Memory".
+// and adversarial inputs, and fixed footprint. See docs/BENCHMARKING.md, "Memory".
 //   pnpm bench:memory                      # everything, all implementations
 //   pnpm bench:memory --only ours          # substring match on implementation name
 //   pnpm bench:memory --sections alloc,leak
@@ -47,13 +47,13 @@ const THRESHOLDS = {
   } satisfies Record<ImplKind, (inputLength: number, outputLength: number | null) => number | null>,
   /** Heap growth (after GC, excluding JIT code) allowed across the leak run. */
   leakGrowthBytes: 256 * KB,
-  /** Buffers above this are released after a call (ARCHITECTURE.md, "Memory" policy 2). */
+  /** Buffers above this are released after a call (docs/FINDINGS.md, "The memory budget"). */
   retainLimitBytes: 4 * MB,
   /** Heap retained after a large call may exceed the retain limit by this much. */
   retainSlackBytes: 256 * KB,
   /**
    * sanitize also keeps the serializer's output buffer between calls (up to
-   * 1 Mi UTF-16 units, ARCHITECTURE.md "Serializer"), on top of the tree
+   * 1 Mi UTF-16 units, docs/FINDINGS.md "The memory budget"), on top of the tree
    * builders' retain limit.
    */
   serializerRetainBytes: 2 * MB,

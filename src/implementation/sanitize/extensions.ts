@@ -1,4 +1,4 @@
-// The `$` extensions of SanitizerConfig (docs/ARCHITECTURE.md, section 7):
+// The `$` extensions of SanitizerConfig (docs/SPEC.md, "Extensions"):
 // their validation and the compiled forms the engine reads (their types
 // are the public ones, declared in ../../interfaces/public.ts).
 //

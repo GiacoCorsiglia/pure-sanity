@@ -2,7 +2,7 @@
 // parse with the parser sanitizer configuration, serialize in sanitize mode,
 // and guarantee that the output reparses to the tree that was vetted.
 //
-// Round-trip guarantee (docs/ARCHITECTURE.md, "Round trip"): the serializer
+// Round-trip guarantee (docs/SPEC.md, "The round-trip check"; the plain flag: docs/FINDINGS.md §7): the serializer
 // says when its output is plain, i.e. certain to reparse to what it emitted
 // (common rich text); that output is returned as is. Anything else is
 // reparsed (same context and scripting flag, no sanitizer) and compared with

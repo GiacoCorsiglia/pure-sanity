@@ -264,9 +264,10 @@ pnpm bench:complexity --check  # hostile inputs must scale linearly (CI)
   measured.
 - [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md): decisions deferred on
   purpose, and the reasoning behind ones since resolved.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (not normative): design,
-  findings and numbers of the proof of concept, and the hostile-input
-  design the rewrite builds.
+- [docs/FINDINGS.md](docs/FINDINGS.md) (not normative): what the proof
+  of concept learned about the specs, the browsers and the other
+  libraries, the numbers the gates were set from, and design suggestions
+  for the rewrite.
 
 ## Not yet built
 

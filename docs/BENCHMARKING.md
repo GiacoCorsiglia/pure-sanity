@@ -8,9 +8,9 @@ it, and a change to what is measured or gated changes this document first.
 
 What the library does is SPEC.md; how conformance is checked is
 TESTING.md. Neither sets performance requirements. This document does,
-and only through the gates below. The design that aims to meet them, and
-the numbers the proof of concept measured, are in
-[`ARCHITECTURE.md`](ARCHITECTURE.md).
+and only through the gates below. How an implementation meets them is its
+own choice; the numbers the proof of concept measured, and design ideas
+that worked, are in [`FINDINGS.md`](FINDINGS.md).
 
 ## Principles
 
@@ -78,8 +78,8 @@ The memory limits are requirements on any implementation, not properties
 of one design: allocation per call about the size of the output, nothing
 that grows with the number of calls, and no more than a bounded amount
 kept after a call however large its input (6 MB: the 4 MB a parser may
-keep for reuse plus the 2 MB a serializer may keep, as ARCHITECTURE.md
-"Memory" budgets it).
+keep for reuse plus the 2 MB a serializer may keep, as FINDINGS.md
+"The memory budget" records it).
 
 ### Speed
 
@@ -177,7 +177,7 @@ rewrites it; commit it with the reason.
 - **Import time, heap after import, first call** and the mean of the next
   calls, in a fresh process each, importing `dist/`.
 - **Bundle size** raw and minified, besides the gated figure.
-- **The targets** in ARCHITECTURE.md (rich text at 50–100 MB/s, plain text
+- **The targets** in FINDINGS.md (rich text at 50–100 MB/s, plain text
   near `indexOf`), printed next to the measured values. They are goals,
   not gates.
 
@@ -289,7 +289,7 @@ in this order:
    its description.
 3. After the rewrite, `bench/complexity-known.json` lists only the
    reconstruction amplification that the spec makes inherent (R10 in
-   ARCHITECTURE.md §8), bounded by the node budget.
+   FINDINGS.md §5), bounded by the node budget.
 
 Until step 1, the `gates` job runs the proof of concept's three commands
 (`pnpm bench:memory --check`, `pnpm bench --check`,
@@ -299,4 +299,4 @@ Until step 1, the `gates` job runs the proof of concept's three commands
 
 | Where | Category | Reason |
 |---|---|---|
-| `bench/complexity-known.json` | Super-linear hostile inputs | The stack walks and rescans R1–R10 (ARCHITECTURE.md §8); the rewrite's D1–D5 remove them, after which only R10 may stay |
+| `bench/complexity-known.json` | Super-linear hostile inputs | The stack walks and rescans R1–R10 (FINDINGS.md §5); the rewrite must remove them, after which only R10 may stay |

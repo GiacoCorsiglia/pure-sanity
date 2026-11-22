@@ -70,7 +70,7 @@ const FN_SUBSTITUTION = 2
  * CSS Values 5 forbids attr() from producing URLs (attr-tainting), but
  * Chromium 141 doesn't enforce that on shorthands: `border-image: attr(data-img
  * type(*))` with `data-img="url(https://evil.test/x)"` fetches the URL
- * (docs/ARCHITECTURE.md, "attr() and URL policies").
+ * (docs/FINDINGS.md, "`attr()` defeats URL policies in Chromium").
  */
 const FN_DANGEROUS = 3
 const FUNCTION_CLASSES: [string, number][] = [
@@ -211,7 +211,7 @@ export function compileCssPolicy(policy: CssPolicy): CompiledCssPolicy {
   return new CompiledCssPolicy(policy)
 }
 
-/** Parser buffers above this are released after a call (ARCHITECTURE.md, "Memory", policy 2). */
+/** Parser buffers above this are released after a call (docs/FINDINGS.md, "The memory budget"). */
 const RETAIN_BYTES = 4 << 20
 
 export class CssFilter {

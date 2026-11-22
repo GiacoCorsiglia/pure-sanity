@@ -485,12 +485,25 @@ asserts `document.compatMode === 'CSS1Compat'` before it starts.
   over generated inputs and configs without `$` keys, where SPEC's
   deviations allow. It also checks recognizing the real native `Sanitizer`.
 
-Where a browser deviates from the spec, the case is listed per engine with
-the reason, confirmed by a probe that shows the browser's tree next to
-ours. A deviation is a predicate over inputs, so each records how many
-inputs it filtered in a run. A predicate that filters nothing, or more
-than its recorded share, fails the run, so a broad filter can't hide a
-whole feature. Findings (input, seed, engine, minimized case) are written
+Where a browser deviates from the spec, or SPEC's own deviations make a
+comparison not apply, the case is listed in `oracles/deviations.ts` per
+engine, with the reason, a predicate over inputs, the share of inputs it
+may filter, and a probe: one input it covers, on which the browser
+disagrees with us (`pnpm oracle:probe` shows the two trees). Every run
+checks each probe: the predicate must cover it and the browser must still
+disagree, so a deviation the browser has fixed fails the run and is
+removed. A predicate that filters more than its share fails the run, so a
+broad filter can't hide a whole feature. One that filters nothing doesn't
+fail: some match one input in a thousand, which a random seed would turn
+into a flaky failure, and the probe already shows the predicate covers a
+real disagreement. `ORACLE_DEVIATIONS_LOG=1` prints each one's count,
+zeros included.
+
+The execution oracle's control counts are recorded per engine in
+`oracles/execution-controls.json` (`ORACLE_RECORD=1` rewrites them). The
+oracles run in every browser `ORACLE_BROWSERS` names (comma-separated,
+default all three), with the seed `FC_SEED` and the runs `FC_RUNS`, as the
+properties do. Findings (input, seed, engine, minimized case) are written
 to `oracles/findings/` and uploaded by CI.
 
 ## Baselines
@@ -538,7 +551,7 @@ different major version is reported.
 |---|---|---|
 | `check` | Every pull request and push to `main` | `pnpm typecheck`, `pnpm build`, `pnpm test` |
 | `package-oldest-node` | Every pull request and push to `main` | `pnpm build`, then the package tests on Node 22.12 |
-| `oracles` | Every pull request and push to `main`; nightly | The oracles in all three browsers. Fixed seeds and small budgets on pull requests; random seeds (printed) and large budgets nightly |
+| `oracles`, `oracles-nightly` | Every pull request and push to `main`; nightly | `pnpm build`, then the oracles in all three browsers. A fixed seed and small budgets on pull requests; nightly a random seed (printed) and 2,000 runs per property |
 | `properties-nightly` | Nightly | The properties with a random seed (printed) and more runs |
 | `suites-latest` | Nightly | The conformance layer against each suite's latest commit; reports to the job summary, fails only if it can't run |
 | `gates`, `bench-diff`, `bench-nightly`, `bench-reference` | See [`BENCHMARKING.md`](BENCHMARKING.md), "CI" | The benchmark gates and reports |
@@ -566,7 +579,11 @@ different major version is reported.
 
 - `pnpm case <suite case ID>` prints a conformance case: its input, the
   expected result, ours, and the baseline entry if any.
-- `pnpm oracle:probe --browsers chromium '<table><b>x'` shows a browser's
-  tree next to ours; `pnpm oracle:probe --execution '<img src=x
-  onerror=alert(1)>'` reports whether the sanitized output runs.
+- `pnpm oracle:probe --browsers chromium --context td '<table><b>x'`
+  shows a browser's tree next to ours; `pnpm oracle:probe --execution
+  '<img src=x onerror=__x(1)>'` reports which `__x(…)` calls run, for the
+  raw input and the sanitized output, inserted with `innerHTML` and as page
+  source.
+- `pnpm oracles` runs the oracles (`pnpm build` first: they load the built
+  package).
 - `node --test --test-name-pattern '<name>' <file>` runs one test.

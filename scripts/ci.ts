@@ -4,6 +4,8 @@
 //   node scripts/ci.ts check                 typecheck, build, test
 //   node scripts/ci.ts package-oldest-node   build, then the package tests on Node 22.12
 //   node scripts/ci.ts properties-nightly    the properties, random seed (printed), more runs
+//   node scripts/ci.ts oracles               build, then the browser oracles (fixed seed, small budgets)
+//   node scripts/ci.ts oracles-nightly       the same, random seed (printed), more runs
 //   node scripts/ci.ts gates                 build, every benchmark gate (pnpm bench --check)
 //   node scripts/ci.ts bench-diff            head vs base speed report; never fails on a slowdown
 //   node scripts/ci.ts bench-nightly         the library comparison and the full memory report, to bench/results/
@@ -22,6 +24,19 @@ function run(cmd: string, ...args: string[]): void {
 // cases (from M2), and empty again at M5b.
 const REPORT_ONLY: string[] = []
 
+// The oracles job runs in Playwright's image (docs/TESTING.md, "CI"); its tag must be the pinned version, or the
+// browsers it ships aren't the ones this playwright drives.
+function oracles(): void {
+  const pinned = (JSON.parse(readFileSync('package.json', 'utf8')) as { devDependencies: Record<string, string> }).devDependencies.playwright
+  const images = [...readFileSync('.github/workflows/ci.yml', 'utf8').matchAll(/mcr\.microsoft\.com\/playwright:v([^\s-]+)-/g)].map((m) => m[1])
+  if (images.length === 0 || images.some((v) => v !== pinned)) {
+    console.error(`the workflow's Playwright image (${images.join(', ') || 'none'}) is not the pinned playwright ${pinned}`)
+    process.exit(1)
+  }
+  run('pnpm', 'build')
+  run(process.execPath, '--test', 'oracles/*.test.ts')
+}
+
 const JOBS: Record<string, () => void> = {
   check() {
     run('pnpm', 'typecheck')
@@ -39,6 +54,15 @@ const JOBS: Record<string, () => void> = {
     process.env.FC_RUNS ??= '5000'
     console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS}`)
     run(process.execPath, '--test', 'test/properties/*.test.ts')
+  },
+  oracles() {
+    oracles()
+  },
+  'oracles-nightly'() {
+    process.env.FC_SEED ??= String((Math.random() * 2 ** 31) | 0)
+    process.env.FC_RUNS ??= '2000'
+    console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS}`)
+    oracles()
   },
   gates() {
     run(process.execPath, 'bench/run.ts', '--check', '--json', ...(REPORT_ONLY.length ? ['--report-only', REPORT_ONLY.join(',')] : []))

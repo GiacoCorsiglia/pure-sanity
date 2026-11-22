@@ -27,7 +27,9 @@
     "documents:fetch": "node scripts/fetch-documents.ts",
     "baseline": "node scripts/baseline.ts",
     "suites:fetch": "node scripts/fetch-suites.ts",
-    "suites:update": "node scripts/fetch-suites.ts --update"
+    "suites:update": "node scripts/fetch-suites.ts --update",
+    "oracle:probe": "node oracles/probe.ts",
+    "oracles": "node --test \"oracles/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -36,7 +38,7 @@
     "htmlparser2": "^12.0.0",
     "isomorphic-dompurify": "^4.6.0",
     "parse5": "8.0.1",
-    "playwright": "1.56.1",
+    "playwright": "1.63.0",
     "sanitize-html": "^2.18.1",
     "tsdown": "0.23.1",
     "typescript": "7.0.2"

@@ -197,14 +197,18 @@ const cssAtom = fc.oneof({ weight: 12, arbitrary: fc.constantFrom(...CSS_ATOMS) 
 const cssWs = fc.constantFrom('', '', ' ', '  ', '\n')
 const cssValue = fc.array(fc.tuple(cssWs, cssAtom).map(([w, a]) => w + a), { maxLength: 6 }).map((xs) => xs.join(''))
 
-const declaration = fc
-  .tuple(fc.constantFrom(...CSS_PROPS), cssWs, fc.constantFrom(':', ':', ':', '', '::'), cssValue, fc.constantFrom('', '', ' !important', '!important', ' ! important'))
-  .map(([p, w, c, v, imp]) => `${p}${w}${c}${v}${imp}`)
+/** Random `style` values over the given property names: declaration lists with stray tokens between. */
+export function cssListArbitrary(props: readonly string[]): fc.Arbitrary<string> {
+  const declaration = fc
+    .tuple(fc.constantFrom(...props), cssWs, fc.constantFrom(':', ':', ':', '', '::'), cssValue, fc.constantFrom('', '', ' !important', '!important', ' ! important'))
+    .map(([p, w, c, v, imp]) => `${p}${w}${c}${v}${imp}`)
+  return fc
+    .array(fc.oneof({ weight: 5, arbitrary: declaration }, { weight: 1, arbitrary: cssAtom }), { maxLength: 6 })
+    .chain((ds) => fc.array(fc.constantFrom(';', '; ', ';;', ' ; ', '}', ''), { minLength: ds.length, maxLength: ds.length }).map((seps) => ds.map((d, i) => d + seps[i]).join('')))
+}
 
-/** Random `style` values: declaration lists with stray tokens between. */
-export const cssArbitrary: fc.Arbitrary<string> = fc
-  .array(fc.oneof({ weight: 5, arbitrary: declaration }, { weight: 1, arbitrary: cssAtom }), { maxLength: 6 })
-  .chain((ds) => fc.array(fc.constantFrom(';', '; ', ';;', ' ; ', '}', ''), { minLength: ds.length, maxLength: ds.length }).map((seps) => ds.map((d, i) => d + seps[i]).join('')))
+/** Random `style` values. */
+export const cssArbitrary: fc.Arbitrary<string> = cssListArbitrary(CSS_PROPS)
 
 /** Property names a test `style` rule allows (valid rule entries). */
 export const CSS_RULE_PROPERTIES = ['color', 'width', 'background', 'background-image', 'content', 'font-family', '--x', '--X', '--a-b', 'unicode-range']

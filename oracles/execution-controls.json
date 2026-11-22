@@ -1,0 +1,14 @@
+{
+  "chromium": {
+    "event handler / innerHTML": 10,
+    "javascript: URL / innerHTML": 8,
+    "script element / innerHTML": 0,
+    "frame document / innerHTML": 1,
+    "SVG animation / innerHTML": 1,
+    "event handler / source": 10,
+    "javascript: URL / source": 8,
+    "script element / source": 3,
+    "frame document / source": 1,
+    "SVG animation / source": 1
+  }
+}

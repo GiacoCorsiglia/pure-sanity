@@ -76,3 +76,11 @@ test('no contract test uses .only, .skip or .todo', () => {
     assert.equal(m, null, `${f}: ${m?.[0]}`)
   }
 })
+
+test('the internal tag appears once in the public interface, on the export the build strips', () => {
+  // tsdown strips every declaration whose doc comment holds it (src/interfaces/public.ts).
+  const hits = globSync('src/interfaces/*.ts', { cwd: repoRoot }).flatMap((f) =>
+    [...readFileSync(resolve(repoRoot, f), 'utf8').matchAll(/@internal\b/g)].map(() => f),
+  )
+  assert.deepEqual(hits, ['src/interfaces/public.ts'])
+})

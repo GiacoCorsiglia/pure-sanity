@@ -373,8 +373,10 @@ never run. They use `@ts-expect-error` for what must not compile, and an
 exact type-equality helper for what must: the `readonly` and `as const`
 list rules, `get()` returning mutable arrays, the exported names, and the
 nominal `Sanitizer` brand. They are checked twice, with
-`exactOptionalPropertyTypes` on and off (a second `tsconfig`), since users
-build either way.
+`exactOptionalPropertyTypes` on (`tsconfig.json`) and off
+(`tsconfig.loose.json`), since users build either way; what holds only
+with it on is in `test/types/exact-optional.test-d.ts`, which the second
+leaves out.
 
 ### Properties
 
@@ -447,7 +449,7 @@ with its own baseline, so its gaps are known rather than guessed.
 Builds the package and imports `dist/` as a user would. It checks that
 exactly the five names SPEC lists are exported, that `require()` of the
 ES module works on the oldest supported Node (CI runs this file on
-Node 22.12), that `dist/index.d.ts` is the public interface with the
+Node 22.12, fetched with `npx node@22.12.0`, which `engines` must match), that `dist/index.d.ts` is the public interface with the
 internal export stripped, and that nothing else is published.
 
 ### Oracles
@@ -528,7 +530,7 @@ different major version is reported.
 | Job | When | Runs |
 |---|---|---|
 | `check` | Every pull request and push to `main` | `pnpm typecheck`, `pnpm build`, `pnpm test` |
-| `package-oldest-node` | Every pull request and push to `main` | The package tests on Node 22.12 |
+| `package-oldest-node` | Every pull request and push to `main` | `pnpm build`, then the package tests on Node 22.12 |
 | `oracles` | Every pull request and push to `main`; nightly | The oracles in all three browsers. Fixed seeds and small budgets on pull requests; random seeds (printed) and large budgets nightly |
 | `properties-nightly` | Nightly | The properties with a random seed (printed) and more runs |
 | `suites-latest` | Nightly | The conformance layer against each suite's latest commit; reports to the job summary, fails only if it can't run |

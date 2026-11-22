@@ -1,4 +1,9 @@
 {
+  "CSSOM-only": {
+    "section": "SPEC \"Deviations\" §4",
+    "justification": "The test reads CSS through what only a browser's CSSOM has (stylesheets and their rules, selectors, computed style, var() substitution, property grammars and shorthands). The shim's element.style reads back SPEC's canonical value only; the entry's reason names what is missing.",
+    "idPattern": null
+  },
   "DOM-only": {
     "section": "SPEC \"Deviations\" §1, \"Not provided\"",
     "justification": "The test needs what only a browser DOM has (another document, Document.parseHTML, shadow roots, the insertion methods, Trusted Types, custom elements, events, loads, IDL attributes). The Node shim (test/support/wpt-shim.ts) has none of it; the entry's reason names what is missing. The browser oracle runs these tests against the real Sanitizer API.",

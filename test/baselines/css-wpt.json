@@ -1,0 +1,1354 @@
+{
+  "cases": {
+    "at-rule-in-declaration-list.html: Allow @-rule with block inside font-face rule": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: test_sheet is not defined"
+    },
+    "at-rule-in-declaration-list.html: Allow @-rule with block inside page rule": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: test_sheet is not defined"
+    },
+    "at-rule-in-declaration-list.html: Allow @-rule with block inside style rule": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: test_sheet is not defined"
+    },
+    "at-rule-in-declaration-list.html: Allow @-rule with semi-colon inside font-face rule": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: test_sheet is not defined"
+    },
+    "at-rule-in-declaration-list.html: Allow @-rule with semi-colon inside page rule": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: test_sheet is not defined"
+    },
+    "at-rule-in-declaration-list.html: Allow @-rule with semi-colon inside style rule": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: test_sheet is not defined"
+    },
+    "cdc-vs-ident-tokens.html: CDC-token is properly emitted, and not parsed as an ident.": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "charset-is-not-a-rule.html: @charset isn't a valid rule and shouldn't show up in the OM": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "custom-property-rule-ambiguity.html: Nested rule that looks like a custom property declaration": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: stylesheet3 is not defined"
+    },
+    "custom-property-rule-ambiguity.html: Nested rule that looks like an invalid custom property declaration": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: stylesheet4 is not defined"
+    },
+    "custom-property-rule-ambiguity.html: Rule that looks like a custom property declaration is ignored": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: stylesheet1 is not defined"
+    },
+    "custom-property-rule-ambiguity.html: Rule that looks like an invalid custom property declaration is ignored": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: stylesheet2 is not defined"
+    },
+    "decimal-points-in-numbers.html: decimal point after digits is invalid in a dimension": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "decimal-points-in-numbers.html: decimal point after digits is invalid in a number": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "decimal-points-in-numbers.html: decimal point before digits is valid in a dimension": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "decimal-points-in-numbers.html: decimal point before digits is valid in a number": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "decimal-points-in-numbers.html: decimal point between digits is valid in a dimension": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "decimal-points-in-numbers.html: decimal point between digits is valid in a number": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "declarations-trim-whitespace.html": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "escaped-eof.html: Escaped EOF in a string is ignored.": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '3')"
+    },
+    "escaped-eof.html: Escaped EOF turns into a U+FFFD in a dimension token.": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '1')"
+    },
+    "escaped-eof.html: Escaped EOF turns into a U+FFFD in a hash token, makes it 'ID' type.": {
+      "category": "CSSOM-only",
+      "reason": "selectors (querySelector errors)",
+      "output": "ReferenceError: assert_throws_dom is not defined"
+    },
+    "escaped-eof.html: Escaped EOF turns into a U+FFFD in a url token.": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '2')"
+    },
+    "escaped-eof.html: Escaped EOF turns into a U+FFFD in an ident token.": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "ident-three-code-points.html": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: document.getElementsByClassName is not a function"
+    },
+    "inclusive-ranges.html: \"0\" becomes \"0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"1\" becomes \"1\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"2\" becomes \"2\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"3\" becomes \"3\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"4\" becomes \"4\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"5\" becomes \"5\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"6\" becomes \"6\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"7\" becomes \"7\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"8\" becomes \"8\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"9\" becomes \"9\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0001\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0002\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0003\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0004\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0005\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0006\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0007\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\b\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u000b\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u000e\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u000f\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0010\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0011\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0012\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0013\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0014\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0015\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0016\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0017\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0018\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u0019\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u001a\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u001b\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u001c\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u001d\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u001e\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\u001f\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "inclusive-ranges.html: \"foo\" becomes \"parse error\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"\u0000\u0000\u0000\" becomes \"���\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"\u0000\" becomes \"�\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"\u0000foo\" becomes \"�foo\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"f\u0000oo\" becomes \"f�oo\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"foo\u0000\" becomes \"foo�\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"foo\ud800\" becomes \"foo�\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"f\ud800oo\" becomes \"f�oo\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"\ud800\" becomes \"�\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"\ud800foo\" becomes \"�foo\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "input-preprocessing.html: \"\ud800\ud800\ud800\" becomes \"���\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "invalid-margin-trim-block-balancing.html: Check that syntax error in .foo rule does not consume .green rule": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "invalid-nested-rules.html: Continues parsing after block on invalid rule error": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: style is not defined"
+    },
+    "invalid-shape-block-balancing.html: Check that syntax error in .foo rule does not consume .green rule": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "non-ascii-codepoints.html": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "parse-invalid-input.html: color: ": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "parse-invalid-input.html: color: \"red": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "parse-invalid-input.html: color: /*red": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "parse-invalid-input.html: color: attr(": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "parse-invalid-input.html: color: red; /*": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "parse-invalid-input.html: color: red; }": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "parse-invalid-input.html: color: red;' ": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "parse-invalid-input.html: color:: red": {
+      "category": "CSSOM-only",
+      "reason": "DOM mutation and selectors",
+      "output": "TypeError: node.setAttribute is not a function"
+    },
+    "serialize-consecutive-tokens.html: Comments are handled correctly when computing a/* comment */b using t1:.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Comments are handled correctly when computing a/* comment */var(--t1) using t1:b.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Comments are handled correctly when computing var(--t1)b using t1:\"a/* unfinished \".": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Comments are handled correctly when computing var(--t1)b using t1:'a \" '/* comment */.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Comments are handled correctly when computing var(--t1)b using t1:'a/* unfinished '.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Comments are handled correctly when computing var(--t1)b using t1:a/* comment */.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Empty fallback between tokens must not disturb comment insertion": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive # and - tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive # and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive # and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive # and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive # and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive # and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive # and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and - tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and --> tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive #foo and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive + and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive + and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive + and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive - and - tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive - and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive - and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive - and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive - and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive - and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive - and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive . and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive . and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive . and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive / and * tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123 and % tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123 and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123 and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123 and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123 and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123 and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123 and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and - tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and --> tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive 123foo and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @ and - tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @ and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @ and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @ and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and - tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and --> tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive @foo and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and () tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and - tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and --> tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and 123 tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and 123% tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and 123em tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and bar tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and bar() tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-consecutive-tokens.html: Serialization of consecutive foo and url(bar) tokens.": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "serialize-escape-identifiers.html: Rules must be the same after serialization round-trip, even with escaped characters": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "trailing-braces.html: Trailing braces are not valid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: style is not defined"
+    },
+    "unicode-range-selector.html: Unicode range is not a token, and doesn't cause confusion in selectors": {
+      "category": "CSSOM-only",
+      "reason": "computed style",
+      "output": "ReferenceError: getComputedStyle is not defined"
+    },
+    "urange-parsing.html: \"()U+123\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"U + a b c\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"U+0a0\" => \"U+A0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"U+ABC\" => \"U+ABC\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"U+abc\" => \"U+ABC\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u + abc\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u +abc\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+ abc\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0\" => \"U+0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0+0a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0+1\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-0000001\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-000000a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-0a\" => \"U+0-A\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-0a?\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-0aaaaaa\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-1\" => \"U+0-1\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-10ffff\" => \"U+0-10FFFF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-110000\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0-222222\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00\" => \"U+0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+000\" => \"U+0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0000\" => \"U+0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00000\" => \"U+0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+000000\" => \"U+0\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+000000-000001\" => \"U+0-1\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+000000-0aaaaa\" => \"U+0-AAAAA\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0000000\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0000000-0a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0000000-1\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+000000?\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+000000a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00000?\" => \"U+0-F\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00000??\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00000a\" => \"U+A\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00000a0\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00000aa\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+00a????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0?-0a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0?????\" => \"U+0-FFFFF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0??????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0?a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0a\" => \"U+A\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0a0000\" => \"U+A0000\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0a00000\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0a????\" => \"U+A0000-AFFFF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0a?????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0aaaaa\" => \"U+AAAAA\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0aaaaa0\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+0aaaaaa\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+1e-20\" => \"U+1E-20\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+1e3\" => \"U+1E3\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+1e9a\" => \"U+1E9A\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+222222\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+222222-22222a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+22222a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+2?????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+?\" => \"U+0-F\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+?????\" => \"u+0-FFFFF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+??????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+???????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+?a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+ABC\" => \"U+ABC\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+AbC\" => \"U+ABC\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a\" => \"U+A\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a?\" => \"U+A0-AF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a??\" => \"U+A00-AFF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a???\" => \"U+A000-AFFF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a????\" => \"U+A0000-AFFFF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a?????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a??????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+a?a\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aa\" => \"U+AA\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aa?????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaa\" => \"U+AAA\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaa????\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaaa\" => \"U+AAAA\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaaa???\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaaaa\" => \"U+AAAAA\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaaaa??\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaaaaa\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaaaaa?\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+aaaaaaa\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+abc\" => \"U+ABC\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u+efg\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u-0+1\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u-0-1\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u/**/+/**/?\" => \"U+0-F\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u/**/+/**/a/**/?\" => \"U+A0-AF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u/**/+0/**/-0a\" => \"U+0-A\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u/**/+0/**/-1\" => \"U+0-1\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u/**/+0/**/?\" => \"U+0-F\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u/**/+0a/**/?\" => \"U+A0-AF\"": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: \"u/**/0\" is invalid": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "urange-parsing.html: u+a is a valid selector": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "url-whitespace-consumption.html: whitespace is optional between url( token and the string token": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (document.styleSheets)",
+      "output": "TypeError: Cannot read properties of undefined (reading '0')"
+    },
+    "var-with-blocks.html: In-block var() with leading token": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: in_block_var_with_leading_token is not defined"
+    },
+    "var-with-blocks.html: In-block var() with leading token (custom property)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: in_block_var_with_leading_token_custom is not defined"
+    },
+    "var-with-blocks.html: In-block var() with trailing token": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: in_block_var_with_trailing_token is not defined"
+    },
+    "var-with-blocks.html: In-block var() with trailing token (custom property)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: in_block_var_with_trailing_token_custom is not defined"
+    },
+    "var-with-blocks.html: Leading block, trailing var()": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: leading_block is not defined"
+    },
+    "var-with-blocks.html: Leading block, trailing var() (custom property)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: leading_block_custom is not defined"
+    },
+    "var-with-blocks.html: Plain var()": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: plain_var is not defined"
+    },
+    "var-with-blocks.html: Plain var() (custom property)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: plain_var_custom is not defined"
+    },
+    "var-with-blocks.html: Trailing block, leading var()": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: trailing_block is not defined"
+    },
+    "var-with-blocks.html: Trailing block, leading var() (custom property)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: trailing_block_custom is not defined"
+    },
+    "var-with-blocks.html: Whole-value block with var()": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: whole_value_block is not defined"
+    },
+    "var-with-blocks.html: Whole-value block with var() (custom property)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: whole_value_block_custom is not defined"
+    },
+    "var-with-blocks.html: Whole-value block with var() (spaces)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: whole_value_block_with_space is not defined"
+    },
+    "var-with-blocks.html: Whole-value block with var() (spaces, custom property)": {
+      "category": "CSSOM-only",
+      "reason": "stylesheets (a <style> element by its id)",
+      "output": "ReferenceError: whole_value_block_with_space_custom is not defined"
+    }
+  }
+}

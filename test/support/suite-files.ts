@@ -45,6 +45,12 @@ export const RULES: Rule[] = [
   { suite: 'wpt', pattern: /^css\/css-syntax\/charset\//, skip: 'byte decoding: a style value is already a string (SPEC "Deviations" §4)' },
   { suite: 'wpt', pattern: /^css\/css-syntax\/.*-ref\.html$/, skip: 'a reftest reference, not a test' },
   { suite: 'wpt', pattern: /^css\/css-syntax\/support\//, skip: 'a stylesheet a reftest loads' },
+  { suite: 'wpt', pattern: /^css\/css-syntax\/missing-semicolon\.html$/, skip: 'a reftest: it compares rendering' },
+  {
+    suite: 'wpt',
+    pattern: /^css\/css-syntax\/(anb-parsing|anb-serialization|unclosed-constructs|whitespace)\.html$/,
+    skip: 'tests selector parsing: only style values are parsed (SPEC "Deviations" §4)',
+  },
   { suite: 'wpt', pattern: /^css\/css-syntax\/(crashtests\/)?[^/]*\.html$/, runner: 'css-wpt' },
 
   // css-parsing-tests

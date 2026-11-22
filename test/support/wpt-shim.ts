@@ -208,6 +208,17 @@ class ShimNode {
   get id(): string {
     return this.getAttribute('id') ?? ''
   }
+  /** The element's inline style (a minimal CSSOM; see ShimStyle). */
+  get style(): ShimStyle | undefined {
+    const d = this.dump
+    if (d.type !== 'element') return undefined
+    let style = styles.get(d)
+    if (!style) styles.set(d, (style = new ShimStyle(this.getAttribute('style') ?? '')))
+    return style
+  }
+  set style(cssText: string) {
+    this.style!.cssText = String(cssText)
+  }
   querySelectorAll(selector: string): ShimNode[] {
     const matches = compileSelector(selector)
     const out: ShimNode[] = []
@@ -235,6 +246,62 @@ class ShimNode {
   toString(): string {
     return this.nodeType === 1 ? `<${this.localName}>` : `[${this.nodeName}]`
   }
+}
+
+/** The inline styles of the elements, by node (created on first use). */
+const styles = new WeakMap<DumpNode, ShimStyle>()
+/** The inline styles read or written while the page being loaded runs its scripts (for CSS crash tests). */
+let styleLog: string[] = []
+
+const STYLE_PROXY: ProxyHandler<ShimStyle> = {
+  get(target, key, receiver) {
+    if (typeof key === 'string' && !(key in target) && /^[a-z][a-zA-Z]*$/.test(key)) {
+      return target.getPropertyValue(key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))
+    }
+    return Reflect.get(target, key, receiver)
+  },
+}
+
+/**
+ * A minimal CSSOM `CSSStyleDeclaration` (docs/TESTING.md, "How each suite
+ * runs", CSS WPT): it holds the declarations' source, and reads a property
+ * back as SPEC §4's canonical value, through `sanitize()` with a `style`
+ * rule allowing that property. No property grammar is checked and no
+ * shorthand is expanded, so tests that rely on those fail.
+ */
+class ShimStyle {
+  cssText: string
+  constructor(cssText: string) {
+    this.cssText = cssText
+    styleLog.push(cssText)
+    // A proxy, for the camelCase property reads (`style.backgroundImage`).
+    return new Proxy(this, STYLE_PROXY)
+  }
+  setProperty(name: string, value: string, priority = ''): void {
+    this.cssText += `; ${name}: ${value}${priority === 'important' ? ' !important' : ''}`
+    styleLog.push(this.cssText)
+  }
+  getPropertyValue(name: string): string {
+    return canonicalStyleValue(this.cssText, name) ?? ''
+  }
+}
+
+/** The canonical value of `name` in a style attribute holding `cssText`, or null when it is dropped. */
+export function canonicalStyleValue(cssText: string, name: string): string | null {
+  const attr = cssText.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  const sanitizer = { elements: [{ name: 'div', attributes: [{ name: 'style', $value: { type: 'style' as const, properties: [name] } }] }] }
+  let out: string
+  try {
+    out = sanitize(`<div style="${attr}"></div>`, { sanitizer, context: 'body' })
+  } catch {
+    return null // a name the style rule doesn't accept
+  }
+  const value = new ShimElement('body')
+  value.html = out
+  const decl = value.firstElementChild?.getAttribute('style') ?? ''
+  // The kept declaration: `name: value;` or `name: value !important;`.
+  const m = /^[^:]*: (.*?)(?: !important)?;$/.exec(decl)
+  return m ? m[1]! : null
 }
 
 /** An element made by `document.createElement`: an HTML element of a SPEC context. */
@@ -383,13 +450,18 @@ const RAW_TEXT_PAGE = new Set(['script', 'style', 'textarea', 'title', 'xmp'])
 
 function pageDocument(html: string) {
   const elements = pageElements(html)
-  if (!elements.some((e) => e.name === 'body')) elements.push({ type: 'element', ns: 'html', name: 'body', attrs: [], children: [] })
+  for (const name of ['html', 'head', 'body']) {
+    if (!elements.some((e) => e.name === name)) elements.push({ type: 'element', ns: 'html', name, attrs: [], children: [] })
+  }
   const root = wrap({ type: 'element', ns: 'html', name: '#document', attrs: [], children: elements }, null)
   const document = {
     createElement: (name: string) => new ShimElement(name),
     querySelector: (s: string) => root.querySelector(s),
     querySelectorAll: (s: string) => root.querySelectorAll(s),
     getElementById: (id: string) => root.querySelectorAll('*').find((el) => el.getAttribute('id') === id) ?? null,
+    get documentElement() {
+      return root.querySelector('html')
+    },
     get head() {
       return root.querySelector('head')
     },
@@ -403,9 +475,33 @@ function pageDocument(html: string) {
 /** Support scripts the shim loads from the suite, by `src`. The others (testharness.js, …) are the shim. */
 const SUPPORT = new Set(['support/util.js', 'support/html5lib-testcase-support.js', '/mathml/support/mathml-fragments.js'])
 
-/** The testharness tests of one .html file. */
-export function loadWptTests(path: string): WptTest[] {
+/**
+ * Runs one test: `'pass'`, or the error it failed with. A test that never
+ * finishes (an async_test waiting on an event the shim doesn't fire) times
+ * out; the timer is not unref'd, so it keeps the process alive until then.
+ */
+export async function runWptTest(t: WptTest): Promise<string> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await Promise.race([t.run(), new Promise((_, rej) => (timer = setTimeout(() => rej(new Error('timed out after 5 s')), 5000)))])
+    return 'pass'
+  } catch (e) {
+    return `${(e as Error)?.name ?? 'Error'}: ${(e as Error)?.message ?? String(e)}`.slice(0, 2000)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export interface WptPage {
+  tests: WptTest[]
+  /** The CSS the page holds or set while loading: `<style>` contents, and inline styles as read or written. */
+  css: () => string[]
+}
+
+/** The testharness tests of one .html file, after its scripts ran. */
+export function loadWptPage(path: string): WptPage {
   const dir = dirname(path)
+  const log: string[] = (styleLog = [])
   const { root, document } = pageDocument(readFileSync(path, 'utf8'))
   let code = ''
   // The page's classic scripts, in order, as the browser would run them.
@@ -477,7 +573,8 @@ export function loadWptTests(path: string): WptTest[] {
   }
   // Sloppy mode, as a classic script (some files assign undeclared variables).
   new Function(...Object.keys(globals), code)(...Object.values(globals))
-  return tests
+  const sheets = root.querySelectorAll('style').map((el) => el.textContent ?? '')
+  return { tests, css: () => [...sheets, ...log] }
 }
 
 class TestHandle {

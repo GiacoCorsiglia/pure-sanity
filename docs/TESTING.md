@@ -290,7 +290,12 @@ nodes merged, and the reparsed children of `<selectedcontent>` ignored.
   rule. Tests that need stylesheets, selectors, property grammars or
   `var()` substitution fail and are baselined with their reason, as are
   the `serialize-*` tests where CSSOM's serialization differs from our
-  canonical value.
+  canonical value. Files that test only selector parsing (An+B, unclosed
+  attribute selectors, whitespace in selectors) are skipped, as their
+  css-parsing-tests counterparts are. A crash test (`crashtests/`) has no
+  testharness tests: it passes when its page loads and the CSS it holds or
+  sets (`<style>` contents, inline styles its scripts write) parses, and
+  sanitizes as a `style` attribute, without throwing.
 
 ### Following upstream
 

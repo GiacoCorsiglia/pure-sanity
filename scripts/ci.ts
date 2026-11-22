@@ -4,6 +4,10 @@
 //   node scripts/ci.ts check                 typecheck, build, test
 //   node scripts/ci.ts package-oldest-node   build, then the package tests on Node 22.12
 //   node scripts/ci.ts properties-nightly    the properties, random seed (printed), more runs
+//   node scripts/ci.ts gates                 build, every benchmark gate (pnpm bench --check)
+//   node scripts/ci.ts bench-diff            head vs base speed report; never fails on a slowdown
+//   node scripts/ci.ts bench-nightly         the library comparison and the full memory report, to bench/results/
+//   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
 import { spawnSync } from 'node:child_process'
 
 function run(cmd: string, ...args: string[]): void {
@@ -11,6 +15,11 @@ function run(cmd: string, ...args: string[]): void {
   const r = spawnSync(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32' })
   if (r.status !== 0) process.exit(r.status ?? 1)
 }
+
+// Gates that only report during the rewrite (docs/BENCHMARKING.md, "The
+// rewrite"): empty until M0, then every gate but the parser complexity
+// cases (from M2), and empty again at M5b.
+const REPORT_ONLY: string[] = []
 
 const JOBS: Record<string, () => void> = {
   check() {
@@ -23,14 +32,28 @@ const JOBS: Record<string, () => void> = {
     // The oldest Node package.json supports, fetched by npx (the `node` package), so this runs the same locally.
     run('npx', '--yes', 'node@22.12.0', '--experimental-strip-types', '--no-warnings', '--test', 'test/package/package.test.ts')
   },
-}
-
-JOBS['properties-nightly'] = () => {
-  // One seed for the whole run, printed, so a failure reruns with FC_SEED=<it>.
-  process.env.FC_SEED ??= String((Math.random() * 2 ** 31) | 0)
-  console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS ?? 5000}`)
-  process.env.FC_RUNS ??= '5000'
-  run(process.execPath, '--test', 'test/properties/*.test.ts')
+  'properties-nightly'() {
+    // One seed for the whole run, printed, so a failure reruns with FC_SEED=<it>.
+    process.env.FC_SEED ??= String((Math.random() * 2 ** 31) | 0)
+    process.env.FC_RUNS ??= '5000'
+    console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS}`)
+    run(process.execPath, '--test', 'test/properties/*.test.ts')
+  },
+  gates() {
+    run(process.execPath, 'bench/run.ts', '--check', '--json', ...(REPORT_ONLY.length ? ['--report-only', REPORT_ONLY.join(',')] : []))
+  },
+  'bench-diff'() {
+    run(process.execPath, 'bench/diff.ts', '--json')
+  },
+  'bench-nightly'() {
+    run('pnpm', 'build')
+    run(process.execPath, 'bench/compare.ts', '--json')
+    run(process.execPath, 'bench/run.ts', '--gates', 'memory', '--json')
+  },
+  'bench-reference'() {
+    run(process.execPath, 'bench/run.ts', '--check', '--update-baseline', '--json')
+    run(process.execPath, 'scripts/bench-impl.ts', '--json', 'bench/results/impl')
+  },
 }
 
 const job = process.argv[2]

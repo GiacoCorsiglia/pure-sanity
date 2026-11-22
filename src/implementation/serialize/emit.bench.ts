@@ -5,13 +5,14 @@
 //   u16+fcc   copy code units into a reused Uint16Array, String.fromCharCode
 //             in 8 Ki chunks at the end
 //   u16+td    the same buffer, decoded with TextDecoder('utf-16le')
-//   node --experimental-strip-types --no-warnings bench/serialize-emit.ts
-// Results are in docs/FINDINGS.md ("The output buffer").
+//   node src/implementation/serialize/emit.bench.ts   (or pnpm bench:impl)
+// An implementation benchmark (docs/BENCHMARKING.md). Results are in
+// docs/FINDINGS.md ("The output buffer").
 
-import { parseFragment } from '../src/implementation/parser.ts'
-import { ATTR_STRIDE, ATTR_VALUE_IN_BUF, NodeFlag, NodeKind, type Tree } from '../src/implementation/tree/arena.ts'
-import { TAG_NAMES } from '../src/implementation/tokenizer/tag-ids.ts'
-import { CORPUS } from './corpus.ts'
+import { parseFragment } from '../parser.ts'
+import { ATTR_STRIDE, ATTR_VALUE_IN_BUF, NodeFlag, NodeKind, type Tree } from '../tree/arena.ts'
+import { TAG_NAMES } from '../tokenizer/tag-ids.ts'
+import { CORPUS } from '../../../bench/corpus.ts'
 
 const ESC: Record<number, string> = { 0x26: '&amp;', 0xa0: '&nbsp;', 0x3c: '&lt;', 0x3e: '&gt;', 0x22: '&quot;' }
 const needsEsc = (c: number, attr: boolean) => c === 0x26 || c === 0x3c || c === 0x3e || c === 0xa0 || (attr && c === 0x22)

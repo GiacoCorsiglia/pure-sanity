@@ -3,7 +3,7 @@
 // 1 and 5).
 import assert from 'node:assert/strict'
 import { globSync, readFileSync } from 'node:fs'
-import { relative, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { test } from 'node:test'
 import { importsOf, reachable } from '../support/imports.ts'
 import { repoRoot } from '../support/suites.ts'
@@ -57,13 +57,21 @@ test('neither entry reaches a package dependency or a dynamic import()', () => {
   }
 })
 
-const contractFiles = ['test/**/*.ts', 'oracles/**/*.ts', 'scripts/**/*.ts'].flatMap((p) => globSync(p, { cwd: repoRoot }))
+// Contract code: the contract tests, oracles, scripts and contract benchmarks
+// (docs/BENCHMARKING.md, "Principles" 1; the implementation benchmarks live
+// in src/implementation/ and are exempt).
+const contractFiles = ['test/**/*.ts', 'oracles/**/*.ts', 'scripts/**/*.ts', 'bench/**/*.ts'].flatMap((p) => globSync(p, { cwd: repoRoot }))
+// Static imports and re-exports (types too), side-effect imports, and dynamic imports of a literal.
+const SPECIFIER = /(?:^|[\s;])(?:import|export)\s(?:[^'"`;]*?\sfrom\s*)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g
 
-test('contract tests, oracles and scripts import src/ only through src/index.ts and src/parser.ts', () => {
+test('contract code imports src/ only through src/index.ts and src/parser.ts, types and dynamic imports included', () => {
+  assert.ok(contractFiles.some((f) => f.startsWith('bench/')), 'bench files exist to check')
   const allowed = new Set(['src/index.ts', 'src/parser.ts'])
   for (const f of contractFiles) {
-    for (const imported of importsOf(resolve(repoRoot, f)).local) {
-      const r = rel(imported)
+    for (const m of readFileSync(resolve(repoRoot, f), 'utf8').matchAll(SPECIFIER)) {
+      const spec = m[1] ?? m[2]!
+      if (!spec.startsWith('.')) continue
+      const r = rel(resolve(repoRoot, dirname(f), spec))
       if (r.startsWith('src/')) assert.ok(allowed.has(r), `${f} imports ${r}`)
     }
   }

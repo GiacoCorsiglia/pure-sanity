@@ -1,0 +1,22 @@
+{
+  "wikipedia": {
+    "url": "https://raw.githubusercontent.com/mozilla/readability/ab4027a8b37669745016869a37a504727992b2ba/test/test-pages/wikipedia/source.html",
+    "sha256": "7104f5945907560ed185063f6e469b1150b462eceb14be092b84f8b11368cf8c",
+    "description": "A Wikipedia article (Mozilla), as saved in Mozilla Readability's test pages at a fixed commit"
+  },
+  "github-readme": {
+    "url": "https://raw.githubusercontent.com/sindresorhus/github-markdown-css/7f38dcb9054bc5d860fac65291f5c98fef47932c/index.html",
+    "sha256": "93a1f98c32950a8b56db1522278d1037d78ed9052a86453e2398e539fbbb0977",
+    "description": "A README rendered by GitHub's Markdown renderer (the github-markdown-css demo page, at a fixed commit)"
+  },
+  "email": {
+    "url": "https://raw.githubusercontent.com/leemunroe/responsive-html-email-template/60b5b6ddf9600e4b7d7e1ef60e5a3a8f1e56e186/email.html",
+    "sha256": "82746a980f6cd26f81292ec19ebf7af2615b2e630c5c6a13014ab46ec17da6e7",
+    "description": "An HTML email: table layout and inline styles (responsive-html-email-template, at a fixed commit)"
+  },
+  "comments": {
+    "url": "https://raw.githubusercontent.com/adbar/trafilatura/65eac050b7a2961bac9aefdfb7514121dd7382ba/tests/cache/blog.wordpress.com.diverse.html",
+    "sha256": "c48a1f5739c70817ba81ff43f00e6bd3d5a6507f3f729724136f3715268d0899",
+    "description": "A page of user comments: a WordPress.com blog post with its 13 comments, as saved in trafilatura's test cache at a fixed commit"
+  }
+}

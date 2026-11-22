@@ -65,7 +65,7 @@ export class Serializer implements Sink {
 
   /** The serialization of `t`'s emitted tree in `ctx` (then `plain` says whether it is plain). */
   serialize(t: Tree, ctx: Context): string {
-    this.out.reset()
+    this.out.reset(!t.setIllFormed && isWellFormed(t.input))
     this.plain = isBodyContext(ctx.id)
     this.formContext = ctx.id === G.FORM
     if (this.state.length > 65536) this.state = new Int32Array(64)
@@ -73,7 +73,7 @@ export class Serializer implements Sink {
     this.state[0] = 0
     this.lfDropped = false
     this.walker.walk(t, ctx, this)
-    return this.out.result(!t.setIllFormed && isWellFormed(t.input))
+    return this.out.result()
   }
 
   /** Updates the plain flag for an element opened as the current node's child, and pushes its state. */
@@ -149,7 +149,8 @@ export class Serializer implements Sink {
       out.unit(0x3d)
       out.unit(0x22)
       // A raw value is its own serialization (../html/canon.ts).
-      if (t.attrRaw(i)) out.range(t.attrSrc(i), t.attrFrom(i), t.attrTo(i))
+      if (t.attrRefs(i)) out.escapedText(t.input, t.refsFrom(i), t.refsTo(i), true)
+      else if (t.attrRaw(i)) out.range(t.attrSrc(i), t.attrFrom(i), t.attrTo(i))
       else out.escaped(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), true)
       out.unit(0x22)
     }

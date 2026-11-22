@@ -24,12 +24,13 @@
 //   code runs.
 
 import { decodeText, refLength, refUnit } from './canon.ts'
-import { ATTR_STRIDE as TOK_STRIDE, CDATA_SECTION, CHARS, COMMENT, DOCTYPE, END_TAG, EOF, PI, PLAINTEXT, RAW_VALUE, RAWTEXT, RCDATA, SCRIPT_DATA, START_TAG, Tokenizer } from './tokenizer.ts'
+import { ATTR_STRIDE as TOK_STRIDE, CDATA_SECTION, CHARS, COMMENT, DOCTYPE, END_TAG, EOF, PI, PLAINTEXT, RAW_VALUE, RAWTEXT, RCDATA, REFS_VALUE, SCRIPT_DATA, START_TAG, Tokenizer } from './tokenizer.ts'
 import { keyedHash, keyedHashRaw, mix } from '../names/table.ts'
+import { PosMap } from './posmap.ts'
 import { pseudoAttribute } from './pseudo-attrs.ts'
 import * as G from './tags.ts'
 import {
-  A_ADJ_SHIFT, A_RAW, A_REMOVED, A_STR, ADJ_FOREIGN_FIRST, ADJ_SVG_FIRST, ADJUSTED_ATTRS, ATTR_STRIDE, COMMENT as K_COMMENT, DOCTYPE as K_DOCTYPE,
+  A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ADJ_FOREIGN_FIRST, ADJ_SVG_FIRST, ADJUSTED_ATTRS, ATTR_STRIDE, COMMENT as K_COMMENT, DOCTYPE as K_DOCTYPE,
   DOCUMENT, ELEMENT, F_CLONED, F_GONE, F_HTML_IP, F_RAW, F_SAN_REMOVE, F_SAN_REPLACE, F_SC_DISABLED, F_SELECTED, F_STR, FRAGMENT, NODE_STRIDE, NS_HTML,
   NS_MATH, NS_SVG, PI as K_PI, TEXT, Tree,
 } from './tree.ts'
@@ -167,7 +168,7 @@ export class TreeBuilder {
   /** The topmost stack position per element key (-1: none). */
   private keyTop = new Int32Array(1024).fill(-1)
   /** Stack position + 1 per node (0: not on the stack). */
-  private stPos = new Int32Array(256)
+  private readonly stPos = new PosMap()
 
   // The list of active formatting elements (node 0: a marker).
   private afNode = new Int32Array(32)
@@ -182,7 +183,7 @@ export class TreeBuilder {
   private afBucket = new Int32Array(64).fill(-1)
   private lastMarker = -1
   /** List position + 1 per node (0: not in the list). */
-  private afPos = new Int32Array(256)
+  private readonly afPos = new PosMap()
 
   private tmodes: number[] = []
   /** Pending table character runs, as strings. */
@@ -313,8 +314,8 @@ export class TreeBuilder {
     if (this.afBucket.length > 4096) this.afBucket = new Int32Array(64).fill(-1)
     if (this.keyTop.length > 1 << 16) this.keyTop = new Int32Array(1024).fill(-1)
     if (this.afKeyTop.length > 1 << 16) this.afKeyTop = new Int32Array(1024).fill(-1)
-    if (this.stPos.length > 1 << 16) this.stPos = new Int32Array(256)
-    if (this.afPos.length > 1 << 16) this.afPos = new Int32Array(256)
+    this.stPos.clear()
+    this.afPos.clear()
     if (this.scratch0.length > 4096) this.scratch0 = new Int32Array(64)
     if (this.scratch1.length > 4096) this.scratch1 = new Int32Array(64)
     this.clearMaps()
@@ -359,14 +360,14 @@ export class TreeBuilder {
     // Stack and list entries of the last parse: clear their per-key tops.
     for (let i = 0; i < this.stLen; i++) {
       this.keyTop[this.stKey[i]!] = -1
-      this.stPos[this.stNode[i]!] = 0
+      this.stPos.delete(this.stNode[i]!)
     }
     for (let i = 0; i < this.afLen; i++) {
       const n = this.afNode[i]!
       if (n === 0) continue
       this.afKeyTop[this.afKey[i]!] = -1
       this.afBucket[mix(this.afClass[i]!) & (this.afBucket.length - 1)] = -1
-      this.afPos[n] = 0
+      this.afPos.delete(n)
     }
     this.stLen = 0
     this.afLen = 0
@@ -734,8 +735,7 @@ export class TreeBuilder {
         this.chainTop[c] = pos
       }
     }
-    if (n >= this.stPos.length) this.stPos = grow(this.stPos, Math.max(n + 1, t.count), 0)
-    this.stPos[n] = pos + 1
+    this.stPos.set(n, pos + 1)
   }
 
   private unlink(pos: number): void {
@@ -744,7 +744,7 @@ export class TreeBuilder {
     this.keyTop[this.stKey[pos]!] = this.stKeyBelow[pos]!
     const o = pos * CHAINS
     for (let c = 0; c < CHAINS; c++) if (mask & (1 << c)) this.chainTop[c] = this.stChainBelow[o + c]!
-    this.stPos[this.stNode[pos]!] = 0
+    this.stPos.delete(this.stNode[pos]!)
   }
 
   private growStack(n: number): void {
@@ -776,12 +776,12 @@ export class TreeBuilder {
   }
 
   private onStack(n: number): boolean {
-    return n < this.stPos.length && this.stPos[n] !== 0
+    return this.stPos.get(n) !== 0
   }
 
   /** The element's stack position, or -1. */
   private stackPos(n: number): number {
-    return n < this.stPos.length ? this.stPos[n]! - 1 : -1
+    return this.stPos.get(n) - 1
   }
 
   /** Scratch space `which` (0 or 1) for at least `k` entries, reused. */
@@ -980,8 +980,7 @@ export class TreeBuilder {
     const b = mix(cls) & (this.afBucket.length - 1)
     this.afClassBelow[pos] = this.afBucket[b]!
     this.afBucket[b] = pos
-    if (n >= this.afPos.length) this.afPos = grow(this.afPos, Math.max(n + 1, this.tree.count), 0)
-    this.afPos[n] = pos + 1
+    this.afPos.set(n, pos + 1)
   }
 
   private afUnlink(pos: number): void {
@@ -992,7 +991,7 @@ export class TreeBuilder {
     }
     this.afKeyTop[this.afKey[pos]!] = this.afKeyBelow[pos]!
     this.afBucket[mix(this.afClass[pos]!) & (this.afBucket.length - 1)] = this.afClassBelow[pos]!
-    this.afPos[n] = 0
+    this.afPos.delete(n)
   }
 
   /** Doubles the class buckets and relinks the list's elements below `end`. */
@@ -1027,7 +1026,7 @@ export class TreeBuilder {
 
   /** The element's list position, or -1. */
   private listPos(n: number): number {
-    return n < this.afPos.length ? this.afPos[n]! - 1 : -1
+    return this.afPos.get(n) - 1
   }
 
   private removeFromListAt(pos: number): void {
@@ -1074,7 +1073,7 @@ export class TreeBuilder {
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
       const o = i * ATTR_STRIDE
       const f = at[o + 3]!
-      const v = (f & A_STR) !== 0 ? keyedHash(t.strs[at[o + 1]!]!) : (f & A_RAW) !== 0 ? keyedHashRaw(t.input, at[o + 1]!, at[o + 2]!, refUnit, refLength) : keyedHash(t.input, at[o + 1]!, at[o + 2]!)
+      const v = (f & A_REFS) !== 0 ? keyedHash(t.parsedValue(i)) : (f & A_STR) !== 0 ? keyedHash(t.strs[at[o + 1]!]!) : (f & A_RAW) !== 0 ? keyedHashRaw(t.input, at[o + 1]!, at[o + 2]!, refUnit, refLength) : keyedHash(t.input, at[o + 1]!, at[o + 2]!)
       h = (h + Math.imul(Math.imul(at[o]! * 4 + (at[o + 3]! & 3) + 1, 0x9e3779b1), v | 1)) | 0
     }
     return h
@@ -1142,28 +1141,25 @@ export class TreeBuilder {
       const old = this.afNode[i]!
       const n = this.cloneElement(old)
       this.insertElement(n)
-      this.afPos[old] = 0
+      this.afPos.delete(old)
       this.afNode[i] = n
-      if (n >= this.afPos.length) this.afPos = grow(this.afPos, Math.max(n + 1, this.tree.count), 0)
-      this.afPos[n] = i + 1
+      this.afPos.set(n, i + 1)
     }
   }
 
   /** Replaces the list entry at `pos` with `n` (same key and class). */
   private replaceInList(pos: number, n: number): void {
-    this.afPos[this.afNode[pos]!] = 0
+    this.afPos.delete(this.afNode[pos]!)
     this.afNode[pos] = n
-    if (n >= this.afPos.length) this.afPos = grow(this.afPos, Math.max(n + 1, this.tree.count), 0)
-    this.afPos[n] = pos + 1
+    this.afPos.set(n, pos + 1)
   }
 
   /** Replaces the stack entry at `pos` with `n` (same key). */
   private replaceInStack(pos: number, n: number): void {
     if (pos < this.ancValid) this.ancValid = pos
-    this.stPos[this.stNode[pos]!] = 0
+    this.stPos.delete(this.stNode[pos]!)
     this.stNode[pos] = n
-    if (n >= this.stPos.length) this.stPos = grow(this.stPos, Math.max(n + 1, this.tree.count), 0)
-    this.stPos[n] = pos + 1
+    this.stPos.set(n, pos + 1)
   }
 
   /** The adoption agency algorithm for an end tag named `subject`; false: run "any other end tag" instead. */
@@ -1438,6 +1434,7 @@ export class TreeBuilder {
         at[r + 1] = src[s + 1]!
         at[r + 2] = src[s + 2]!
         if (d === RAW_VALUE) f = A_RAW
+        else if (d === REFS_VALUE) f = A_REFS
       }
       if (ns !== NS_HTML) {
         const adj = ADJ_BY_NAME.get(names[id]!)
@@ -2627,7 +2624,7 @@ export class TreeBuilder {
       } else {
         at[r + 1] = tok.attrs[s + 1]!
         at[r + 2] = tok.attrs[s + 2]!
-        at[r + 3] = d === RAW_VALUE ? A_RAW : 0
+        at[r + 3] = d === RAW_VALUE ? A_RAW : d === REFS_VALUE ? A_REFS : 0
       }
       t.setData(n, start, len + 1)
       if (this.san !== null && !this.san.attribute(t, n, start + len)) {

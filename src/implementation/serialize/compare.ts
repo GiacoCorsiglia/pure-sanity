@@ -74,6 +74,30 @@ export class Comparer implements Sink {
     }
   }
 
+  private readonly c = new TextCursor()
+  private readonly d = new TextCursor()
+
+  /** Whether attribute `i` of `t` and `j` of `r`, one of them an A_REFS value, decode the same. */
+  private sameRefs(t: Tree, i: number, r: Tree, j: number): boolean {
+    const c = this.c
+    const d = this.d
+    if (t.attrRefs(i)) c.set(t.input, t.refsFrom(i), t.refsTo(i), true, true)
+    else c.set(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), t.attrRaw(i), true)
+    if (r.attrRefs(j)) d.set(r.input, r.refsFrom(j), r.refsTo(j), true, true)
+    else d.set(r.attrSrc(j), r.attrFrom(j), r.attrTo(j), r.attrRaw(j), true)
+    let ok = true
+    while (!c.done() && !d.done()) {
+      if (c.next() !== d.next()) {
+        ok = false
+        break
+      }
+    }
+    ok = ok && c.done() && d.done()
+    c.release()
+    d.release()
+    return ok
+  }
+
   /** The next reparsed node at this level (0: none); a level whose children are ignored has none to match. */
   private next(): number {
     const m = this.fNext[this.top]!
@@ -108,7 +132,9 @@ export class Comparer implements Sink {
       if (!emittedAttr(t, n, i)) continue
       while (j < je && !emittedAttr(r, m, j)) j++
       if (j === je || t.attrNs(i) !== r.attrNs(j) || t.attrLocalName(i) !== r.attrLocalName(j)) throw MISMATCH
-      if (t.attrRaw(i) || r.attrRaw(j)) {
+      if (t.attrRefs(i) || r.attrRefs(j)) {
+        if (!this.sameRefs(t, i, r, j)) throw MISMATCH
+      } else if (t.attrRaw(i) || r.attrRaw(j)) {
         if (!sameDecoded(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), t.attrRaw(i), r.attrSrc(j), r.attrFrom(j), r.attrTo(j), r.attrRaw(j))) throw MISMATCH
       } else if (!same(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), r.attrSrc(j), r.attrFrom(j), r.attrTo(j))) throw MISMATCH
       j++

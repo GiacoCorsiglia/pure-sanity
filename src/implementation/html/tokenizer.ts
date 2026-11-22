@@ -13,7 +13,7 @@
 import { ATTR_NAMES } from '../names/attrs.ts'
 import { hashStep, NameTable, nameUnit } from '../names/table.ts'
 import { TAG_NAMES } from '../names/tags.ts'
-import { canonicalRef, decodeRaw } from './canon.ts'
+import { canonicalRef, decodeAttr, decodeRaw } from './canon.ts'
 import { matchReference, type RefMatch } from './entities.ts'
 
 // ---- Token types ----
@@ -39,9 +39,11 @@ const SCRIPT_ESCAPED = 6
 const SCRIPT_DOUBLE_ESCAPED = 7
 const AT_EOF = 8
 
-/** Int32 slots per attribute record in `attrs`: name id, value start, value end, value index in `attrValues` + 1 (0: verbatim; RAW_VALUE: a raw range, ./canon.ts). */
+/** Int32 slots per attribute record in `attrs`: name id, value start, value end, value index in `attrValues` + 1 (0: verbatim; RAW_VALUE: a raw range, ./canon.ts; REFS_VALUE: a range with other references). */
 export const ATTR_STRIDE = 4
 export const RAW_VALUE = -1
+/** Slot 3: the value is its range, read through its references (./canon.ts, decodeAttr). */
+export const REFS_VALUE = -2
 
 /** `s` with U+0000 as U+FFFD and CRLF and CR as LF (for data the tokenizer returns as a string). */
 export function clean(s: string): string {
@@ -196,6 +198,7 @@ export class Tokenizer {
     const o = i * ATTR_STRIDE
     const d = this.attrs[o + 3]!
     if (d === RAW_VALUE) return decodeRaw(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!)
+    if (d === REFS_VALUE) return decodeAttr(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!)
     return d !== 0 ? this.attrValues[d - 1]! : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
   }
 
@@ -616,6 +619,8 @@ export class Tokenizer {
       // While the value is canonical (./canon.ts), references are left in place; raw: some were.
       let canon = true
       let raw = false
+      // The value is a range with references that are not all canonical (REFS_VALUE).
+      let refs = false
       if (c === 0x3d) {
         // Before attribute value.
         p++
@@ -649,6 +654,11 @@ export class Tokenizer {
                     continue
                   }
                   canon = false
+                  if (this.nul0(p) > close && this.crAt(p) > close) {
+                    refs = true
+                    p = close
+                    break
+                  }
                   if (raw) {
                     decoded = decodeRaw(s, seg, p)
                     seg = p
@@ -661,6 +671,12 @@ export class Tokenizer {
             }
             if (canon && (c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22)) {
               canon = false
+              if (c !== 0 && c !== 0x0d && this.nul0(p) > close && this.crAt(p) > close) {
+                // The rest needs no string: read through its references when used.
+                refs = raw || this.amp(p) < close
+                p = close
+                break
+              }
               if (raw) {
                 decoded = decodeRaw(s, seg, p)
                 seg = p
@@ -737,11 +753,12 @@ export class Tokenizer {
           if (decoded !== null) decoded += s.slice(seg, p)
         }
       }
-      this.addAttr(id, vStart, vEnd, decoded, raw && decoded === null, stamp)
+      this.addAttr(id, vStart, vEnd, decoded, decoded !== null ? 0 : refs ? REFS_VALUE : raw ? RAW_VALUE : 0, stamp)
     }
   }
 
-  private addAttr(id: number, vStart: number, vEnd: number, decoded: string | null, raw: boolean, stamp: number): void {
+  /** `kind`, with no `decoded`: 0 (verbatim), RAW_VALUE or REFS_VALUE. */
+  private addAttr(id: number, vStart: number, vEnd: number, decoded: string | null, kind: number, stamp: number): void {
     if (id >= this.seen.length) {
       let n = this.seen.length * 2
       while (n <= id) n *= 2
@@ -761,7 +778,7 @@ export class Tokenizer {
     this.attrs[o] = id
     this.attrs[o + 1] = vStart
     this.attrs[o + 2] = vEnd
-    if (decoded === null) this.attrs[o + 3] = raw ? RAW_VALUE : 0
+    if (decoded === null) this.attrs[o + 3] = kind
     else {
       this.attrValues[this.attrValueCount] = decoded
       this.attrs[o + 3] = ++this.attrValueCount

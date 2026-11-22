@@ -60,8 +60,10 @@ export function schemeIs(s: string, from: number, to: number, name: string): boo
 
 // ---- Patterns ----
 
-/** A pattern matcher: exact, or a glob whose unescaped `*` match any run (SPEC "Patterns"). Linear-ish: indexOf per piece. */
-export function pattern(p: string): (v: string) => boolean {
+/** A pattern matcher over `v[from, to)`: exact, or a glob whose unescaped `*` match any run (SPEC "Patterns"). Linear-ish: indexOf per piece. */
+export type Matcher = (v: string, from?: number, to?: number) => boolean
+
+export function pattern(p: string): Matcher {
   const pieces: string[] = []
   let cur = ''
   let star = false
@@ -75,15 +77,16 @@ export function pattern(p: string): (v: string) => boolean {
     } else cur += c
   }
   pieces.push(cur)
-  if (!star) return (v) => v === cur
+  if (!star) return (v, from = 0, to = v.length) => to - from === cur.length && v.startsWith(cur, from)
   const first = pieces[0]!
   const last = pieces[pieces.length - 1]!
   const middle = pieces.slice(1, -1)
-  return (v) => {
-    if (v.length < first.length + last.length || !v.startsWith(first) || !v.endsWith(last)) return false
-    let at = first.length
-    const end = v.length - last.length
-    for (const m of middle) {
+  return (v, from = 0, to = v.length) => {
+    if (to - from < first.length + last.length || !v.startsWith(first, from) || !v.startsWith(last, to - last.length)) return false
+    let at = from + first.length
+    const end = to - last.length
+    for (let i = 0; i < middle.length; i++) {
+      const m = middle[i]!
       const k = v.indexOf(m, at)
       if (k < 0 || k + m.length > end) return false
       at = k + m.length
@@ -92,9 +95,12 @@ export function pattern(p: string): (v: string) => boolean {
   }
 }
 
-export function patterns(list: readonly string[]): (v: string) => boolean {
+export function patterns(list: readonly string[]): Matcher {
   const ms = list.map(pattern)
-  return (v) => ms.some((m) => m(v))
+  return (v, from = 0, to = v.length) => {
+    for (let i = 0; i < ms.length; i++) if (ms[i]!(v, from, to)) return true
+    return false
+  }
 }
 
 // ---- URL policies ----
@@ -124,14 +130,35 @@ function hostMatcher(entries: readonly string[]): (u: URL) => boolean {
 const isSlash = (c: number): boolean => c === 0x2f || c === 0x5c
 
 /** A URL policy as a predicate over one (normalized) URL. */
-export function urlPolicy(p: UrlPolicyC): (url: string) => boolean {
+/**
+ * A URL policy: a predicate over one normalized URL, and `inPlace`, the
+ * same over `s[from, to)` with no unit <= U+0020 (so normalizing leaves it
+ * as it is) or a raw range of one (../html/canon.ts, as schemeIs reads it):
+ * 1 allowed, 0 not, -1 when only the string can tell (a host list).
+ */
+export type UrlCheck = ((url: string) => boolean) & { inPlace(s: string, from: number, to: number): number }
+
+export function urlPolicy(p: UrlPolicyC): UrlCheck {
   const schemes = p.schemes
   const hosts = new Map<string, (u: URL) => boolean>()
   if (schemes !== undefined) for (const [k, v] of Object.entries(schemes)) if (v !== true) hosts.set(k, hostMatcher(v))
   const relative = p.relative ?? true
   const sr = p.schemeRelative ?? false
   const srHosts = Array.isArray(sr) ? hostMatcher(sr) : null
-  return (url) => {
+  const allowed = schemes === undefined ? [] : Object.keys(schemes).filter((k) => schemes[k] === true)
+  const listed = schemes === undefined ? [] : Object.keys(schemes).filter((k) => schemes[k] !== true)
+  const inPlace = (s: string, from: number, to: number): number => {
+    if (from === to) return relative ? 1 : 0
+    if (!hasScheme(s, from, to)) {
+      if (isSlash(s.charCodeAt(from)) && isSlash(s.charCodeAt(from + 1))) return sr === true ? 1 : sr === false ? 0 : -1
+      return relative ? 1 : 0
+    }
+    if (schemes === undefined) return schemeIs(s, from, to, 'javascript') ? 0 : 1
+    for (let i = 0; i < allowed.length; i++) if (schemeIs(s, from, to, allowed[i]!)) return 1
+    for (let i = 0; i < listed.length; i++) if (schemeIs(s, from, to, listed[i]!)) return -1
+    return 0
+  }
+  const check = (url: string): boolean => {
     const scheme = urlScheme(url)
     if (scheme !== null) {
       if (schemes === undefined) return scheme !== 'javascript'
@@ -160,7 +187,20 @@ export function urlPolicy(p: UrlPolicyC): (url: string) => boolean {
     }
     return relative
   }
+  return Object.assign(check, { inPlace })
 }
+
+/** Whether `s[from, to)` (no unit <= U+0020) starts with a scheme and ":", as urlScheme reads it. */
+function hasScheme(s: string, from: number, to: number): boolean {
+  if (!isAsciiAlpha(s.charCodeAt(from))) return false
+  for (let i = from + 1; i < to; i++) {
+    const c = s.charCodeAt(i)
+    if (c === 0x3a) return true
+    if (!isAsciiAlpha(c) && !(c >= 0x30 && c <= 0x39) && c !== 0x2b && c !== 0x2d && c !== 0x2e) return false
+  }
+  return false
+}
+const isAsciiAlpha = (c: number): boolean => (c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a
 
 /** Leading and trailing C0 controls and spaces stripped, tabs and newlines removed (as the URL parser reads it). */
 function stripped(v: string): string {
@@ -255,22 +295,24 @@ export function underPolicy(kind: number, value: string, allows: (u: string) => 
 
 const DEFAULT_POLICY = urlPolicy({})
 
-/** A compiled `$value` rule: the value to keep, or null to remove the attribute. */
-export type ValueCheck = (kind: number, value: string) => string | null
+/**
+ * A compiled `$value` rule: the value to keep, or null to remove the
+ * attribute. `inPlace`, where a rule has one, reads a value in place,
+ * `s[from, to)` (not a raw range): 1 kept as it is, 0 removed, -1 when
+ * only the string can tell.
+ */
+export type ValueCheck = ((kind: number, value: string) => string | null) & { inPlace?: (s: string, from: number, to: number) => number }
 
 /** Compiles a `$value` rule; `urls` is the config's `$urls` (compiled), if any. */
-export function valueCheck(r: ValueRuleC, urls: ((u: string) => boolean) | null): ValueCheck {
+export function valueCheck(r: ValueRuleC, urls: UrlCheck | null): ValueCheck {
   switch (r.type) {
     case 'exact': {
       const m = patterns(r.allow)
-      return (_k, v) => (m(v) ? v : null)
+      return Object.assign((_k: number, v: string) => (m(v) ? v : null), { inPlace: (s: string, from: number, to: number) => (m(s, from, to) ? 1 : 0) })
     }
     case 'tokens': {
       const m = patterns(r.allow)
-      return (_k, v) => {
-        const kept = v.split(/[\t\n\f\r ]+/).filter((t) => t !== '' && m(t))
-        return kept.length === 0 ? null : kept.join(' ')
-      }
+      return Object.assign((_k: number, v: string) => keptTokens(v, m), { inPlace: (s: string, from: number, to: number) => tokensInPlace(s, from, to, m) })
     }
     case 'url': {
       const allows = urlPolicy(r)
@@ -287,4 +329,49 @@ export function valueCheck(r: ValueRuleC, urls: ((u: string) => boolean) | null)
       return (_k, v) => filterStyle(v, rule)
     }
   }
+}
+
+/** The tokens of `v` that `m` matches, joined by single spaces (`v` itself when that is all of it), or null for none. */
+function keptTokens(v: string, m: Matcher): string | null {
+  const n = v.length
+  // `out`, once a token is dropped or the spacing differs: the kept tokens so far.
+  let out: string | null = null
+  let kept = 0
+  let p = 0
+  for (;;) {
+    const ws = p
+    while (p < n && isWs(v.charCodeAt(p))) p++
+    if (p >= n) {
+      if (out === null && ws < n) out = v.slice(0, ws) // trailing whitespace
+      break
+    }
+    const s = p
+    while (p < n && !isWs(v.charCodeAt(p))) p++
+    const keep = m(v, s, p)
+    // Up to here `v` is the kept tokens exactly when each separator is one space.
+    if (out === null && (!keep || (s > 0 && (s - ws !== 1 || v.charCodeAt(ws) !== 0x20 || kept === 0)))) out = kept === 0 ? '' : v.slice(0, ws)
+    if (!keep) continue
+    if (out !== null) out += (out === '' ? '' : ' ') + v.slice(s, p)
+    kept++
+  }
+  if (kept === 0) return null
+  return out ?? v
+}
+
+/** keptTokens on `s[from, to)`, in place: 1 when it keeps the value as it is, 0 when it keeps none, -1 otherwise. */
+function tokensInPlace(s: string, from: number, to: number, m: Matcher): number {
+  let kept = 0
+  let dropped = false
+  let spaced = true
+  for (let p = from; ; ) {
+    const ws = p
+    while (p < to && isWs(s.charCodeAt(p))) p++
+    if (p > ws && (ws === from || p === to || p - ws !== 1 || s.charCodeAt(ws) !== 0x20)) spaced = false
+    if (p >= to) break
+    const a = p
+    while (p < to && !isWs(s.charCodeAt(p))) p++
+    if (m(s, a, p)) kept++
+    else dropped = true
+  }
+  return kept === 0 ? 0 : !dropped && spaced ? 1 : -1
 }

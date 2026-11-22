@@ -11,33 +11,13 @@
     "bytes": 51437,
     "reason": "allocation follows the input (0.65×) rather than the output where much of the markup is dropped"
   },
-  "allocation sanitize extensions / rich text": {
-    "bytes": 23974,
-    "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
-  },
   "allocation sanitize extensions / large rich text": {
     "bytes": 2376266,
-    "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
-  },
-  "allocation sanitize extensions / rich text, 10 KB": {
-    "bytes": 46839,
-    "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
-  },
-  "allocation sanitize extensions / rich text, 100 KB": {
-    "bytes": 513874,
     "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
   },
   "allocation sanitize extensions / rich text, 1 MB": {
     "bytes": 29962080,
     "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped; past 100 KB, also the buffer regrowth of \"sanitize default / rich text, 1 MB\""
-  },
-  "allocation sanitize extensions / document: wikipedia": {
-    "bytes": 696480,
-    "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
-  },
-  "allocation sanitize extensions / document: github-readme": {
-    "bytes": 51451,
-    "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
   },
   "allocation sanitize extensions / document: comments": {
     "bytes": 173276,

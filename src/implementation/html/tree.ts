@@ -18,7 +18,7 @@
 // unknown names gets there).
 
 import type { NameTable } from '../names/table.ts'
-import { decodeRaw } from './canon.ts'
+import { decodeAttr, decodeRaw } from './canon.ts'
 
 const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/
 const native = (String.prototype as { isWellFormed?: () => boolean }).isWellFormed
@@ -79,6 +79,12 @@ export const F_CLONED = F_HTML_IP | F_SELECTED | F_SAN_REMOVE | F_SAN_REPLACE
 export const A_STR = 4
 /** The value is its range of the input with canonical references in it (./canon.ts). */
 export const A_RAW = 16
+/**
+ * The value is its range of the input with character references in it, not
+ * all canonical (./canon.ts, decodeAttr); it becomes a string (A_STR) when
+ * first read, so attrSrc/attrFrom/attrTo never see it.
+ */
+export const A_REFS = 32
 /** Removed by the parser sanitizer; the record stays, since Noah's Ark compares parsed attributes. */
 export const A_REMOVED = 8
 /** Bits 8+: the adjusted name (ADJUSTED_ATTRS index + 1), for foreign elements. */
@@ -167,11 +173,16 @@ export class Tree {
 
   /** The most node slots (Int32s) kept between parses (docs/FINDINGS.md §6, "The memory budget"). */
   private readonly keepNodes: number
+  /** The most attribute slots (Int32s) kept: a sixth of keepNodes, a power of two, at least 1 << 16. */
+  private readonly keepAttrs: number
 
-  constructor(tagNames: NameTable, attrNames: NameTable, keepNodes = 1 << 19) {
+  constructor(tagNames: NameTable, attrNames: NameTable, keepNodes = 3 << 18) {
     this.tagNames = tagNames
     this.attrNames = attrNames
     this.keepNodes = keepNodes
+    let ka = 1 << 16
+    while (ka * 6 < keepNodes) ka *= 2
+    this.keepAttrs = ka
     this.nodes = new Int32Array(256 * NODE_STRIDE)
     this.attrs = new Int32Array(64 * ATTR_STRIDE)
     for (const name of SVG_ADJUSTED_TAGS) {
@@ -188,8 +199,8 @@ export class Tree {
     // About one node per 10 input code units in rich text, fewer in documents: start from that (within what is kept), and grow by doubling.
     const want = Math.min(((input.length / 10) | 0) + 64, this.keepNodes / NODE_STRIDE) * NODE_STRIDE
     if (this.nodes.length < want) this.nodes = new Int32Array(want)
-    if (this.attrs.length > 1 << 16) this.attrs = new Int32Array(64 * ATTR_STRIDE)
-    if (this.over.length > 1 << 14) this.over = new Int32Array(64)
+    if (this.attrs.length > this.keepAttrs) this.attrs = new Int32Array(64 * ATTR_STRIDE)
+    if (this.over.length > this.keepAttrs / ATTR_STRIDE) this.over = new Int32Array(64)
     this.nodes.fill(0, 0, NODE_STRIDE)
     this.count = 1
     this.attrCount = 0
@@ -207,8 +218,8 @@ export class Tree {
     if (this.strs.length > 4096) this.strs.length = 0
     else this.strs.fill(null, 0, this.strCount)
     if (this.nodes.length > this.keepNodes) this.nodes = new Int32Array(256 * NODE_STRIDE)
-    if (this.attrs.length > 1 << 16) this.attrs = new Int32Array(64 * ATTR_STRIDE)
-    if (this.over.length > 1 << 14) this.over = new Int32Array(64)
+    if (this.attrs.length > this.keepAttrs) this.attrs = new Int32Array(64 * ATTR_STRIDE)
+    if (this.over.length > this.keepAttrs / ATTR_STRIDE) this.over = new Int32Array(64)
     if (this.bigIds.size) this.bigIds.clear()
   }
 
@@ -433,16 +444,26 @@ export class Tree {
     return (this.nodes[o]! & (F_STR << 5)) !== 0 ? this.strs[this.nodes[o + 6]!]!.length : this.nodes[o + 7]!
   }
 
+  /** Attribute record `i`'s A_REFS value as a string (A_STR). */
+  private flat(i: number): void {
+    const o = i * ATTR_STRIDE
+    this.attrs[o + 1] = this.str(decodeAttr(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!))
+    this.attrs[o + 2] = 0
+    this.attrs[o + 3] = (this.attrs[o + 3]! & ~A_REFS) | A_STR
+  }
+
   attrSrc(i: number): string {
     const ov = this.over[i]!
     if (ov !== 0) return this.strs[ov - 1]!
     const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
     return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]! : this.input
   }
 
   attrFrom(i: number): number {
     if (this.over[i] !== 0) return 0
     const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
     return (this.attrs[o + 3]! & A_STR) !== 0 ? 0 : this.attrs[o + 1]!
   }
 
@@ -450,6 +471,7 @@ export class Tree {
     const ov = this.over[i]!
     if (ov !== 0) return this.strs[ov - 1]!.length
     const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
     return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]!.length : this.attrs[o + 2]!
   }
 
@@ -489,9 +511,23 @@ export class Tree {
   /** The value as parsed, decoded (what Noah's Ark compares). */
   parsedValue(i: number): string {
     const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
     const f = this.attrs[o + 3]!
     if ((f & A_STR) !== 0) return this.strs[this.attrs[o + 1]!]!
     return (f & A_RAW) !== 0 ? decodeRaw(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!) : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
+  }
+
+  /** Whether the value is an A_REFS range not yet read as a string: its range is input[refsFrom, refsTo) (./canon.ts, decodeAttr). */
+  attrRefs(i: number): boolean {
+    return this.over[i] === 0 && (this.attrs[i * ATTR_STRIDE + 3]! & A_REFS) !== 0
+  }
+
+  refsFrom(i: number): number {
+    return this.attrs[i * ATTR_STRIDE + 1]!
+  }
+
+  refsTo(i: number): number {
+    return this.attrs[i * ATTR_STRIDE + 2]!
   }
 
   /** Whether attrSrc/attrFrom/attrTo are a raw range, read through its references. */
@@ -530,6 +566,12 @@ export class Tree {
   appendAttrs(n: number, k: number): number {
     const start = this.attrStart(n)
     const len = this.attrLength(n)
+    if (len === 0 || start + len === this.attrCount) {
+      // At the end of the records (as the sanitizer finds a new element's): extend them in place.
+      const first = this.allocAttrs(k)
+      this.setData(n, len === 0 ? first : start, len + k)
+      return first
+    }
     const first = this.allocAttrs(len + k)
     this.attrs.copyWithin(first * ATTR_STRIDE, start * ATTR_STRIDE, (start + len) * ATTR_STRIDE)
     this.over.copyWithin(first, start, start + len)

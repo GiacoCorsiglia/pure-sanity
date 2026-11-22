@@ -67,6 +67,27 @@ export function decodeRaw(s: string, from: number, to: number): string {
 
 const ref: RefMatch = { end: 0, value: '', code: -1 }
 
+/**
+ * The decoding of attribute value `s[from, to)`, with no U+0000 or CR, read
+ * through its character references as the tokenizer read them (in an
+ * attribute value, matchReference reads only what follows, and stops before
+ * the quote or the whitespace or ">" that ended the value).
+ */
+export function decodeAttr(s: string, from: number, to: number): string {
+  let out = ''
+  let seg = from
+  for (let i = s.indexOf('&', from); i >= 0 && i < to; i = s.indexOf('&', i)) {
+    matchReference(s, i, true, ref)
+    if (ref.end < 0) {
+      i++
+      continue
+    }
+    out += s.slice(seg, i) + ref.value
+    i = seg = ref.end
+  }
+  return out + s.slice(seg, to)
+}
+
 /** The decoding of raw text `s[from, to)`. */
 export function decodeText(s: string, from: number, to: number): string {
   let out = ''
@@ -94,23 +115,46 @@ export function decodeText(s: string, from: number, to: number): string {
   return out + s.slice(seg, to)
 }
 
+/**
+ * Whether every reference in attribute value `s[from, to)` (decodeAttr)
+ * decodes to units above U+0020 that are not ASCII alphanumerics, "+",
+ * "-", ".", ":", "/" or "\\". Then URL checks may read the value in place,
+ * as schemeIs reads a raw range: a reference's "&" stands for such a unit.
+ */
+export function refsInert(s: string, from: number, to: number): boolean {
+  for (let i = s.indexOf('&', from); i >= 0 && i < to; i = s.indexOf('&', i + 1)) {
+    matchReference(s, i, true, ref, true)
+    if (ref.end < 0) continue
+    if (ref.code >= 0) {
+      if (!inertUnit(ref.code)) return false
+    } else for (let k = 0; k < ref.value.length; k++) if (!inertUnit(ref.value.charCodeAt(k))) return false
+  }
+  return true
+}
+
+const inertUnit = (c: number): boolean =>
+  c > 0x20 && !((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a) && !(c >= 0x30 && c <= 0x39) && c !== 0x2b && c !== 0x2d && c !== 0x2e && c !== 0x3a && c !== 0x2f && c !== 0x5c
+
 /** Reads raw text (or any text, with `raw` false) unit by unit, decoded. */
 export class TextCursor {
   private s = ''
   private i = 0
   private end = 0
   private raw = false
+  private attr = false
   // The rest of a reference's decoding not yet read: a string and where in it, or a low surrogate.
   private pend = ''
   private pendAt = 0
   private low = -1
   private readonly ref: RefMatch = { end: 0, value: '', code: -1 }
 
-  set(s: string, from: number, to: number, raw: boolean): void {
+  /** `attr`: an attribute value's references (decodeAttr), raw or A_REFS, instead of raw text. */
+  set(s: string, from: number, to: number, raw: boolean, attr = false): void {
     this.s = s
     this.i = from
     this.end = to
     this.raw = raw
+    this.attr = attr
     this.pend = ''
     this.pendAt = 0
     this.low = -1
@@ -150,13 +194,13 @@ export class TextCursor {
     if (this.pendAt < this.pend.length) return this.pend.charCodeAt(this.pendAt++)
     const s = this.s
     const c = s.charCodeAt(this.i)
-    if (this.raw && c === 0x0d) {
+    if (this.raw && c === 0x0d && !this.attr) {
       this.i += this.i + 1 < this.end && s.charCodeAt(this.i + 1) === 0x0a ? 2 : 1
       return 0x0a
     }
     if (this.raw && c === 0x26) {
       const r = this.ref
-      matchReference(s, this.i, false, r, true)
+      matchReference(s, this.i, this.attr, r, true)
       if (r.end >= 0) {
         this.i = r.end
         if (r.code >= 0) {

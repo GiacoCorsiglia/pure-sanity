@@ -13,7 +13,8 @@ import type { Attr, Config, Elem } from './config.ts'
 import { namesHref } from './config.ts'
 import { onRuleRemoves } from './extensions.ts'
 import { NS_HTML, NS_MATHML, NS_SVG, NS_XLINK } from './tables.ts'
-import { K_OTHER, schemeIs, underPolicy, urlKind, urlPolicy, urlScheme, valueCheck, type ValueCheck } from './values.ts'
+import { refsInert } from '../html/canon.ts'
+import { K_ONE, K_OTHER, schemeIs, underPolicy, urlKind, urlPolicy, urlScheme, type UrlCheck, valueCheck, type ValueCheck } from './values.ts'
 
 export { urlScheme }
 
@@ -72,7 +73,7 @@ export class CompiledConfig implements ParserSanitizer {
   private readonly c: Config
   /** The on* rule's exceptions, or null when the rule doesn't apply. */
   private readonly safeOn: readonly string[] | null
-  private readonly urls: ((u: string) => boolean) | null
+  private readonly urls: UrlCheck | null
   /** SVG href animations go even when javascriptURLs allows them: with $urls set or any url rule. */
   private readonly strictAnimation: boolean
   /** Per element: by namespace and tag id for known names; by namespace, then name, for the rest. */
@@ -142,10 +143,27 @@ export class CompiledConfig implements ParserSanitizer {
       }
     }
     if (!p.allowed) return false
-    if (p.rule === null && p.urls === K_OTHER) {
-      if (p.spec === V_NONE) return true
-      // The navigating check reads the value in place.
-      if (p.spec === V_NAVIGATING) return !schemeIs(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), 'javascript')
+    if (p.rule === null && p.urls === K_OTHER && p.spec === V_NONE) return true
+    if (p.rule === null && p.spec !== V_ANIMATION && (p.urls === K_OTHER || p.urls === K_ONE)) {
+      // The navigating check and one URL's policy read the value in place,
+      // when its references (if any) can't matter and normalizing leaves it
+      // as it is (a raw range's do neither, ../html/canon.ts).
+      const refs = t.attrRefs(i)
+      const s = refs ? t.input : t.attrSrc(i)
+      const from = refs ? t.refsFrom(i) : t.attrFrom(i)
+      const to = refs ? t.refsTo(i) : t.attrTo(i)
+      if (!refs || refsInert(s, from, to)) {
+        if (p.urls === K_OTHER) return !schemeIs(s, from, to, 'javascript')
+        if (!hasCtlOrSpace(s, from, to)) {
+          const r = this.urls!.inPlace(s, from, to)
+          if (r >= 0) return r === 1 && (p.spec === V_NONE || !schemeIs(s, from, to, 'javascript'))
+        }
+      }
+    }
+    if (p.rule !== null && p.rule.inPlace !== undefined && p.urls === K_OTHER && p.spec === V_NONE && !t.attrRaw(i) && !t.attrRefs(i)) {
+      // A rule that can read the value in place, when it keeps it as it is or removes it.
+      const r = p.rule.inPlace(t.attrSrc(i), t.attrFrom(i), t.attrTo(i))
+      if (r >= 0) return r === 1
     }
     const value = t.attrValue(i)
     if (p.spec !== V_NONE && !this.specAllows(p.spec, value)) return false
@@ -263,5 +281,11 @@ function hasUrlRule(c: Config): boolean {
   }
   if (any(c.attributes?.values())) return true
   for (const e of c.elements?.values() ?? []) if (any(e.attributes?.values())) return true
+  return false
+}
+
+/** Whether `s[from, to)` has a unit <= U+0020 (which URL normalizing strips or changes). */
+function hasCtlOrSpace(s: string, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) if (s.charCodeAt(i) <= 0x20) return true
   return false
 }

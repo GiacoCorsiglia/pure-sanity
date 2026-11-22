@@ -25,7 +25,7 @@
   "sanitize extensions / document: github-readme": 1.88,
   "sanitize extensions / document: email": 0.226,
   "sanitize extensions / document: comments": 2.23,
-  "sanitize dictionary / plain text": 0.203,
+  "sanitize dictionary / plain text": 0.43,
   "sanitize dictionary / rich text": 0.688,
   "sanitize dictionary / messy / adversarial": 0.803,
   "sanitize dictionary / large rich text": 50.4,

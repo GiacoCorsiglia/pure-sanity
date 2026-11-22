@@ -50,6 +50,34 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/ci.ts package-oldest-node
 
+  # The oracles in Playwright's image, which ships the browsers (docs/TESTING.md, "CI");
+  # scripts/ci.ts checks the tag against the pinned playwright.
+  oracles:
+    env:
+      JOB: ${{ github.event_name == 'schedule' && 'oracles-nightly' || 'oracles' }}
+      HOME: /root # Firefox refuses to run as root under another HOME
+    name: ${{ github.event_name == 'schedule' && 'oracles-nightly' || 'oracles' }}
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host
+    timeout-minutes: 60 # backstop only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ci.ts $JOB
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: oracle-findings
+          path: oracles/findings/
+          if-no-files-found: ignore
+
   properties-nightly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

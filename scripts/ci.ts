@@ -14,7 +14,7 @@
 //
 // During the rewrite (docs/TESTING.md, "During the rewrite") the test jobs
 // gate only what test/milestones.json lists, and the benchmark gates only
-// report (REPORT_ONLY below).
+// reported until M5b (REPORT_ONLY below).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -29,9 +29,9 @@ function run(cmd: string, ...args: string[]): void {
 
 // Gates that only report during the rewrite (docs/BENCHMARKING.md, "The
 // rewrite"): every gate from M0, every gate but the parser complexity
-// cases from M2 (complexity:sanitize instead of complexity), none at M5b.
-const SANITIZE_TARGETS = ['sanitize', 'sanitize (style rule)', 'sanitize (glob rule)', 'sanitize ($urls)', 'new Sanitizer + first use', 'sanitize (dictionary)']
-const REPORT_ONLY: string[] = ['speed', ...SANITIZE_TARGETS.map((t) => `complexity:${t}`), 'memory', 'size']
+// cases from M2 (complexity:sanitize instead of complexity), none from M5b:
+// every gate fails the build.
+const REPORT_ONLY: string[] = []
 
 /** Runs test files through scripts/test.ts (so test/milestones.json decides what gates), exiting on failure. */
 function tests(label: string, patterns: string[], node?: string[]): void {

@@ -89,7 +89,9 @@ serializing.
   live in a fixed open-addressing table that the tokenizer probes with
   its running hash; only a miss there builds the name's string, once per
   distinct name per parse. The map lives in the reusable parser state and
-  is cleared, not reallocated, between parses. (An open-addressing table
+  is kept between parses up to `KEEP_INTERNED` (2048) names, and cleared
+  past that, so a stream of documents sharing their custom names interns
+  them once while a flood of distinct names keeps nothing. (An open-addressing table
   for the interned names too, with an unseeded hash, let input choose
   collisions: quadratic parses and cubic resets, found in the M2 review.)
 - **Attribute ids** work the same way, in their own space (`names/attrs.ts`):
@@ -171,19 +173,36 @@ An arena in one `Int32Array`, eight slots per node (32 bytes):
 - A template's contents are the fragment node allocated right after the
   template element, so no slot holds it.
 - An unknown name's string is in the per-parse name table, by id.
-- Text that is not one verbatim slice of the input (character references,
-  runs merged from non-adjacent input) is a string in a per-parse string
-  table, since the tokenizer already decodes such runs to strings (M1);
-  CR and CRLF are normalized before tokenizing, so newlines are verbatim.
-  Merging a run into a text node whose data is verbatim and ends where
-  the run starts just extends the range.
+- Text is a range of the input. A run the tokenizer read in the data or
+  RCDATA state with character references or CRs in it stays a range,
+  flagged raw (`F_RAW`), and is read through them where it is used
+  (`html/canon.ts`: every "&" in it is found again by `matchReference` at
+  the same position, and a CR or CRLF reads as LF). Only text that is not
+  one range (a U+0000 replaced, a run merged from non-adjacent input)
+  is a string in the per-parse string table. The input is not
+  preprocessed: the tokenizer reads a CR as an LF wherever it is.
+- Merging a run into a text node whose range ends where the run starts
+  extends the range. When sanitizing, a run that does not continue its
+  node's range starts a new text node instead of a merged string, in
+  normal content only (`splits()`, not in raw text, RCDATA or foreign
+  content): adjacent text nodes serialize as their concatenation, and the
+  reparse merges them back, which the comparison accepts.
+- An attribute value is its range (verbatim), or a raw range (`A_RAW`)
+  whose only references are the canonical ones the serializer writes
+  (`&amp;` `&lt;` `&gt;` `&nbsp;` `&quot;`, and no unit it would escape),
+  so its range is its own serialization and URL checks can read it in
+  place; or a quoted value that is neither, kept as its range (`A_REFS`)
+  and read through its references, U+0000 and CR (`decodeAttr`). An
+  `A_REFS` value becomes a string the first time something needs one;
+  hashing for duplicate checks, the serializer and the comparison read
+  it in place. A style rule reads it decoded and CSS-preprocessed in one
+  pass.
 - 0 is the null node. Walks are iterative: 100k-deep input is normal.
 - The arena is sized from the input length up front (about one node per
   8 input code units, measured on the corpus at 0.1 nodes per character
   under sanitizing and higher without), grows by doubling (capped at
   the node budget, so a budgeted parse never holds more than it may use), and is
-  dropped after a call that grew it past the kept size (4 MB for the
-  parser's buffers together).
+  dropped after a call that grew it past the kept size (below, "Memory").
 
 Measured against the proof of concept's struct-of-arrays arena (13
 typed arrays, 42 bytes per node), allocation plus append-child on a
@@ -397,13 +416,28 @@ Two choices the spec leaves to us or that the parser interface fixes:
 
 ## Output
 
-The serializer writes into a reused `Uint16Array` and turns it into a
-string with `TextDecoder('utf-16le')` when the input is well formed
-(`input.isWellFormed()`) and with `String.fromCharCode` over chunks
-otherwise, which FINDINGS §7 measured fastest on everything but tiny
-inputs; below a size threshold it builds the string with `+=`, the
-fastest there. Verbatim slices of the input are copied range by range.
-The buffer is kept between calls up to 2 MB and dropped past it.
+The serializer writes UTF-16 code units into a reused `Uint16Array` and
+turns them into a string with `TextDecoder('utf-16le')` when the input
+is well formed (`input.isWellFormed()`, and no lone surrogate was set by
+`setAttribute`), and with `String.fromCharCode` over 8K-unit chunks
+otherwise (TextDecoder would replace lone surrogates). Verbatim and raw
+ranges are copied range by range; raw text and `A_REFS` values are
+decoded and escaped in one pass.
+
+The buffer holds at most 256K units (512 KB). When it fills, its units
+become a piece of the output and it starts again, so a large output is
+never copied while it grows and what is kept stays bounded. Pieces are
+large on purpose: an output that the round-trip check reparses is read
+flat, and a rope of small pieces would be copied again. A piece never
+ends between the two halves of a surrogate pair.
+
+The buffer is shared (`units.ts`) with the two other passes that build a
+long string unit by unit, which never run while the serializer does: the
+CSS filter's output and the decoding of a long attribute value (512
+units or more; shorter ones concatenate, which is cheaper there). Values
+are decoded and filtered while the tree is built; the serializer holds
+the buffer from `reset` to `result`, and a value it decodes meanwhile
+(an `A_REFS` value read for the first time) is built by concatenation.
 
 What is emitted is decided once, by one walk over the sanitized tree
 (`serialize/walk.ts`) that both the serializer and the round-trip
@@ -422,13 +456,35 @@ is HTML and a plain insertion there, from the "in body" start tag group
 and a few bits of state per open element (a `p` in button scope, an `li`
 or `dd`/`dt` the list steps would reach, an `a`, `nobr`, `button` or
 `form` ancestor, a heading parent, and a `pre`/`listing` whose next token
-would be a dropped LF). Block structure, lists, headings, links and
-formatting are plain; tables, selects, templates, raw text and foreign
-content are not. `serializer.test.ts` checks the flag's soundness on
-random and sanitizer-shaped trees.
+would be a dropped LF). Block structure, lists, headings, links,
+formatting and a `title` in body are plain; tables, selects, templates,
+raw text and foreign content are not. `serializer.test.ts` checks the
+flag's soundness on random and sanitizer-shaped trees.
 
-M5a builds the strings with `+=` in 4 KB chunks joined at the end; the
-`Uint16Array` sink above comes with M5b's speed gates.
+## Memory
+
+The allocation budget (docs/BENCHMARKING.md) is about twice the output
+plus 4 KB per call, and what a call leaves behind is bounded. What
+follows the input rather than the output is avoided where it can be:
+
+- Text and attribute values stay input ranges (above) rather than
+  decoded strings, so dropped content and unchanged values cost nothing.
+- The CSS filter parses a `style` value one declaration at a time, so its
+  component values and declarations hold only the current one, writes its
+  output into the shared unit buffer, caches property names, and returns
+  a slice of its input when the output is the input.
+- Per-node lookups that the stack and the formatting list need
+  (`PosMap`) are open-addressing tables sized by their entries, not
+  arrays indexed by node, with a seeded hash so no input chooses
+  collisions.
+
+What is kept between calls, at most: the tree's node arena up to 3 × 2¹⁸
+`Int32`s (3 MB) and its attribute records up to a sixth of that (at least
+2¹⁶ slots); the shared unit buffer (512 KB); the CSS parser's arrays (16K component
+values, 4K declarations) and the comparison's stacks (64K entries); up to 2048 interned names; and
+the compiled config's caches of what it decided per unknown name, up to
+1024 names each. A call that grew a buffer past its kept size drops it
+when it ends.
 
 ## What this design does not fix
 

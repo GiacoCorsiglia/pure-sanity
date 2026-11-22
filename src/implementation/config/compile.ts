@@ -68,6 +68,9 @@ interface SetAttr {
   readonly value: string
 }
 
+/** The most unknown names a cache keeps what it decided for (docs/DESIGN.md, "Memory"): then it starts again, so a flood of distinct names keeps nothing. */
+const KEEP_UNKNOWN = 1024
+
 export class CompiledConfig implements ParserSanitizer {
   readonly comments: boolean
   private readonly c: Config
@@ -106,6 +109,7 @@ export class CompiledConfig implements ParserSanitizer {
     let c = m.get(name)
     if (c === undefined) {
       c = this.newElementCache(name, ens)
+      if (m.size >= KEEP_UNKNOWN) m.clear()
       m.set(name, c)
     }
     return c
@@ -139,6 +143,7 @@ export class CompiledConfig implements ParserSanitizer {
       p = m.get(name)
       if (p === undefined) {
         p = this.pair(name, ans, e.name, e.ens)
+        if (m.size >= KEEP_UNKNOWN) m.clear()
         m.set(name, p)
       }
     }

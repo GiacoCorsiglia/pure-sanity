@@ -10,13 +10,5 @@
   "allocation sanitize extensions / document: comments": {
     "bytes": 173276,
     "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
-  },
-  "allocation sanitize style / messy style": {
-    "bytes": 12888,
-    "reason": "the CSS filter allocates per declaration and component value, about 9–13× the style value"
-  },
-  "allocation sanitize style / large style": {
-    "bytes": 2970452,
-    "reason": "the CSS filter allocates per declaration and component value, about 9–13× the style value"
   }
 }

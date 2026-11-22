@@ -104,6 +104,13 @@ export interface ApiInput {
 /** Where setHTML and sanitize may differ: SPEC's deviations, and the browser's own. */
 export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
   {
+    engines: ['firefox'],
+    reason: 'setHTML does not foster-parent: text or elements misplaced in a <table> end up after it, not before (innerHTML gets it right)',
+    probe: { html: '<table>a', config: undefined, check: 'tree' },
+    maxShare: 0.1,
+    matches: ({ html, check }) => check === 'tree' && /<table/i.test(html),
+  },
+  {
     engines: ['chromium', 'firefox', 'webkit'],
     reason: 'SPEC "Deviations" §1: a <template> for attribute is never emitted; setHTML keeps it',
     probe: { html: '<template for>', config: {}, check: 'tree' },

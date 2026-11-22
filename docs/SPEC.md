@@ -337,7 +337,7 @@ default.
 |---|---|
 | `body` (default) | "in body": ordinary flow content |
 | `td`, `th`, `caption` | exactly like `body` (the spec's "reset the insertion mode" gives "in body" when the context is a cell, and "in caption" differs only while a `<caption>` is open, which as the context it never is) |
-| `html` | "before head": content parses into `<head>` and `<body>`; the output is `<head>…</head><body>…</body>` when the sanitizer keeps both (the safe default does not keep `head`) |
+| `html` | "before head": content parses into `<head>` and `<body>`; the output is `<head>…</head><body>…</body>` when the sanitizer keeps both, as the safe default does |
 | `form` | `body`, but the form element pointer is set, so nested `<form>` start tags are ignored |
 | `table` | "in table" |
 | `tbody`, `thead`, `tfoot` | "in table body" |

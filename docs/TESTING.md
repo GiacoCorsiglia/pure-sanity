@@ -12,7 +12,7 @@ The tests are written from SPEC.md and the declarations in
 never from an implementation. Any implementation that meets them passes
 without touching a test. Speed, memory and complexity (including SPEC's
 claims that patterns match in linear time and that the node budget bounds
-processing time) are measured separately (`bench/`, [`GATES.md`](GATES.md)).
+processing time) are measured separately (`bench/`, [`BENCHMARKING.md`](BENCHMARKING.md)).
 
 Sanitizers fail when their parser disagrees with the browser that later
 renders the output (mutation XSS). So parser conformance comes first, and
@@ -506,7 +506,7 @@ different major version is reported.
 | `oracles` | Every pull request and push to `main`; nightly | The oracles in all three browsers. Fixed seeds and small budgets on pull requests; random seeds (printed) and large budgets nightly |
 | `properties-nightly` | Nightly | The properties with a random seed (printed) and more runs |
 | `suites-latest` | Nightly | The conformance layer against each suite's latest commit; reports to the job summary, fails only if it can't run |
-| `gates` | Every pull request and push to `main` | The benchmark gates (`GATES.md`), until the benchmarking rewrite replaces them (they import the proof of concept's internals) |
+| `gates`, `bench-diff`, `bench-nightly`, `bench-reference` | See [`BENCHMARKING.md`](BENCHMARKING.md), "CI" | The benchmark gates and reports |
 
 - The fetched suites are cached, keyed on the hash of `test/suites.json`,
   so a run downloads them only when the pins change.

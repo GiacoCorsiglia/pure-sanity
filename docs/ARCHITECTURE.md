@@ -10,7 +10,7 @@ How pure-sanity is built and why: design, implementation constraints,
 history, findings and numbers. It is not normative for behavior: what the
 library does is [`SPEC.md`](SPEC.md) with [`src/interfaces/public.ts`](../src/interfaces/public.ts),
 which win where this file restates them differently; how we know it works
-is [`TESTING.md`](TESTING.md) and [`GATES.md`](GATES.md);
+is [`TESTING.md`](TESTING.md) and [`BENCHMARKING.md`](BENCHMARKING.md);
 deferred decisions are [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md).
 
 **Rewriting.** A rewrite (for concision, or of any part) builds what
@@ -18,7 +18,7 @@ SPEC.md describes, behind `src/interfaces/public.ts` unchanged (byte for byte: t
 implementation imports its public types from it, `src/index.ts` keeps its
 compile-time conformance check, `dist/index.d.ts` stays generated from it
 alone), under the constraints in "Design principles" below, with every
-gate in GATES.md green. Read the specs (whatwg/html at `de953a7`, CSS
+gate in BENCHMARKING.md green. Read the specs (whatwg/html at `de953a7`, CSS
 Syntax 3), not the old code; the component sections say what each part
 must do and what was learned building it. Phase 5b, profiling and fast
 paths (section 5; tokenizer per-token cost; arena packing), comes after
@@ -70,7 +70,7 @@ speed. These are goals to measure against, not promises.
 6. **Exactness first; correctness gates speed.** Every optimization must
    keep the WPT ratchet green and survive the browser oracle. Never trade
    conformance for speed or brevity: a "simplification" that changes any
-   gate result (GATES.md) is a bug.
+   gate result (BENCHMARKING.md) is a bug.
 7. **Struct-of-arrays arena.** A node is an index into typed arrays
    (section 2, "Arena layout"); reparenting is integer writes; ≤ ~48 B per
    node; strings are ranges into the input or the side buffer; attribute
@@ -2078,8 +2078,8 @@ what they return.
 ## Verification
 
 The gates, what each proves, what CI runs and the known-failure lists are
-in [`GATES.md`](GATES.md). This section holds how the gates measure and
-what the oracles found.
+in [`BENCHMARKING.md`](BENCHMARKING.md). This section holds how the proof
+of concept's gates measure and what the oracles found.
 
 ### Speed and complexity gates
 

@@ -492,7 +492,8 @@ may filter, and a probe: one input it covers, on which the browser
 disagrees with us (`pnpm oracle:probe` shows the two trees). Every run
 checks each probe: the predicate must cover it and the browser must still
 disagree, so a deviation the browser has fixed fails the run and is
-removed. A predicate that filters more than its share fails the run, so a
+removed. SPEC's own deviations (marked `spec`) stay until SPEC changes, so
+only their predicate is checked against the probe. A predicate that filters more than its share fails the run, so a
 broad filter can't hide a whole feature. One that filters nothing doesn't
 fail: some match one input in a thousand, which a random seed would turn
 into a flaky failure, and the probe already shows the predicate covers a
@@ -504,7 +505,8 @@ The execution oracle's control counts are recorded per engine in
 oracles run in every browser `ORACLE_BROWSERS` names (comma-separated,
 default all three), with the seed `FC_SEED` and the runs `FC_RUNS`, as the
 properties do. Findings (input, seed, engine, minimized case) are written
-to `oracles/findings/` and uploaded by CI.
+to `oracles/findings/` and uploaded by CI. `ORACLE_SURVEY=<n>` runs n
+seeds and reports every finding, to calibrate a new browser in one run.
 
 ## Baselines
 

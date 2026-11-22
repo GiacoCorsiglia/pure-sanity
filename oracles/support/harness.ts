@@ -110,6 +110,7 @@ export function useBrowsers(options: { pkg?: boolean } = {}): () => OraclePage[]
     for (const engine of ENGINES) {
       const browser = await LAUNCHERS[engine].launch()
       open.push({ engine, browser, page: await freshPage(browser, engine, options), version: browser.version() })
+      console.log(`# ${engine} ${browser.version()}`)
     }
   })
   after(async () => {
@@ -136,6 +137,13 @@ export interface Deviation<I> {
   reason: string
   /** An input it covers, on which the browser disagrees with us (`pnpm oracle:probe`). */
   probe: I
+  /**
+   * One of SPEC's own deviations, not the browser's: it stays until SPEC
+   * changes, and some builds of a browser agree with us on the probe
+   * (Chromium's setHTML keeps processing instructions in some builds and not
+   * others), so only the predicate's covering it is checked.
+   */
+  spec?: true
   maxShare: number
   matches(input: I): boolean
 }
@@ -164,7 +172,7 @@ export class Deviations<I> {
   async confirmProbes(engine: Engine, differs: (input: I) => Promise<boolean>): Promise<void> {
     for (const d of this.#list.filter((d) => d.engines.includes(engine))) {
       assert.ok(d.matches(d.probe), `${this.#name}: a probe its own predicate doesn't cover: ${d.reason}`)
-      assert.ok(await differs(d.probe), `${this.#name}: ${engine} now agrees on the probe ${JSON.stringify(d.probe)}: the deviation is fixed, remove it: ${d.reason}`)
+      if (!d.spec) assert.ok(await differs(d.probe), `${this.#name}: ${engine} now agrees on the probe ${JSON.stringify(d.probe)}: the deviation is fixed, remove it: ${d.reason}`)
     }
   }
 
@@ -188,24 +196,31 @@ export class Deviations<I> {
 /**
  * Runs an async property with the oracle's seed and budget. On failure it
  * writes a finding to oracles/findings/ (input, seed, engine, minimized
- * case) and fails with it.
+ * case) and fails with it. With `ORACLE_SURVEY=<n>` it runs n seeds (the
+ * seed and the next n-1) and fails with every finding, so one CI run shows
+ * many deviations at once.
  */
 export async function check<T>(name: string, engine: Engine, arbitrary: fc.Arbitrary<T>, predicate: (input: T) => Promise<void>, runs: number): Promise<void> {
-  const result = await fc.check(fc.asyncProperty(arbitrary, predicate), { seed: SEED, numRuns: budget(runs) })
-  if (!result.failed) {
-    assert.ok(result.numRuns > 0, `${name}: ${engine} checked no inputs`)
-    return
+  const survey = Number(process.env.ORACLE_SURVEY ?? 1)
+  const failures: string[] = []
+  for (let attempt = 0; attempt < survey; attempt++) {
+    const result = await fc.check(fc.asyncProperty(arbitrary, predicate), { seed: SEED + attempt, numRuns: budget(runs) })
+    if (!result.failed) {
+      assert.ok(result.numRuns > 0, `${name}: ${engine} checked no inputs`)
+      continue
+    }
+    const finding = {
+      oracle: name,
+      engine,
+      seed: result.seed,
+      path: result.counterexamplePath,
+      minimized: result.counterexample,
+      error: String((result.errorInstance as Error | undefined)?.message ?? result.errorInstance),
+    }
+    const dir = join(root, 'oracles', 'findings')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, `${name}-${engine}-${result.seed}.json`), `${JSON.stringify(finding, null, 2)}\n`)
+    failures.push(`${finding.error}\nminimized: ${JSON.stringify(finding.minimized)}\nseed ${finding.seed}, path ${finding.path}`)
   }
-  const finding = {
-    oracle: name,
-    engine,
-    seed: result.seed,
-    path: result.counterexamplePath,
-    minimized: result.counterexample,
-    error: String((result.errorInstance as Error | undefined)?.message ?? result.errorInstance),
-  }
-  const dir = join(root, 'oracles', 'findings')
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, `${name}-${engine}-${result.seed}.json`), `${JSON.stringify(finding, null, 2)}\n`)
-  assert.fail(`${name} (${engine}): ${finding.error}\nminimized: ${JSON.stringify(finding.minimized)}\nseed ${finding.seed}, path ${finding.path}`)
+  if (failures.length) assert.fail(`${name} (${engine}): ${failures.join('\n\n')}`)
 }

@@ -12,6 +12,13 @@ export interface TreeInput {
 
 export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
   {
+    engines: ['firefox', 'webkit'],
+    reason: 'no processing instructions yet: <?…> is a bogus comment, as before the spec added them',
+    probe: { html: '<?pi x?>', context: 'body' },
+    maxShare: 0.1,
+    matches: ({ html }) => html.includes('<?'),
+  },
+  {
     engines: ['chromium'],
     reason: 'a U+0000 right after a < in text becomes U+FFFD; the data state emits it as U+0000, which "in body" ignores',
     probe: { html: 'a<\0b', context: 'body' },
@@ -76,9 +83,18 @@ export interface ApiInput {
 /** Where setHTML and sanitize may differ: SPEC's deviations, and the browser's own. */
 export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
   {
+    engines: ['chromium', 'firefox', 'webkit'],
+    reason: 'SPEC "Deviations" §2: processing instructions are never output (the processingInstructions keys have no effect); setHTML keeps them',
+    probe: { html: '<?pi x?>', config: {}, check: 'tree' },
+    spec: true,
+    maxShare: 0.1,
+    matches: ({ html, check }) => check === 'tree' && html.includes('<?'),
+  },
+  {
     engines: ['chromium'],
     reason: 'SPEC "Deviations" §2 parses with scripting on (noscript content is raw text, kept only without <, & or CR); setHTML parses with scripting off',
     probe: { html: '<noscript>&#x0;', config: {}, check: 'tree' },
+    spec: true,
     maxShare: 0.05,
     matches: ({ html, check }) => check === 'tree' && /<noscript/i.test(html),
   },
@@ -86,6 +102,7 @@ export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
     engines: ['chromium', 'firefox', 'webkit'],
     reason: 'SPEC "Deviations" §1 (serializer rules): raw text containing </ or <!-- is dropped, since it is written verbatim; the DOM keeps it',
     probe: { html: '<noembed></svg>', config: {}, check: 'tree' },
+    spec: true,
     maxShare: 0.1,
     matches: ({ html, check }) => check === 'tree' && /<(style|xmp|iframe|noembed|noframes|plaintext)/i.test(html) && /<\/|<!--/.test(html),
   },
@@ -93,6 +110,7 @@ export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
     engines: ['chromium', 'firefox', 'webkit'],
     reason: 'SPEC "Deviations" §2: <selectedcontent> is written empty (the parser refills it); setHTML keeps its children',
     probe: { html: '<selectedcontent>a', config: {}, check: 'tree' },
+    spec: true,
     maxShare: 0.05,
     matches: ({ html, check }) => check === 'tree' && /<selectedcontent/i.test(html),
   },

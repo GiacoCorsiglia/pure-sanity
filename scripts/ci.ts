@@ -56,6 +56,7 @@ const JOBS: Record<string, () => void> = {
     run(process.execPath, '--test', 'test/properties/*.test.ts')
   },
   oracles() {
+    process.env.ORACLE_SURVEY ??= '8' // TEMPORARY while calibrating Firefox and WebKit on this PR's CI
     oracles()
   },
   'oracles-nightly'() {

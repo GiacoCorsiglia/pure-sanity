@@ -30,32 +30,34 @@ type W = Window & {
   __ps: { sanitize(h: string, o?: object): string; Sanitizer: new (c?: object) => object }
 }
 
-test('setHTML and sanitize agree; the package recognizes the native Sanitizer', async () => {
+test('setHTML and sanitize agree; the package recognizes the native Sanitizer', async (t) => {
   let engines = 0
   for (const { engine, page } of pages()) {
-    if (!(await page.evaluate(() => typeof (Element.prototype as Partial<SetHtml>).setHTML === 'function' && typeof Sanitizer === 'function'))) continue
-    engines++
-    const theirs = (html: string, config: SanitizerConfig | undefined): Promise<string> =>
-      page.evaluate(([h, c]) => {
-        const div = document.createElement('div') as HTMLDivElement & SetHtml
-        div.setHTML(h, c === null ? {} : { sanitizer: c as never })
-        return (window as unknown as W).__dump(div.childNodes)
-      }, [html, config ?? null] as [string, SanitizerConfig | null])
-    const ours = (html: string, config: SanitizerConfig | undefined): string => parseHtmlFragment(sanitize(html, { sanitizer: config }), 'body', { scripting: true })
+    await t.test(engine, async () => {
+      if (!(await page.evaluate(() => typeof (Element.prototype as Partial<SetHtml>).setHTML === 'function' && typeof Sanitizer === 'function'))) return
+      engines++
+      const theirs = (html: string, config: SanitizerConfig | undefined): Promise<string> =>
+        page.evaluate(([h, c]) => {
+          const div = document.createElement('div') as HTMLDivElement & SetHtml
+          div.setHTML(h, c === null ? {} : { sanitizer: c as never })
+          return (window as unknown as W).__dump(div.childNodes)
+        }, [html, config ?? null] as [string, SanitizerConfig | null])
+      const ours = (html: string, config: SanitizerConfig | undefined): string => parseHtmlFragment(sanitize(html, { sanitizer: config }), 'body', { scripting: true })
 
-    await deviations.confirmProbes(engine, async ({ html, config }) => (await theirs(html, config)) !== ours(html, config))
-    await check('sanitizer-api', engine, fc.record({ html: htmlArbitrary, config: plain }), async ({ html, config }) => {
-      // The package in the page: a native Sanitizer reads as the package's own Sanitizer built from the same
-      // config (not as the dictionary, which takes the restrictive defaults: SPEC "sanitize and sanitizeUnsafe").
-      const [viaNative, viaOwn] = await page.evaluate(([h, c]) => {
-        const ps = (window as unknown as W).__ps
-        const build = <S>(S: new (c?: never) => S): S => (c === null ? new S() : new S(c as never))
-        return [ps.sanitize(h, { sanitizer: build(Sanitizer) }), ps.sanitize(h, { sanitizer: build(ps.Sanitizer) })]
-      }, [html, config ?? null] as [string, SanitizerConfig | null])
-      if (!deviations.covers(engine, { html, config, check: 'native' })) assert.equal(viaNative, viaOwn, "a native Sanitizer reads as the package's Sanitizer built from the same config")
-      if (deviations.covers(engine, { html, config, check: 'tree' })) return
-      assert.equal(await theirs(html, config), ours(html, config))
-    }, 300)
+      await deviations.confirmProbes(engine, async ({ html, config }) => (await theirs(html, config)) !== ours(html, config))
+      await check('sanitizer-api', engine, fc.record({ html: htmlArbitrary, config: plain }), async ({ html, config }) => {
+        // The package in the page: a native Sanitizer reads as the package's own Sanitizer built from the same
+        // config (not as the dictionary, which takes the restrictive defaults: SPEC "sanitize and sanitizeUnsafe").
+        const [viaNative, viaOwn] = await page.evaluate(([h, c]) => {
+          const ps = (window as unknown as W).__ps
+          const build = <S>(S: new (c?: never) => S): S => (c === null ? new S() : new S(c as never))
+          return [ps.sanitize(h, { sanitizer: build(Sanitizer) }), ps.sanitize(h, { sanitizer: build(ps.Sanitizer) })]
+        }, [html, config ?? null] as [string, SanitizerConfig | null])
+        if (!deviations.covers(engine, { html, config, check: 'native' })) assert.equal(viaNative, viaOwn, "a native Sanitizer reads as the package's Sanitizer built from the same config")
+        if (deviations.covers(engine, { html, config, check: 'tree' })) return
+        assert.equal(await theirs(html, config), ours(html, config))
+      }, 300)
+    })
   }
   assert.ok(engines > 0, 'no browser ships the Sanitizer API: the oracle checked nothing')
 })

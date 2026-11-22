@@ -20,7 +20,12 @@ import { callsFor, SAMPLES, timePerCall } from './calibration.ts'
 import { speedCases, type PublicApi } from './cases.ts'
 import { flatten, ROOT, table, writeResults } from './support.ts'
 
+// Lets `--json` be given with or without a path.
+const argv = process.argv.slice(2)
+const j = argv.indexOf('--json')
+if (j >= 0 && (j === argv.length - 1 || argv[j + 1]!.startsWith('--'))) argv.splice(j + 1, 0, '')
 const { values: opts } = parseArgs({
+  args: argv,
   options: {
     base: { type: 'string', default: process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : 'main' },
     repeats: { type: 'string', default: '1' },

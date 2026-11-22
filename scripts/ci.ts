@@ -9,6 +9,7 @@
 //   node scripts/ci.ts bench-nightly         the library comparison and the full memory report, to bench/results/
 //   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 
 function run(cmd: string, ...args: string[]): void {
   console.log(`\n$ ${[cmd, ...args].join(' ')}`)
@@ -53,6 +54,8 @@ const JOBS: Record<string, () => void> = {
   'bench-reference'() {
     run(process.execPath, 'bench/run.ts', '--check', '--update-baseline', '--json')
     run(process.execPath, 'scripts/bench-impl.ts', '--json', 'bench/results/impl')
+    // Also in the log, so they can be committed without downloading the artifact.
+    for (const f of ['bench/speed-baseline.json', 'bench/size-baseline.json']) console.log(`\n${f}:\n${readFileSync(f, 'utf8')}`)
   },
 }
 

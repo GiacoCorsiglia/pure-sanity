@@ -1,7 +1,11 @@
 // What CI runs, so every job can be run locally the same way
 // (docs/TESTING.md and docs/BENCHMARKING.md, "CI"). The workflow only sets up
 // Node and pnpm and calls `node scripts/ci.ts <job>`.
-//   node scripts/ci.ts check     typecheck, build, test
+//   node scripts/ci.ts check            typecheck, build, test
+//   node scripts/ci.ts gates            build, every benchmark gate (pnpm bench --check)
+//   node scripts/ci.ts bench-diff       head vs base speed report; never fails on a slowdown
+//   node scripts/ci.ts bench-nightly    the library comparison and the full memory report, to bench/results/
+//   node scripts/ci.ts bench-reference  re-measure the references (bench/*-baseline.json) on this machine
 import { spawnSync } from 'node:child_process'
 
 function run(cmd: string, ...args: string[]): void {
@@ -10,11 +14,31 @@ function run(cmd: string, ...args: string[]): void {
   if (r.status !== 0) process.exit(r.status ?? 1)
 }
 
+// Gates that only report during the rewrite (docs/BENCHMARKING.md, "The
+// rewrite"): empty until M0, then every gate but the parser complexity
+// cases (from M2), and empty again at M5b.
+const REPORT_ONLY: string[] = []
+
 const JOBS: Record<string, () => void> = {
   check() {
     run('pnpm', 'typecheck')
     run('pnpm', 'build')
     run(process.execPath, 'scripts/test.ts')
+  },
+  gates() {
+    run(process.execPath, 'bench/run.ts', '--check', '--json', ...(REPORT_ONLY.length ? ['--report-only', REPORT_ONLY.join(',')] : []))
+  },
+  'bench-diff'() {
+    run(process.execPath, 'bench/diff.ts', '--json')
+  },
+  'bench-nightly'() {
+    run('pnpm', 'build')
+    run(process.execPath, 'bench/compare.ts', '--json')
+    run(process.execPath, 'bench/run.ts', '--gates', 'memory', '--json')
+  },
+  'bench-reference'() {
+    run(process.execPath, 'bench/run.ts', '--check', '--update-baseline', '--json')
+    run(process.execPath, 'scripts/bench-impl.ts', '--json', 'bench/results/impl')
   },
 }
 

@@ -6,6 +6,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * *' # nightly
   workflow_dispatch:
 
 permissions:
@@ -17,6 +19,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
     steps:
@@ -33,8 +36,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/ci.ts check
 
-  # The proof of concept's benchmark gates, until the benchmarks are rebuilt.
   gates:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
     steps:
@@ -44,8 +47,59 @@ jobs:
         with:
           node-version: 22.22.0
           cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: .cache/bench
+          key: bench-documents-${{ hashFiles('bench/documents.json') }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm bench:memory --check
-      - run: pnpm bench --check
-      - run: pnpm bench:complexity --check
+      - run: node scripts/ci.ts gates
+
+  bench-diff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # backstop only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base commit, checked out beside head
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: .cache/bench
+          key: bench-documents-${{ hashFiles('bench/documents.json') }}
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ci.ts bench-diff
+
+  # bench-nightly on the schedule, bench-reference by hand (workflow_dispatch);
+  # both upload bench/results/ and the reference files as an artifact.
+  bench-scheduled:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    env:
+      JOB: ${{ github.event_name == 'schedule' && 'bench-nightly' || 'bench-reference' }}
+    name: ${{ github.event_name == 'schedule' && 'bench-nightly' || 'bench-reference' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # backstop only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: .cache/bench
+          key: bench-documents-${{ hashFiles('bench/documents.json') }}
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ci.ts $JOB
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ env.JOB }}
+          path: |
+            bench/results/
+            bench/*-baseline.json

@@ -8,7 +8,7 @@
 // from the current results, keeping existing categories and giving new
 // entries the category `unclassified`, which the meta tests reject.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { after } from 'node:test'
 import { join } from 'node:path'
 import { repoRoot } from './suites.ts'
@@ -82,6 +82,9 @@ export class Baseline {
     if (WRITE) {
       const cases: Record<string, BaselineEntry> = {}
       for (const id of Object.keys(this.failing).sort()) cases[id] = this.failing[id]!
+      const path = join(baselinesDir, `${this.name}.json`)
+      // Nothing fails: no file.
+      if (Object.keys(cases).length === 0) return rmSync(path, { force: true })
       const out: BaselineFile = nodeSensitive ? { node: process.versions.node.split('.')[0]!, cases } : { cases }
       writeFileSync(join(baselinesDir, `${this.name}.json`), `${JSON.stringify(out, null, 2)}\n`)
       return

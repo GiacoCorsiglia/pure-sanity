@@ -113,12 +113,12 @@ next call. Nothing per token is allocated.
 
 | Type | Fields |
 |---|---|
-| `CHARS` | a run: `start`, `end` in the input when verbatim; else the run is in the tokenizer's decode buffer (`decoded = true`). `wsPrefix`: how many leading code units are ASCII whitespace, computed on demand. NUL runs are their own run, so the tree builder's NUL rules don't scan. |
-| `START_TAG` | `nameId`, `selfClosing`, and the attributes in an `Int32Array` of records `(attrId, valueStart, valueEnd, flags)`, `attrCount` of them, duplicates already dropped (first wins, as the spec says). Values are input ranges, or decode-buffer ranges when `flags` says so. |
+| `CHARS` | a run: `start`, `end` in the input when verbatim (`text` is null); else `text`, a decoded string (one character reference, or U+FFFD for a NUL outside the data state). `nul`: the run is U+0000s in the data state, their own run, so the tree builder's NUL rules don't scan. |
+| `START_TAG` | `nameId`, `selfClosing`, and the attributes in an `Int32Array` of records `(attrId, valueStart, valueEnd, decoded)`, `attrCount` of them, duplicates already dropped (first wins, as the spec says). A value is an input range, or, when `decoded` is nonzero, the string `attrValues[decoded - 1]`. |
 | `END_TAG` | `nameId` (attributes and the self-closing flag are parsed and discarded) |
-| `COMMENT` | `start`, `end`, `decoded` |
-| `DOCTYPE` | name, public id and system id as ranges (or absent), `forceQuirks` |
-| `PI` | target and data ranges (SPEC parses processing instructions) |
+| `COMMENT` | `start`, `end`, or `text` when the data held a NUL |
+| `DOCTYPE` | name, public id and system id as strings (or null), `forceQuirks` |
+| `PI` | `piTarget`, and the data as `start`, `end` (SPEC parses processing instructions) |
 | `EOF` | none |
 
 The tree builder sets the tokenizer's state (RCDATA, RAWTEXT, script
@@ -129,11 +129,19 @@ generation-stamped table by attribute id, so the check is O(1) per
 attribute and the table never needs clearing; it is the 100k-attribute
 flood's only per-attribute state, and it shrinks after a large input.
 
-Input preprocessing (CR, CRLF, NUL) is folded into scanning: a verbatim
-range is only verbatim when it holds no CR, and a run that needs
-normalization is decoded into the buffer. Named character references
-use a generated compact trie over `scripts/data/entities.json`. Parse
-errors are not reported.
+Input preprocessing normalizes CR and CRLF to LF up front, in one pass
+and only when the input holds a CR, so every range is a range of the
+normalized input. (M1 measured this against folding it into scanning, as
+the proof of concept did: the up-front pass was faster on the messy
+corpus case, which has CRLFs, and costs nothing on input without CR.) A
+NUL becomes U+FFFD where the spec says, as a decoded run. Decoded runs
+and values are strings, not ranges of a decode buffer: they are short
+(a reference's value), and the tree builder copies what it keeps. Text
+scans find the next "<", "&" and NUL with `indexOf`, each position cached
+until passed, so no input is scanned twice. Named character references
+use a trie over `scripts/data/entities.json`, generated as two strings by
+`scripts/gen-entities.ts` and built on first use. Parse errors are not
+reported.
 
 ## Tree representation
 

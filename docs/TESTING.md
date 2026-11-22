@@ -586,8 +586,9 @@ keep CI meaningful meanwhile; both are deleted at M6.
   and gates that test and everything under it. `scripts/test.ts` runs
   every test, prints a pass and fail count per file (and writes it to the
   job summary), and fails only on a gated test, on a problem ("Principles"
-  5) in a file with a gated entry, or on an entry that matches no test
-  that ran (renamed, or a typo). The `check`, `package-oldest-node`,
+  5, or a failure outside any test, such as an `after()` hook) in a file
+  the list gates whole, or on an entry that matches no test that ran
+  (renamed, a typo, or a file that failed to load). The `check`, `package-oldest-node`,
   `oracles` and `properties-nightly` jobs all run their files this way.
   Each milestone PR extends the list. Without the file, or with
   `PURE_SANITY_GATE=all`, every test gates, as after M6. While the list is

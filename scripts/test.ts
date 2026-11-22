@@ -87,8 +87,9 @@ export function runTests(args: string[], env: NodeJS.ProcessEnv = process.env, o
     const rel = relative(root, file)
     const report = reports.get(file)
     const contract = rel.startsWith('test/') || rel.startsWith('oracles/')
-    // A file's own problems gate when any of its tests do.
-    const fileGated = gate === undefined || gate.some((e) => e === rel || e.startsWith(`${rel} > `))
+    // A file's own problems (and failures outside its tests, such as an after() hook) gate when the whole file does.
+    // A file with only some tests gated that fails to load runs none of them, which the stale-entry check reports.
+    const fileGated = gate === undefined || gate.includes(rel)
     const fileProblems: string[] = []
     if (contract && !filtered && !report?.ran) fileProblems.push(`${rel}: ran no tests`)
     if (report?.fileFailed) fileProblems.push(`${rel}: failed outside a test (at import?)`)

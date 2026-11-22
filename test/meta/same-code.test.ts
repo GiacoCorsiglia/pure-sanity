@@ -13,7 +13,7 @@
 // parses a single one). The public side is the same inputs through
 // sanitizeUnsafe() and sanitize(), placed where the parser would read them
 // (an RCDATA tokenizer input inside a <textarea>, a CSS input as a style
-// value).
+// value or, under $urls, a presentation attribute's).
 import assert from 'node:assert/strict'
 import { Session } from 'node:inspector/promises'
 import { relative } from 'node:path'
@@ -118,6 +118,7 @@ for (const { html, context } of trees) {
 const styleRule = (properties: string[]) => ({
   sanitizer: { elements: [{ name: 'div', attributes: [{ name: 'style', $value: { type: 'style' as const, properties } }] }] },
 })
+const urlsSet = { sanitizer: { removeElements: [], $urls: {} } }
 for (const input of css) {
   for (const parse of [parseCssComponentValueList, parseCssDeclarationList]) {
     await on(parserSide, () => parse(input))
@@ -128,6 +129,10 @@ for (const input of css) {
     await on(publicSide, () => sanitize(`<div style="${v}"></div>`, styleRule(['--x', 'color', 'background', 'width'])))
   }
   await on(publicSide, () => sanitize(`<div style="${attr}"></div>`, styleRule(['color'])))
+  // Written with numeric references, the value is read through them when used.
+  await on(publicSide, () => sanitize(`<div style="${input.replace(/&/g, '&#38;').replace(/"/g, '&#34;')}"></div>`, styleRule(['color'])))
+  // A presentation attribute under $urls is a list of component values.
+  await on(publicSide, () => sanitize(`<svg><path fill="${attr}"></path></svg>`, urlsSet))
 }
 for (const context of CONTEXTS) await on(publicSide, () => sanitize('<p>x', { context }))
 

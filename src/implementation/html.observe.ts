@@ -1,6 +1,7 @@
 // The parser interface's HTML functions (../interfaces/parser.ts): the
 // tokenizer's tokens in the html5lib format. Test-only (docs/TESTING.md,
 // "The parser interface"); the product never imports this module.
+import { decodeText } from './html/canon.ts'
 import type { HtmlContext, HtmlToken, HtmlTokenizerState } from '../interfaces/parser.ts'
 import {
   ATTR_STRIDE as TOK_ATTR_STRIDE, CDATA_SECTION, CHARS, COMMENT, DATA, DOCTYPE, END_TAG, EOF, PI, PLAINTEXT, RAWTEXT, RCDATA, SCRIPT_DATA, START_TAG, Tokenizer,
@@ -121,13 +122,13 @@ export function dump(t: Tree, root = t.root): string {
         break
       }
       case K_COMMENT:
-        lines.push(`${pad}<!-- ${t.data(n)} -->`)
+        lines.push(`${pad}<!-- ${text(t, n)} -->`)
         break
       case K_PI:
         lines.push(`${pad}<?${t.strs[t.d0(n)]} ${t.strs[t.d0(n) + 1]}?>`)
         break
       case TEXT:
-        lines.push(`${pad}"${t.data(n)}"`)
+        lines.push(`${pad}"${text(t, n)}"`)
         break
       case ELEMENT: {
         const ns = t.ns(n)
@@ -146,4 +147,10 @@ export function dump(t: Tree, root = t.root): string {
     }
   }
   return lines.join('\n')
+}
+
+/** A text, comment or processing instruction node's data, decoded. */
+function text(t: Tree, n: number): string {
+  const s = t.dataSrc(n)
+  return t.dataRaw(n) ? decodeText(s, t.dataFrom(n), t.dataTo(n)) : s.slice(t.dataFrom(n), t.dataTo(n))
 }

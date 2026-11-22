@@ -31,7 +31,7 @@ including the CSS tokenizer, parser and filter and the config code
 
 The gates constrain the design more than it looks:
 
-- **Allocation ≤ 2 × output + 4 KB per call** rules out a tree of JS
+- **Allocation ≤ 2 × output + 4 KB per call** (2.5 × for a two-byte output, decided on PR #30) rules out a tree of JS
   objects, per-token objects and per-node strings. In practice it
   requires a tree in reusable typed arrays, or something equivalent.
   FINDINGS §7's arena is one answer, and the layout is open. Step 4

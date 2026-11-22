@@ -29,14 +29,15 @@ const contexts = new Map<string, Context>(CONTEXT_NAMES.map((n) => [n, { id: T[n
 /** The verified output for `html` in context `name` (a CONTEXT_NAMES entry), filtered by `san` (null: none). */
 export function run(html: string, name: string, san: ParserSanitizer | null): string {
   main ??= new TreeBuilder()
-  check ??= new TreeBuilder()
+  // The reparse keeps less between calls: the memory budget covers both (docs/FINDINGS.md §6).
+  check ??= new TreeBuilder(1 << 18)
   const ctx = contexts.get(name)!
   let input = html
   try {
     for (let pass = 0; pass < PASSES; pass++) {
       const t = main.parseFragment(input, NS_HTML, name, { scripting: true, sanitizer: san })
-      const { html: out, plain } = serializer.serialize(t, ctx)
-      if (plain) return out
+      const out = serializer.serialize(t, ctx)
+      if (serializer.plain) return out
       // A pass that returns its input unchanged after a mismatch would repeat it.
       if (pass > 0 && out === input) return ''
       const r = check.parseFragment(out, NS_HTML, name, { scripting: true })

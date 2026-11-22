@@ -71,7 +71,7 @@ the parser does (see "Complexity").
 |---|---|---|
 | Speed | `sanitize()`, `sanitizeUnsafe()` | Each case's calibrated score ≤ 2 × its reference in `bench/speed-baseline.json` |
 | Complexity | `sanitize()`, `parseHtmlFragment()` | Each hostile case scales linearly (exponent ≤ 1.4), except the cases listed in `bench/complexity-known.json`, which must still be super-linear (≥ 1.7) |
-| Allocation | `sanitize()` | Bytes allocated per call ≤ 2 × output length + 4 KB, on every corpus case, except the cases listed in `bench/memory-known.json`, which must still exceed it |
+| Allocation | `sanitize()` | Bytes allocated per call ≤ 2 × output length + 4 KB (2.5 × when the output is a two-byte string), on every corpus case, except the cases listed in `bench/memory-known.json`, which must still exceed it |
 | Leaks | `sanitize()` | Heap growth after a full GC, JIT code excluded, ≤ 256 KB from the first quarter to the end of up to 100,000 varied calls |
 | Retained memory | `sanitize()`, `dist/` | Heap retained after a large or adversarial call and a full GC ≤ 6 MB + 256 KB; the same bound on the heap kept after importing `dist/index.js`, one call and a full GC |
 | Bundle size | `dist/index.js` | Minified + gzipped size ≤ 1.05 × the reference in `bench/size-baseline.json` |

@@ -1,46 +1,6 @@
 {
-  "</h2> (no heading) under N <div> / sanitize": {
-    "exponent": 2,
-    "reason": "has an element in scope (h1–h6) walks the whole stack"
-  },
-  "</x> under N <span> / sanitize": {
-    "exponent": 2.3,
-    "reason": "\"any other end tag\" walks past non-special elements to the bottom of the stack"
-  },
-  "Noah's Ark: N distinct <b> / sanitize": {
-    "exponent": 1.95,
-    "reason": "the Noah's Ark clause scans the whole list of active formatting elements on every push"
-  },
-  "</x> in SVG under N <g> / sanitize": {
-    "exponent": 2,
-    "reason": "foreign content's end tag loop walks the whole stack"
-  },
-  "<p></p> under <p><button> and N <div> / sanitize": {
-    "exponent": 2.01,
-    "reason": "\"has a p in button scope\" walks the N <div>s to the <button> (the p below it is counted, so the count shortcut fails)"
-  },
-  "<li></li> under <li><ul> and N <div> / sanitize": {
-    "exponent": 1.93,
-    "reason": "the <li> start tag's loop walks past <div> (excepted from its stop set) to the <ul>"
-  },
-  "<table></table> under N <div> / sanitize": {
-    "exponent": 2.38,
-    "reason": "\"reset the insertion mode appropriately\" after </table> walks the whole stack"
-  },
   "reconstruction: N <b c=i> reopened in N <div>s (inherent) / parseHtmlFragment": {
     "exponent": 2.6,
     "reason": "inherent to the spec (R10): each <div>x reconstructs all N formatting elements, so the tree has N² nodes (browsers too) and its dump N³ characters; the parser interface has no node budget"
-  },
-  "config: new Sanitizer with N elements and attributes, then first use / new Sanitizer + first use": {
-    "exponent": 2.95,
-    "reason": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.9–2.7"
-  },
-  "config: dictionary with N elements and attributes / sanitize (dictionary)": {
-    "exponent": 3,
-    "reason": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.8–3.1"
-  },
-  "<option> under <select> and N <div> / sanitize": {
-    "exponent": 2.16,
-    "reason": "each inserted option walks its ancestors to find its select (R7), when sanitizing too"
   }
 }

@@ -34,7 +34,8 @@ function roundTrip(html: string, context: string, san: CompiledConfig | null): {
   const ctx = { id: T[context.toUpperCase()]! }
   try {
     const t = a.parseFragment(html, NS_HTML, context, { scripting: true, sanitizer: san })
-    const { html: out, plain } = serializer.serialize(t, ctx)
+    const out = serializer.serialize(t, ctx)
+    const plain = serializer.plain
     const r = b.parseFragment(out, NS_HTML, context, { scripting: true })
     return { out, plain, same: comparer.equal(t, ctx, r) }
   } finally {
@@ -45,7 +46,7 @@ function roundTrip(html: string, context: string, san: CompiledConfig | null): {
 
 const TAGS = [
   'p', 'div', 'li', 'ul', 'ol', 'dd', 'dt', 'dl', 'h1', 'h2', 'a', 'b', 'i', 'nobr', 'button', 'form', 'object', 'marquee', 'pre', 'listing',
-  'span', 'hr', 'br', 'img', 'input', 'address', 'section', 'x-y', 'font', 'param', 'blockquote', 'center', 'table', 'tr', 'td', 'select', 'option',
+  'span', 'hr', 'br', 'img', 'input', 'address', 'section', 'x-y', 'font', 'param', 'blockquote', 'center', 'table', 'tr', 'td', 'select', 'option', 'title',
 ]
 const blockArbitrary = fc
   .array(

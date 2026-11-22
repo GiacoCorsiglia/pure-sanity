@@ -34,7 +34,13 @@ const lower = ([name, value, important]: Decl): Decl => [name.startsWith('--') ?
  * whitespace collapse to one space").
  */
 const collapse = (v: CssJson): CssJson =>
-  Array.isArray(v) ? v.filter((x, i) => !(x === ' ' && v[i - 1] === ' ')).map(collapse) : v
+  Array.isArray(v) ? v.filter((x, i) => !(x === ' ' && v[i - 1] === ' ') && !isEofNote(x)).map(collapse) : v
+/**
+ * css-parsing-tests' note after a string or URL closed by the end of input:
+ * a parse error, not a token, so invariant 1 doesn't compare it (the output
+ * closes the string).
+ */
+const isEofNote = (x: CssJson): boolean => Array.isArray(x) && x[0] === 'error' && (x[1] === 'eof-in-string' || x[1] === 'eof-in-url')
 const same = (d: Decl): string => JSON.stringify([d[0], collapse(d[1]), d[2]])
 
 const configs = fc.constantFrom<[string, SanitizerConfig]>(['rule', rule(true)], ['rule without !important', rule(false)], ['$urls', urlsOnly])

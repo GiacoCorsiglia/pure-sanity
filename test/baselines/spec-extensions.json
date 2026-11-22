@@ -1,9 +1,3 @@
 {
-  "cases": {
-    "Extensions > $urls: a URL policy > where it applies: style and the SVG presentation attributes that take url()": {
-      "category": "proof-of-concept bug",
-      "output": "AssertionError: Expected values to be strictly equal:\n+ actual - expected\n\n+ '<svg><rect fill=\"red; x: y\"></rect></svg>'\n- '<svg><rect></rect></svg>'\n             ^\n",
-      "reason": "a presentation attribute holding `;` is kept; SPEC removes it"
-    }
-  }
+  "cases": {}
 }

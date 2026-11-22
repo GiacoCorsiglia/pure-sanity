@@ -1,8 +1,9 @@
-// NameTable: ids for known names are fixed, other names are interned per
-// parse and forgotten by reset(), and lookups by input range fold case.
+// NameTable: ids for known names are fixed, other names are interned and
+// kept across reset() up to KEEP_INTERNED, and lookups by input range fold
+// case.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { hashStep, hashString, NameTable, nameUnit } from './table.ts'
+import { hashStep, hashString, KEEP_INTERNED, NameTable, nameUnit } from './table.ts'
 
 const KNOWN = ['a', 'b', 'div', 'span']
 
@@ -37,11 +38,15 @@ test('a range is looked up lowercased, with U+0000 as U+FFFD', () => {
   assert.equal(idOfRange(t, 'x\0Y'), id)
 })
 
-test('interned names get ids from known up, and reset() forgets them', () => {
+test('interned names get ids from known up; reset() keeps them, up to KEEP_INTERNED', () => {
   const t = new NameTable(KNOWN)
   assert.equal(t.idOfString('custom'), 4)
   assert.equal(idOfRange(t, 'other'), 5)
   assert.equal(idOfRange(t, 'CUSTOM'), 4)
+  t.reset()
+  assert.equal(t.lookupString('custom'), 4)
+  assert.equal(idOfRange(t, 'Other'), 5)
+  for (let i = 0; i < KEEP_INTERNED; i++) t.idOfString(`n${i}`)
   t.reset()
   assert.equal(t.names.length, KNOWN.length)
   assert.equal(t.lookupString('custom'), -1)
@@ -69,6 +74,7 @@ test('names whose hashes collide are told apart, and removing one keeps the othe
   const c = t.idOfString('zz')
   assert.equal(t.lookupString('ab'), 0)
   assert.equal(t.lookupString('bC'), b)
+  for (let i = 0; i < KEEP_INTERNED; i++) t.idOfString(`n${i}`)
   t.reset()
   assert.equal(t.lookupString('ab'), 0)
   assert.equal(t.lookupString('bC'), -1)

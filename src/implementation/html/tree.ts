@@ -18,6 +18,13 @@
 // unknown names gets there).
 
 import type { NameTable } from '../names/table.ts'
+import { decodeAttr, decodeRaw } from './canon.ts'
+
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/
+const native = (String.prototype as { isWellFormed?: () => boolean }).isWellFormed
+
+/** Whether `s` has no lone surrogates (String.prototype.isWellFormed where the runtime has it). */
+export const isWellFormed: (s: string) => boolean = native !== undefined ? (s) => native.call(s) : (s) => !LONE.test(s)
 
 export const NODE_STRIDE = 8
 export const ATTR_STRIDE = 4
@@ -62,12 +69,23 @@ export const F_SAN_REPLACE = 32
 /** Flags a clone (adoption agency, reconstruction) keeps. */
 /** Removed quietly (detach(n, true)) with its subtree, by the tree builder. */
 export const F_GONE = 64
+/** Text: the data is its range of the input with character references in it, read through them (raw text, ./canon.ts). */
+export const F_RAW = 128
 export const F_CLONED = F_HTML_IP | F_SELECTED | F_SAN_REMOVE | F_SAN_REPLACE
 
 // ---- Attribute record flags (slot 3) ----
 
 /** The value is `strs[slot 1]`. */
 export const A_STR = 4
+/** The value is its range of the input with canonical references in it (./canon.ts). */
+export const A_RAW = 16
+/**
+ * The value is its range of the input, a quoted value that is not
+ * canonical, read through its character references, U+0000 and CR
+ * (./canon.ts, decodeAttr); it becomes a string (A_STR) when first read,
+ * so attrSrc/attrFrom/attrTo never see it.
+ */
+export const A_REFS = 32
 /** Removed by the parser sanitizer; the record stays, since Noah's Ark compares parsed attributes. */
 export const A_REMOVED = 8
 /** Bits 8+: the adjusted name (ADJUSTED_ATTRS index + 1), for foreign elements. */
@@ -114,6 +132,15 @@ export const ADJ_SVG_FIRST = 1
 export const ADJ_FOREIGN_FIRST = ADJUSTED_ATTRS.findIndex((a) => a[2] !== ANS_NONE)
 
 /** SVG element names whose local name differs from the lowercased token name. */
+/** The foreign attribute adjustment flags the parser gives attribute `name` (lowercase) on an element in `ns`. */
+export function attrAdjustment(name: string, ns: number): number {
+  if (ns === NS_HTML) return 0
+  const i0 = ADJUSTED_ATTRS.findIndex((a) => a[0] === name)
+  if (i0 < 0) return 0
+  const applies = i0 >= ADJ_FOREIGN_FIRST || (ns === NS_SVG ? i0 >= ADJ_SVG_FIRST : i0 < ADJ_SVG_FIRST)
+  return applies ? ((i0 + 1) << A_ADJ_SHIFT) | ADJUSTED_ATTRS[i0]![2] : 0
+}
+
 export const SVG_ADJUSTED_TAGS: readonly string[] = `altGlyph altGlyphDef altGlyphItem animateColor animateMotion
   animateTransform clipPath feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix
   feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR
@@ -145,9 +172,18 @@ export class Tree {
   readonly tagNames: NameTable
   readonly attrNames: NameTable
 
-  constructor(tagNames: NameTable, attrNames: NameTable) {
+  /** The most node slots (Int32s) kept between parses (docs/FINDINGS.md §6, "The memory budget"). */
+  private readonly keepNodes: number
+  /** The most attribute slots (Int32s) kept: a sixth of keepNodes, a power of two, at least 1 << 16. */
+  private readonly keepAttrs: number
+
+  constructor(tagNames: NameTable, attrNames: NameTable, keepNodes = 3 << 18) {
     this.tagNames = tagNames
     this.attrNames = attrNames
+    this.keepNodes = keepNodes
+    let ka = 1 << 16
+    while (ka * 6 < keepNodes) ka *= 2
+    this.keepAttrs = ka
     this.nodes = new Int32Array(256 * NODE_STRIDE)
     this.attrs = new Int32Array(64 * ATTR_STRIDE)
     for (const name of SVG_ADJUSTED_TAGS) {
@@ -160,14 +196,15 @@ export class Tree {
   /** Starts a tree over `input`, with the budget for its length (Infinity: none). */
   reset(input: string, budgetLength: number): void {
     this.input = input
-    // About one node per 8 input code units, from the corpus.
-    const want = Math.min((input.length >> 3) + 64, 1 << 20) * NODE_STRIDE
-    if (this.nodes.length < want || this.nodes.length > Math.max(want * 4, 1 << 17)) this.nodes = new Int32Array(Math.max(want, 256 * NODE_STRIDE))
-    if (this.attrs.length > 1 << 16) this.attrs = new Int32Array(64 * ATTR_STRIDE)
+    this.setIllFormed = false
+    // About one node per 10 input code units in rich text, fewer in documents: start from that (within what is kept), and grow by doubling.
+    const want = Math.min(((input.length / 10) | 0) + 64, this.keepNodes / NODE_STRIDE) * NODE_STRIDE
+    if (this.nodes.length < want) this.nodes = new Int32Array(want)
+    if (this.attrs.length > this.keepAttrs) this.attrs = new Int32Array(64 * ATTR_STRIDE)
+    if (this.over.length > this.keepAttrs / ATTR_STRIDE) this.over = new Int32Array(64)
     this.nodes.fill(0, 0, NODE_STRIDE)
     this.count = 1
     this.attrCount = 0
-    this.strs.length = 0
     this.strCount = 0
     this.root = 0
     this.moves = 0
@@ -178,10 +215,13 @@ export class Tree {
   /** Drops what the last parse grew past the kept sizes, and the input. */
   release(): void {
     this.input = ''
-    this.strs.length = 0
-    if (this.nodes.length > 1 << 17) this.nodes = new Int32Array(256 * NODE_STRIDE)
-    if (this.attrs.length > 1 << 16) this.attrs = new Int32Array(64 * ATTR_STRIDE)
-    this.bigIds.clear()
+    // Drop the strings (they may be slices of the input) but keep the array, up to a size.
+    if (this.strs.length > 4096) this.strs.length = 0
+    else this.strs.fill(null, 0, this.strCount)
+    if (this.nodes.length > this.keepNodes) this.nodes = new Int32Array(256 * NODE_STRIDE)
+    if (this.attrs.length > this.keepAttrs) this.attrs = new Int32Array(64 * ATTR_STRIDE)
+    if (this.over.length > this.keepAttrs / ATTR_STRIDE) this.over = new Int32Array(64)
+    if (this.bigIds.size) this.bigIds.clear()
   }
 
   byteSize(): number {
@@ -223,9 +263,20 @@ export class Tree {
       g.set(this.attrs)
       this.attrs = g
     }
+    if (first + n > this.over.length) {
+      const g = new Int32Array(this.attrs.length / ATTR_STRIDE)
+      g.set(this.over.subarray(0, first))
+      this.over = g
+    } else this.over.fill(0, first, first + n)
     this.attrCount = first + n
     return first
   }
+
+  /** Per attribute record: the strs index + 1 of the value the sanitizer set (setAttrValue), or 0. */
+  over = new Int32Array(64)
+
+  /** Whether a value set after parsing (setAttrValue, setAttr) has a lone surrogate: the tree's strings are otherwise from the input. */
+  setIllFormed = false
 
   str(s: string | null): number {
     this.strs[this.strCount] = s
@@ -376,10 +427,53 @@ export class Tree {
 
   // ---- Strings ----
 
-  /** Text, comment: the data. */
-  data(n: number): string {
+  // The data and attribute values as ranges, for reading without a slice:
+  // the string they are in (the input, or a decoded string), and where.
+
+  dataSrc(n: number): string {
     const o = n * NODE_STRIDE
-    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? this.strs[this.nodes[o + 6]!]! : this.input.slice(this.nodes[o + 6]!, this.nodes[o + 7]!)
+    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? this.strs[this.nodes[o + 6]!]! : this.input
+  }
+
+  dataFrom(n: number): number {
+    const o = n * NODE_STRIDE
+    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? 0 : this.nodes[o + 6]!
+  }
+
+  dataTo(n: number): number {
+    const o = n * NODE_STRIDE
+    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? this.strs[this.nodes[o + 6]!]!.length : this.nodes[o + 7]!
+  }
+
+  /** Attribute record `i`'s A_REFS value as a string (A_STR). */
+  private flat(i: number): void {
+    const o = i * ATTR_STRIDE
+    this.attrs[o + 1] = this.str(decodeAttr(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!))
+    this.attrs[o + 2] = 0
+    this.attrs[o + 3] = (this.attrs[o + 3]! & ~A_REFS) | A_STR
+  }
+
+  attrSrc(i: number): string {
+    const ov = this.over[i]!
+    if (ov !== 0) return this.strs[ov - 1]!
+    const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
+    return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]! : this.input
+  }
+
+  attrFrom(i: number): number {
+    if (this.over[i] !== 0) return 0
+    const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
+    return (this.attrs[o + 3]! & A_STR) !== 0 ? 0 : this.attrs[o + 1]!
+  }
+
+  attrTo(i: number): number {
+    const ov = this.over[i]!
+    if (ov !== 0) return this.strs[ov - 1]!.length
+    const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
+    return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]!.length : this.attrs[o + 2]!
   }
 
   /** An element's local name (SVG names adjusted). */
@@ -409,10 +503,51 @@ export class Tree {
     return this.attrs[i * ATTR_STRIDE + 3]!
   }
 
+  /** The value, decoded (as the sanitizer left it). */
   attrValue(i: number): string {
-    const o = i * ATTR_STRIDE
-    return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]! : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
+    const ov = this.over[i]!
+    return ov !== 0 ? this.strs[ov - 1]! : this.parsedValue(i)
   }
+
+  /** The value as parsed, decoded (what Noah's Ark compares). */
+  parsedValue(i: number): string {
+    const o = i * ATTR_STRIDE
+    if ((this.attrs[o + 3]! & A_REFS) !== 0) this.flat(i)
+    const f = this.attrs[o + 3]!
+    if ((f & A_STR) !== 0) return this.strs[this.attrs[o + 1]!]!
+    return (f & A_RAW) !== 0 ? decodeRaw(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!) : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
+  }
+
+  /** The value, decoded, for a rule that reads it as CSS: an A_REFS range is decoded and preprocessed (../css), and is not kept. */
+  cssValue(i: number): string {
+    if (!this.attrRefs(i)) return this.attrValue(i)
+    const o = i * ATTR_STRIDE
+    return decodeAttr(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!, true)
+  }
+
+  /** Whether the value is an A_REFS range not yet read as a string: its range is input[refsFrom, refsTo) (./canon.ts, decodeAttr). */
+  attrRefs(i: number): boolean {
+    return this.over[i] === 0 && (this.attrs[i * ATTR_STRIDE + 3]! & A_REFS) !== 0
+  }
+
+  refsFrom(i: number): number {
+    return this.attrs[i * ATTR_STRIDE + 1]!
+  }
+
+  refsTo(i: number): number {
+    return this.attrs[i * ATTR_STRIDE + 2]!
+  }
+
+  /** Whether attrSrc/attrFrom/attrTo are a raw range, read through its references. */
+  attrRaw(i: number): boolean {
+    return this.over[i] === 0 && (this.attrs[i * ATTR_STRIDE + 3]! & A_RAW) !== 0
+  }
+
+  /** Whether dataSrc/dataFrom/dataTo are a raw range, read through its references. */
+  dataRaw(n: number): boolean {
+    return (this.nodes[n * NODE_STRIDE]! & (F_RAW << 5)) !== 0
+  }
+
 
   /** The attribute's namespace (ANS_*). */
   attrNs(i: number): number {
@@ -427,6 +562,40 @@ export class Tree {
   attrPrefix(i: number): string {
     const adj = this.attrs[i * ATTR_STRIDE + 3]! >>> A_ADJ_SHIFT
     return adj !== 0 ? ADJUSTED_ATTRS[adj - 1]![3] : ''
+  }
+
+  /** Replaces attribute record `i`'s value (the parsed one stays, for Noah's Ark). */
+  setAttrValue(i: number, value: string): void {
+    if (!this.setIllFormed && !isWellFormed(value)) this.setIllFormed = true
+    this.over[i] = this.str(value) + 1
+  }
+
+  /** Room for `k` more attribute records on element `n` (its records move); returns the first new one. */
+  appendAttrs(n: number, k: number): number {
+    const start = this.attrStart(n)
+    const len = this.attrLength(n)
+    if (len === 0 || start + len === this.attrCount) {
+      // At the end of the records (as the sanitizer finds a new element's): extend them in place.
+      const first = this.allocAttrs(k)
+      this.setData(n, len === 0 ? first : start, len + k)
+      return first
+    }
+    const first = this.allocAttrs(len + k)
+    this.attrs.copyWithin(first * ATTR_STRIDE, start * ATTR_STRIDE, (start + len) * ATTR_STRIDE)
+    this.over.copyWithin(first, start, start + len)
+    this.setData(n, first, len + k)
+    return first + len
+  }
+
+  /** Sets attribute record `i`: name id `id` (the lowercase name), its foreign adjustment flags `adj` (as the parser sets them), and `value`. */
+  setAttr(i: number, id: number, adj: number, value: string): void {
+    if (!this.setIllFormed && !isWellFormed(value)) this.setIllFormed = true
+    this.over[i] = 0
+    const o = i * ATTR_STRIDE
+    this.attrs[o] = id
+    this.attrs[o + 1] = this.str(value)
+    this.attrs[o + 2] = 0
+    this.attrs[o + 3] = adj | A_STR
   }
 
   /** The index of element `n`'s (not removed) attribute with name id `id` and no namespace, or -1. */

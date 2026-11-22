@@ -13,6 +13,7 @@
 import { ATTR_NAMES } from '../names/attrs.ts'
 import { hashStep, NameTable, nameUnit } from '../names/table.ts'
 import { TAG_NAMES } from '../names/tags.ts'
+import { canonicalRef, decodeAttr, decodeRaw } from './canon.ts'
 import { matchReference, type RefMatch } from './entities.ts'
 
 // ---- Token types ----
@@ -38,14 +39,34 @@ const SCRIPT_ESCAPED = 6
 const SCRIPT_DOUBLE_ESCAPED = 7
 const AT_EOF = 8
 
-/** Int32 slots per attribute record in `attrs`: name id, value start, value end, value index in `attrValues` + 1 (0: verbatim). */
+/** Int32 slots per attribute record in `attrs`: name id, value start, value end, value index in `attrValues` + 1 (0: verbatim; RAW_VALUE: a raw range, ./canon.ts; REFS_VALUE: a range with other references). */
 export const ATTR_STRIDE = 4
+export const RAW_VALUE = -1
+/** Slot 3: the value is its range, read through its references (./canon.ts, decodeAttr). */
+export const REFS_VALUE = -2
+
+/** `s` with U+0000 as U+FFFD and CRLF and CR as LF (for data the tokenizer returns as a string). */
+export function clean(s: string): string {
+  return s.includes('\0') ? s.replace(NUL_OR_CR, (m) => (m === '\0' ? '\ufffd' : '\n')) : s.replace(CRS, '\n')
+}
+const NUL_OR_CR = /\0|\r\n?/g
+const CRS = /\r\n?/g
+
+/** Whether `s` at `p` is `word` (lowercase letters), ASCII case-insensitively. */
+function asciiCaseless(s: string, p: number, word: string): boolean {
+  for (let i = 0; i < word.length; i++) if ((s.charCodeAt(p + i) | 0x20) !== word.charCodeAt(i)) return false
+  return true
+}
 
 const isAlpha = (c: number): boolean => (c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a
 const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0c || c === 0x0d
 
 export class Tokenizer {
-  /** The input after preprocessing (CR and CRLF as LF). Ranges index into it. */
+  /**
+   * The input, not preprocessed: a CR, or a CRLF, is an LF wherever it is
+   * read (§13.2.3.5). It is whitespace in tags, and data that has one is
+   * returned as a string with it as LF (and as raw text, ./canon.ts).
+   */
   input = ''
   private len = 0
   private pos = 0
@@ -66,6 +87,8 @@ export class Tokenizer {
   start = 0
   end = 0
   text: string | null = null
+  /** CHARS: `text` is the decoding of input[start, end) as raw text (./canon.ts): a character reference, or a run with a CR. */
+  canon = false
   /** CHARS: the run is U+0000 characters, in the data state (the tree builder has rules for them). */
   nul = false
   /** START_TAG, END_TAG: the name's id in `tagNames`. */
@@ -89,12 +112,13 @@ export class Tokenizer {
   /** Duplicate attributes: seen[id] === stamp means the id is on the current tag. */
   private seen = new Int32Array(256)
   private stamp = 0
-  private readonly ref: RefMatch = { end: 0, value: '' }
+  private readonly ref: RefMatch = { end: 0, value: '', code: -1 }
   // The next "<", "&" and U+0000 at or after the position each was last
   // looked up from (len: none), so scans use indexOf and never rescan.
   private nextLt = -1
   private nextAmp = -1
   private nextNul = -1
+  private nextCr = -1
 
   private lt(p: number): number {
     if (this.nextLt < p) {
@@ -110,6 +134,14 @@ export class Tokenizer {
       this.nextAmp = i < 0 ? this.len : i
     }
     return this.nextAmp
+  }
+
+  private crAt(p: number): number {
+    if (this.nextCr < p) {
+      const i = this.input.indexOf('\r', p)
+      this.nextCr = i < 0 ? this.len : i
+    }
+    return this.nextCr
   }
 
   private nul0(p: number): number {
@@ -140,13 +172,13 @@ export class Tokenizer {
 
   /** Starts tokenizing `input`, in the data state. */
   reset(input: string): void {
-    this.input = input.includes('\r') ? input.replaceAll('\r\n', '\n').replaceAll('\r', '\n') : input
+    this.input = input
     this.len = this.input.length
     this.pos = 0
     this.state = DATA
     this.cdataAllowed = false
     this.lastStartTag = -1
-    this.nextLt = this.nextAmp = this.nextNul = -1
+    this.nextLt = this.nextAmp = this.nextNul = this.nextCr = -1
     this.tagNames.reset()
     this.attrNames.reset()
     // A flood of attributes grew these; drop them.
@@ -165,6 +197,8 @@ export class Tokenizer {
   attrValue(i: number): string {
     const o = i * ATTR_STRIDE
     const d = this.attrs[o + 3]!
+    if (d === RAW_VALUE) return decodeRaw(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!)
+    if (d === REFS_VALUE) return decodeAttr(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!)
     return d !== 0 ? this.attrValues[d - 1]! : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
   }
 
@@ -173,13 +207,21 @@ export class Tokenizer {
   private chars(start: number, end: number): number {
     this.start = start
     this.end = end
-    this.text = null
+    this.canon = false
+    if (this.crAt(start) < end) {
+      // A run with a CR is a string (CR and CRLF as LF). In the data and
+      // RCDATA states its range is raw text too (./canon.ts), which reads
+      // CR so; in the others, no range holds a CR.
+      this.text = clean(this.input.slice(start, end))
+      this.canon = this.state === DATA || this.state === RCDATA
+    } else this.text = null
     this.nul = false
     return (this.type = CHARS)
   }
 
   private decoded(text: string): number {
     this.text = text
+    this.canon = false
     this.nul = false
     return (this.type = CHARS)
   }
@@ -293,7 +335,11 @@ export class Tokenizer {
     }
     this.pos = this.ref.end
     this.state = state
-    return this.decoded(this.ref.value)
+    this.decoded(this.ref.value)
+    this.canon = true
+    this.start = p
+    this.end = this.ref.end
+    return CHARS
   }
 
   // ---- Tag open, end tag open, markup declarations (data state) ----
@@ -334,7 +380,7 @@ export class Tokenizer {
   private markupDeclaration(p: number): number {
     const s = this.input
     if (s.startsWith('--', p)) return this.comment(p + 2)
-    if (p + 7 <= this.len && s.slice(p, p + 7).toLowerCase() === 'doctype') return this.doctype(p + 7)
+    if (p + 7 <= this.len && asciiCaseless(s, p, 'doctype')) return this.doctype(p + 7)
     if (this.cdataAllowed && s.startsWith('[CDATA[', p)) {
       this.pos = p + 7
       this.state = CDATA_SECTION
@@ -357,7 +403,7 @@ export class Tokenizer {
   private commentData(start: number, end: number, hasNul: boolean): void {
     this.start = start
     this.end = end
-    this.text = hasNul ? this.input.slice(start, end).replace(/\0/g, '�') : null
+    this.text = hasNul || this.crAt(start) < end ? clean(this.input.slice(start, end)) : null
   }
 
   /** The comment start state; `p` follows "<!--". */
@@ -570,6 +616,11 @@ export class Tokenizer {
       let vStart = p
       let vEnd = p
       let decoded: string | null = null
+      // While the value is canonical (./canon.ts), references are left in place; raw: some were.
+      let canon = true
+      let raw = false
+      // The value is a range with references that are not all canonical (REFS_VALUE).
+      let refs = false
       if (c === 0x3d) {
         // Before attribute value.
         p++
@@ -584,30 +635,37 @@ export class Tokenizer {
           const quote = c
           p++
           vStart = p
-          let seg = p
           const close = s.indexOf(quote === 0x22 ? '"' : "'", p)
           if (close < 0) return this.eof()
-          // Verbatim unless an "&" or U+0000 comes before the quote.
-          if (this.amp(p) > close && this.nul0(p) > close) p = close
+          // Verbatim unless an "&", U+0000 or CR comes before the quote.
+          if (this.amp(p) > close && this.nul0(p) > close && this.crAt(p) > close) p = close
           for (;;) {
             c = s.charCodeAt(p)
             if (c === quote) break
+            let ref = false
             if (c === 0x26) {
               matchReference(s, p, true, this.ref)
               if (this.ref.end >= 0) {
-                decoded = (decoded ?? '') + s.slice(seg, p) + this.ref.value
-                p = seg = this.ref.end
-                continue
+                const k = canonicalRef(s, p, true)
+                if (k !== 0 && k === this.ref.end - p) {
+                  raw = true
+                  p += k
+                  continue
+                }
+                ref = true
               }
-            } else if (c === 0) {
-              decoded = (decoded ?? '') + s.slice(seg, p) + '�'
-              seg = ++p
-              continue
+            }
+            if (ref || c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22) {
+              // Not canonical: the value needs no string, it is read through its
+              // references when used (REFS_VALUE), with U+0000 and CR as decodeAttr reads them.
+              canon = false
+              refs = true
+              p = close
+              break
             }
             p++
           }
           vEnd = p
-          if (decoded !== null) decoded += s.slice(seg, p)
           p++
           // After attribute value (quoted).
           if (p >= len) return this.eof()
@@ -628,11 +686,32 @@ export class Tokenizer {
             if (c === 0x26) {
               matchReference(s, p, true, this.ref)
               if (this.ref.end >= 0) {
+                if (canon) {
+                  const k = canonicalRef(s, p, true)
+                  if (k !== 0 && k === this.ref.end - p) {
+                    raw = true
+                    p += k
+                    continue
+                  }
+                  canon = false
+                  if (raw) {
+                    decoded = decodeRaw(s, seg, p)
+                    seg = p
+                  }
+                }
                 decoded = (decoded ?? '') + s.slice(seg, p) + this.ref.value
                 p = seg = this.ref.end
                 continue
               }
-            } else if (c === 0) {
+            }
+            if (canon && (c === 0x26 || c === 0 || c === 0x3c || c === 0xa0 || c === 0x22)) {
+              canon = false
+              if (raw) {
+                decoded = decodeRaw(s, seg, p)
+                seg = p
+              }
+            }
+            if (c === 0) {
               decoded = (decoded ?? '') + s.slice(seg, p) + '�'
               seg = ++p
               continue
@@ -643,11 +722,12 @@ export class Tokenizer {
           if (decoded !== null) decoded += s.slice(seg, p)
         }
       }
-      this.addAttr(id, vStart, vEnd, decoded, stamp)
+      this.addAttr(id, vStart, vEnd, decoded, decoded !== null ? 0 : refs ? REFS_VALUE : raw ? RAW_VALUE : 0, stamp)
     }
   }
 
-  private addAttr(id: number, vStart: number, vEnd: number, decoded: string | null, stamp: number): void {
+  /** `kind`, with no `decoded`: 0 (verbatim), RAW_VALUE or REFS_VALUE. */
+  private addAttr(id: number, vStart: number, vEnd: number, decoded: string | null, kind: number, stamp: number): void {
     if (id >= this.seen.length) {
       let n = this.seen.length * 2
       while (n <= id) n *= 2
@@ -667,7 +747,7 @@ export class Tokenizer {
     this.attrs[o] = id
     this.attrs[o + 1] = vStart
     this.attrs[o + 2] = vEnd
-    if (decoded === null) this.attrs[o + 3] = 0
+    if (decoded === null) this.attrs[o + 3] = kind
     else {
       this.attrValues[this.attrValueCount] = decoded
       this.attrs[o + 3] = ++this.attrValueCount
@@ -829,7 +909,7 @@ export class Tokenizer {
     this.start = k
     this.end = end
     const nul = this.nul0(k)
-    this.text = nul < end ? s.slice(k, end).replace(/\0/g, '�') : null
+    this.text = nul < end || this.crAt(k) < end ? clean(s.slice(k, end)) : null
     this.pos = gt + 1
     this.state = DATA
     return (this.type = PI)
@@ -861,18 +941,17 @@ export class Tokenizer {
     if (c < 0) return done(len, true)
     if (c === 0x3e) return done(p + 1, true)
     // DOCTYPE name.
-    let name = ''
+    const nameStart = p
+    let fold = false
     for (;;) {
       c = at(p)
-      if (c < 0) {
-        this.doctypeName = name
-        return done(len, true)
-      }
-      if (isWs(c) || c === 0x3e) break
-      name += String.fromCharCode(nameUnit(c))
+      if (c < 0 || isWs(c) || c === 0x3e) break
+      if ((c >= 0x41 && c <= 0x5a) || c === 0) fold = true
       p++
     }
-    this.doctypeName = name
+    const raw = s.slice(nameStart, p)
+    this.doctypeName = fold ? raw.replace(/[A-Z\0]/g, (u) => String.fromCharCode(nameUnit(u.charCodeAt(0)))) : raw
+    if (c < 0) return done(len, true)
     if (c === 0x3e) return done(p + 1, false)
     // After DOCTYPE name.
     while (isWs(at(p))) p++
@@ -909,7 +988,10 @@ export class Tokenizer {
           else this.systemId = id
           return -1
         }
-        id += d === 0 ? '�' : String.fromCharCode(d)
+        if (d === 0x0d) {
+          id += '\n'
+          if (at(p + 1) === 0x0a) p++
+        } else id += d === 0 ? '�' : String.fromCharCode(d)
         p++
       }
       if (isPublic) this.publicId = id

@@ -34,9 +34,9 @@ sanitize(input, { context: 'tr' })
 
 This document is **normative**: together with the specs it references, it
 determines everything the library does, so that the library could be
-reimplemented from it alone and behave the same. Performance and
-implementation details are out of scope (see `docs/ARCHITECTURE.md`), and
-so is how conformance is checked (`docs/TESTING.md`). The
+reimplemented from it alone and behave the same. Performance requirements
+(`docs/BENCHMARKING.md`), implementation details (`docs/ARCHITECTURE.md`)
+and how conformance is checked (`docs/TESTING.md`) are out of scope. The
 section "Ecosystem compatibility" is informative.
 
 Contents: [The specs](#the-specs) · [API](#api) · [Context](#context) ·

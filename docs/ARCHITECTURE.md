@@ -1,10 +1,15 @@
 # Architecture and plan
 
 > **Proof of concept.** This document describes the implementation now in
-> `src/implementation/`, which will be rewritten. Its references to
-> `test/`, `fuzz/` and `vendor/` describe the old test suite, which has
-> been removed; how conformance is checked now is
-> [`TESTING.md`](TESTING.md).
+> `src/implementation/`, which will be rewritten, and is partly a history
+> of how it was built. Its references to `test/`, `fuzz/`, `vendor/`,
+> `scripts/update-wpt.sh` and the `pnpm fuzz:*` commands describe the old
+> test suite, which has been removed; how conformance is checked now is
+> [`TESTING.md`](TESTING.md). Its descriptions of `bench/` describe the
+> proof of concept's benchmarks, which stay until they are replaced as
+> [`BENCHMARKING.md`](BENCHMARKING.md), "The rewrite", says. Names from
+> earlier API shapes (`createSanitizer`, the `pure-sanity/parser` subpath,
+> `dist/parser.js`) are history too: the API is SPEC.md's.
 
 How pure-sanity is built and why: design, implementation constraints,
 history, findings and numbers. It is not normative for behavior: what the
@@ -14,10 +19,11 @@ is [`TESTING.md`](TESTING.md) and [`BENCHMARKING.md`](BENCHMARKING.md);
 deferred decisions are [`OPEN-QUESTIONS.md`](OPEN-QUESTIONS.md).
 
 **Rewriting.** A rewrite (for concision, or of any part) builds what
-SPEC.md describes, behind `src/interfaces/public.ts` unchanged (byte for byte: the
-implementation imports its public types from it, `src/index.ts` keeps its
-compile-time conformance check, `dist/index.d.ts` stays generated from it
-alone), under the constraints in "Design principles" below, with every
+SPEC.md describes, behind `src/interfaces/` unchanged (byte for byte: the
+implementation imports its public types from `public.ts`,
+`src/index.test-d.ts` checks at compile time that `src/index.ts` matches it
+exactly, `dist/index.d.ts` stays generated from it alone, and `parser.ts` is
+provided as TESTING.md, "The parser interface", says), under the constraints in "Design principles" below, with every
 gate in BENCHMARKING.md green. Read the specs (whatwg/html at `de953a7`, CSS
 Syntax 3), not the old code; the component sections say what each part
 must do and what was learned building it. Phase 5b, profiling and fast

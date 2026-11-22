@@ -13,6 +13,8 @@
     "oracles/tree.test.ts > the browser parses generated markup as parseHtmlFragment does",
     "src/implementation/html/builder.test.ts",
     "src/implementation/names/table.test.ts",
+    "test/conformance/css-parsing-tests.test.ts",
+    "src/implementation/css/parser.test.ts",
     "test/package/package.test.ts > dist/ is built",
     "test/package/package.test.ts > the code uses no Node.js built-ins",
     "test/package/package.test.ts > dist/index.d.ts exports the five names, with nothing marked internal",

@@ -317,6 +317,31 @@ emits the element, since they change output, not structure.
 The default configs (SPEC "sanitize and sanitizeUnsafe") are compiled
 once at module load, lazily, the first time they are used.
 
+## CSS
+
+`css/tokenizer.ts` is a pull tokenizer like the HTML one: preprocessing
+up front, then `next()` leaves the token in fields, with values as input
+ranges unless escapes made them differ. `css/parser.ts` implements the
+entry points a `style` value and the parser interface need ("parse a list
+of declarations", "parse a declaration", "parse a component value",
+"parse a list of component values") over one flat, preorder array of
+component values (40 bytes each: eight `Int32` slots and a `Float64`),
+where a block or function records the index past its descendants.
+Declarations and at-rules are records of eight `Int32`s in a second
+array, naming their value ranges by index; nothing is an object per token,
+and only escaped values are strings. Parsing is iterative (an explicit
+stack of open blocks), so nesting depth costs no stack.
+
+Two choices the spec leaves to us or that the parser interface fixes:
+
+- "Parse a list of declarations" discards at-rules; we keep them as
+  records (name, prelude, the `{}` block as component values), because
+  the parser interface shows them. The `style` filter drops them
+  (SPEC "Deviations" §4).
+- Numeric values take an exact fast path (an integer mantissa of at most
+  15 digits divided by a power of ten up to 10²², which is correctly
+  rounded), and fall back to `Number()` otherwise.
+
 ## Output
 
 The serializer writes into a reused `Uint16Array` and turns it into a

@@ -25,17 +25,38 @@ export const mix = (h: number): number => {
   return h ^ (h >>> 15)
 }
 
+const KEY = (Math.random() * 0x7fffffff) | 0
+
 /**
- * An open-addressing table from names to ids: the known names, fixed, and
- * the names interned since the last reset().
+ * A keyed hash of `s[start, end)` for tables input fills (Noah's Ark
+ * classes): the key enters every step nonlinearly, so equal-length strings
+ * that collide for one key don't for another, unlike `hashStep`'s.
+ */
+export function keyedHash(s: string, start = 0, end = s.length): number {
+  let h = KEY ^ (end - start)
+  for (let i = start; i < end; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 0x5bd1e995)
+    h ^= h >>> 15
+  }
+  return h
+}
+
+/**
+ * Names to ids: the known names in a fixed open-addressing table, looked up
+ * by the tokenizer's running hash; names interned since the last reset() in
+ * a Map. An input can choose names whose running hashes collide (the hash
+ * is unseeded), but only against the fixed known names, so a lookup probes
+ * at most a constant cluster; interned names go through the engine's own
+ * seeded string hash.
  */
 export class NameTable {
   /** Names by id. Ids below `known` are the known names. */
   readonly names: string[]
   readonly known: number
-  private slots: Int32Array
-  private hashes: Int32Array
-  private mask: number
+  private readonly slots: Int32Array
+  private readonly hashes: Int32Array
+  private readonly mask: number
+  private readonly interned = new Map<string, number>()
 
   constructor(known: readonly string[]) {
     this.names = [...known]
@@ -47,21 +68,19 @@ export class NameTable {
     this.hashes = new Int32Array(size)
     for (let id = 0; id < known.length; id++) {
       if (this.lookupString(known[id]!) !== -1) throw new Error(`duplicate name ${known[id]}`)
-      this.insert(id, hashString(known[id]!))
+      const h = hashString(known[id]!)
+      let i = mix(h) & this.mask
+      while (this.slots[i] !== -1) i = (i + 1) & this.mask
+      this.slots[i] = id
+      this.hashes[i] = h
     }
   }
 
   /** Forgets the interned names, keeping the known ones. */
   reset(): void {
     if (this.names.length === this.known) return
-    for (let id = this.known; id < this.names.length; id++) this.remove(id)
     this.names.length = this.known
-    // A table grown by a flood of names shrinks back.
-    if (this.slots.length > 4096 && this.slots.length > this.known * 16) {
-      let size = 64
-      while (size < this.known * 4) size *= 2
-      this.rebuild(size)
-    }
+    this.interned.clear()
   }
 
   /**
@@ -81,15 +100,15 @@ export class NameTable {
       }
       i = (i + 1) & mask
     }
-    // A slice, not a string built a code unit at a time: a long name stays one flat string.
     const raw = input.slice(start, end)
-    return this.add(fold ? raw.replace(/[A-Z\0]/g, (c) => String.fromCharCode(nameUnit(c.charCodeAt(0)))) : raw, h)
+    const name = fold ? raw.replace(/[A-Z\0]/g, (c) => String.fromCharCode(nameUnit(c.charCodeAt(0)))) : raw
+    return this.internedId(name)
   }
 
   /** The id of `name` (already lowercased), interned if new. */
   idOfString(name: string): number {
     const id = this.lookupString(name)
-    return id !== -1 ? id : this.add(name, hashString(name))
+    return id !== -1 ? id : this.internedId(name)
   }
 
   /** The id of `name` (already lowercased), or -1; interns nothing. */
@@ -99,51 +118,24 @@ export class NameTable {
     let i = mix(h) & mask
     for (;;) {
       const id = this.slots[i]!
-      if (id === -1) return -1
+      if (id === -1) return this.interned.get(name) ?? -1
       if (this.hashes[i] === h && this.names[id] === name) return id
       i = (i + 1) & mask
     }
   }
 
-  private add(name: string, h: number): number {
-    const id = this.names.length
-    this.names.push(name)
-    if ((id + 1) * 2 > this.slots.length) this.rebuild(this.slots.length * 2)
-    else this.insert(id, h)
+  private internedId(name: string): number {
+    let id = this.interned.get(name)
+    if (id === undefined) {
+      id = this.names.length
+      this.names.push(name)
+      this.interned.set(name, id)
+    }
     return id
   }
 
   private matches(name: string, input: string, start: number): boolean {
     for (let k = 0; k < name.length; k++) if (name.charCodeAt(k) !== nameUnit(input.charCodeAt(start + k))) return false
     return true
-  }
-
-  private insert(id: number, h: number): void {
-    let i = mix(h) & this.mask
-    while (this.slots[i] !== -1) i = (i + 1) & this.mask
-    this.slots[i] = id
-    this.hashes[i] = h
-  }
-
-  private remove(id: number): void {
-    // Linear probing: delete by rebuilding the cluster after the slot.
-    const mask = this.mask
-    let i = mix(hashString(this.names[id]!)) & mask
-    while (this.slots[i] !== id) i = (i + 1) & mask
-    this.slots[i] = -1
-    for (let j = (i + 1) & mask; this.slots[j] !== -1; j = (j + 1) & mask) {
-      const moved = this.slots[j]!
-      const h = this.hashes[j]!
-      this.slots[j] = -1
-      this.insert(moved, h)
-    }
-  }
-
-  /** `size` must be a power of two: slots are `mix(h) & (size - 1)`. */
-  private rebuild(size: number): void {
-    this.mask = size - 1
-    this.slots = new Int32Array(size).fill(-1)
-    this.hashes = new Int32Array(size)
-    for (let id = 0; id < this.names.length; id++) this.insert(id, hashString(this.names[id]!))
   }
 }

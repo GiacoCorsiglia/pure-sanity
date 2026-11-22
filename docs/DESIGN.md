@@ -83,13 +83,15 @@ serializing.
   id)`, and categories (special, formatting, scope boundaries, the
   reset-insertion-mode set, void, raw text) are bit sets in one generated
   `Uint16Array` indexed by `namespace * KNOWN + id`.
-- **Unknown names** are interned per parse (D3): a seeded hash over the
-  lowercased name into a per-parse table that assigns ids from `KNOWN`
-  up. The seed is fixed per process and random, so no input can force
-  collisions; collisions resolve by comparing the name, which is
-  verified once per distinct name per parse, not per token. The table
-  lives in the reusable parser state and is cleared, not reallocated,
-  between parses.
+- **Unknown names** are interned per parse (D3) in a `Map` from the
+  lowercased name to an id from `KNOWN` up, so no input can choose
+  collisions (the engine's string hashing is seeded). The known names
+  live in a fixed open-addressing table that the tokenizer probes with
+  its running hash; only a miss there builds the name's string, once per
+  distinct name per parse. The map lives in the reusable parser state and
+  is cleared, not reallocated, between parses. (An open-addressing table
+  for the interned names too, with an unseeded hash, let input choose
+  collisions: quadratic parses and cubic resets, found in the M2 review.)
 - **Attribute ids** work the same way, in their own space (`names/attrs.ts`):
   every attribute SPEC's tables, the default config, the event handler
   appendix and the foreign attribute adjustments name, then per-parse
@@ -178,7 +180,8 @@ An arena in one `Int32Array`, eight slots per node (32 bytes):
 - 0 is the null node. Walks are iterative: 100k-deep input is normal.
 - The arena is sized from the input length up front (about one node per
   8 input code units, measured on the corpus at 0.1 nodes per character
-  under sanitizing and higher without), grows by doubling, and is
+  under sanitizing and higher without), grows by doubling (capped at
+  the node budget, so a budgeted parse never holds more than it may use), and is
   dropped after a call that grew it past the kept size (4 MB for the
   parser's buffers together).
 
@@ -239,7 +242,8 @@ the parsed attributes (names, namespaces and values, before
 sanitizing, as FINDINGS §1 says Noah's Ark compares), verified by
 comparing the records on a hash match. Noah's Ark then looks at most
 three entries back along the class chain (R6). Classes live in
-buckets indexed by the seeded hash, so input can't choose collisions.
+buckets indexed by a hash keyed with a per-process random key
+(`keyedHash` in `names/table.ts`), so input can't choose collisions.
 The position of the last marker is kept (with a chain of earlier
 markers), so a chain entry below it is recognized in O(1).
 
@@ -251,7 +255,35 @@ in place.
 **`select` bookkeeping** (D5) is off when sanitizing (selectedness and
 `selectedcontent` clones never reach sanitized output); for the parser
 interface, a per-select cache updated in O(1) when an option is
-appended last, recomputed after any other change (R7).
+appended last, recomputed after any other change (R7). The rest is kept
+linear in depth and count by three shortcuts, each checked against the
+full walks by a differential fuzz while written and pinned by
+`builder.test.ts`:
+
+- *Ancestry* (an option's select, whether a node is connected, whether
+  an option is last in its select, a `selectedcontent`'s select and
+  disabledness) is memoized per stack position: walks stop at the first
+  open ancestor with a current entry. Entries from a position up are
+  dropped when the stack changes there, when an open element is moved
+  (the adoption agency drops from the formatting element up), and when
+  something is appended after an open element.
+- *Moves that can't change an option list* don't count in `tree.moves`
+  (which invalidates the per-select caches): the adoption agency's move
+  when the furthest block's path to the common ancestor ends that
+  ancestor's subtree and holds no `select`, `optgroup`, `datalist`, `hr`
+  or `option`; its move of the furthest block's children (order kept,
+  only a formatting element gained); and removing subtrees with no open
+  element and none of those elements or `selectedcontent` (the clones a
+  `selectedcontent` update replaces, content patching's removals).
+- *Each select's `selectedcontent` elements* are listed once and reused
+  until something moves.
+
+**Content patching** (`<template for>`) counts the marker and start
+processing instructions inserted per name, so a name with none costs
+nothing, and a search under a scope resumes after the last node the
+previous search for that name looked at, while no marker of that name
+was inserted and nothing moved. Quietly removed subtrees are flagged
+(`F_GONE`), so a search never resumes from one.
 
 **The node budget** (SPEC "Deviations" §3) is a bound on the arena's
 node count, checked at the single allocation point.

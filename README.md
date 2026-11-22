@@ -256,7 +256,7 @@ How conformance is checked (the external suites, pinned rather than
 vendored; spec, type and property tests; parse5 differentials; browser
 oracles in Chromium, Firefox and WebKit; baselines; CI):
 [docs/TESTING.md](docs/TESTING.md). The memory, speed and complexity
-gates: [docs/GATES.md](docs/GATES.md). Design and findings of the proof
+gates, and how speed and memory are measured: [docs/BENCHMARKING.md](docs/BENCHMARKING.md). Design and findings of the proof
 of concept: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Not yet built

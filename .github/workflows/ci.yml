@@ -1,7 +1,7 @@
 # Every PR and push to main: typecheck, build and tests (`check`), and the
 # benchmark gates (`gates`). docs/TESTING.md describes the full layout,
 # including the browser oracles and the nightly runs, which come back as the
-# new test suite is built; docs/GATES.md describes the benchmark gates.
+# new test suite is built; docs/BENCHMARKING.md describes the benchmark gates.
 name: CI
 
 on:

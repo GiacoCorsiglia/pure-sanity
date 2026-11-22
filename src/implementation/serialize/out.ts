@@ -80,7 +80,16 @@ export class Out {
     const r = this.ref
     let seg = from
     for (let i = from; i < to; ) {
-      if (s.charCodeAt(i) !== 0x26) {
+      const c = s.charCodeAt(i)
+      if (c === 0x0d) {
+        // CR and CRLF are LF.
+        this.escaped(s, seg, i, false)
+        this.unit(0x0a)
+        i += i + 1 < to && s.charCodeAt(i + 1) === 0x0a ? 2 : 1
+        seg = i
+        continue
+      }
+      if (c !== 0x26) {
         i++
         continue
       }

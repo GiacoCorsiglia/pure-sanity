@@ -254,7 +254,7 @@ export class TreeBuilder {
   private cs = 0
   private ce = 0
   private srcIsInput = true
-  /** The run is a character reference's decoding: its source is input[rawS, rawE) (raw text, ./canon.ts). */
+  /** The run is the decoding of input[rawS, rawE) as raw text (./canon.ts): a character reference, or a run with a CR. */
   private rawRef = false
   private rawS = 0
   private rawE = 0
@@ -304,7 +304,8 @@ export class TreeBuilder {
   /** Drops the last input and tree, shrinking what grew. */
   release(): void {
     this.san = null
-    this.pendSrc.length = 0
+    if (this.pendSrc.length > 4096) this.pendSrc.length = 0
+    else this.pendSrc.fill('')
     this.tree.release()
     this.tok.reset('')
     if (this.stNode.length > 4096) this.allocStack(64)
@@ -1551,7 +1552,7 @@ export class TreeBuilder {
     if (t.kind(parent) === DOCUMENT) return
     const ref = this.insRef
     const prev = ref !== 0 ? t.prev(ref) : t.lastChild(parent)
-    if (prev !== 0 && t.kind(prev) === TEXT) {
+    if (prev !== 0 && t.kind(prev) === TEXT && (this.san === null || this.continues(prev, s, e) || !this.splits(parent))) {
       this.appendText(prev, s, e)
       return
     }
@@ -1565,6 +1566,31 @@ export class TreeBuilder {
       t.setFlag(n, F_STR)
     }
     this.attach(parent, n, ref)
+  }
+
+  /** Whether src[s, e) of the current run continues text node `n`'s range of the input. */
+  private continues(n: number, s: number, e: number): boolean {
+    const t = this.tree
+    if ((t.flags(n) & F_STR) !== 0) return false
+    const end = t.nodes[n * NODE_STRIDE + 7]!
+    return this.srcIsInput ? end === s : this.rawRef && s === 0 && e === this.src.length && end === this.rawS
+  }
+
+  /**
+   * Whether text that does not continue the text node before it may be a
+   * text node of its own in `parent`, which saves building a string (text
+   * runs part when the sanitizer drops what came between them). Only when
+   * sanitizing, which reads no tree but the emitted one, and in content
+   * the serializer escapes (../serialize/walk.ts, contentOf): its checks
+   * of raw text read one node at a time.
+   */
+  private splits(parent: number): boolean {
+    const t = this.tree
+    // A fragment's children are in its context element.
+    const e = this.fragment && parent === this.htmlEl ? this.context : parent
+    if (t.kind(e) !== ELEMENT || t.ns(e) !== NS_HTML) return true
+    const id = t.id(e)
+    return !(id === G.STYLE || id === G.SCRIPT || id === G.XMP || id === G.IFRAME || id === G.NOEMBED || id === G.NOFRAMES || id === G.PLAINTEXT || id === G.NOSCRIPT || id === G.TEXTAREA || id === G.TITLE)
   }
 
   /**

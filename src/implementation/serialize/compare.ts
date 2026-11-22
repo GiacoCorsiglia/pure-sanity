@@ -45,9 +45,9 @@ function sameDecoded(a: string, af: number, at: number, aRaw: boolean, b: string
 export class Comparer implements Sink {
   private readonly walker = new Walker()
   private r!: Tree
-  // Per open level: the reparsed node and its next child to match.
-  private fNode: number[] = []
-  private fNext: number[] = []
+  // Per open level, 0 to `top`: the reparsed node's next child to match (kept between calls).
+  private fNext = new Int32Array(64)
+  private top = 0
   // The reparsed text node the emitted text is being matched against (0: none), and what is left of it.
   private tm = 0
   private readonly b = new TextCursor()
@@ -56,16 +56,15 @@ export class Comparer implements Sink {
   /** Whether `r`'s root children equal `t`'s emitted tree in `ctx`. */
   equal(t: Tree, ctx: Context, r: Tree): boolean {
     this.r = r
-    this.fNode.length = 0
-    this.fNext.length = 0
-    this.fNode.push(r.root)
-    this.fNext.push(r.firstChild(r.root))
+    if (this.fNext.length > 65536) this.fNext = new Int32Array(64)
+    this.top = 0
+    this.fNext[0] = r.firstChild(r.root)
     this.tm = 0
     this.b.set('', 0, 0, false)
     try {
       this.walker.walk(t, ctx, this)
       this.flushText()
-      return this.fNext.length === 0 || this.fNext[this.fNext.length - 1] === 0 || this.fNext[this.fNext.length - 1] === IGNORE
+      return this.top < 0 || this.fNext[this.top] === 0 || this.fNext[this.top] === IGNORE
     } catch (e) {
       if (e === MISMATCH) return false
       throw e
@@ -77,21 +76,20 @@ export class Comparer implements Sink {
 
   /** The next reparsed node at this level (0: none); a level whose children are ignored has none to match. */
   private next(): number {
-    const top = this.fNext.length - 1
-    const m = this.fNext[top]!
+    const m = this.fNext[this.top]!
     if (m === IGNORE) throw MISMATCH
     return m
   }
 
   private advance(m: number): void {
-    this.fNext[this.fNext.length - 1] = this.r.next(m)
+    this.fNext[this.top] = this.r.next(m)
   }
 
   /** Ends a run of emitted text: it must have ended exactly at the end of a reparsed text node. */
   private flushText(): void {
     if (this.tm === 0) return
     if (!this.b.done()) throw MISMATCH
-    this.fNext[this.fNext.length - 1] = this.r.next(this.tm)
+    this.fNext[this.top] = this.r.next(this.tm)
     this.tm = 0
   }
 
@@ -119,8 +117,12 @@ export class Comparer implements Sink {
     if (j !== je) throw MISMATCH
     this.advance(m)
     const html = t.ns(n) === NS_HTML
-    this.fNode.push(m)
-    this.fNext.push(html && a === SELECTEDCONTENT ? IGNORE : html && a === TEMPLATE ? r.firstChild(r.contents(m)) : r.firstChild(m))
+    if (++this.top === this.fNext.length) {
+      const f = new Int32Array(this.fNext.length * 2)
+      f.set(this.fNext)
+      this.fNext = f
+    }
+    this.fNext[this.top] = html && a === SELECTEDCONTENT ? IGNORE : html && a === TEMPLATE ? r.firstChild(r.contents(m)) : r.firstChild(m)
   }
 
   /** Matches emitted text against the reparsed text nodes, which may split it differently; raw text (../html/canon.ts) is read decoded. */
@@ -158,15 +160,14 @@ export class Comparer implements Sink {
 
   close(_t: Tree, _n: number): void {
     this.flushText()
-    const rest = this.fNext.pop()!
-    this.fNode.pop()
+    const rest = this.fNext[this.top--]!
     if (rest !== 0 && rest !== IGNORE) throw MISMATCH
   }
 
   end(): void {
     // After <plaintext> everything is its text: nothing may follow at any level.
     this.flushText()
-    for (const rest of this.fNext) if (rest !== 0 && rest !== IGNORE) throw MISMATCH
-    this.fNext.length = 0
+    for (let i = 0; i <= this.top; i++) if (this.fNext[i] !== 0 && this.fNext[i] !== IGNORE) throw MISMATCH
+    this.top = -1
   }
 }

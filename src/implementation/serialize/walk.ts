@@ -120,7 +120,8 @@ export function firstUnit(t: Tree, n: number): number {
   const from = t.dataFrom(n)
   if (from >= t.dataTo(n)) return -1
   const s = t.dataSrc(n)
-  if (!t.dataRaw(n) || s.charCodeAt(from) !== 0x26) return s.charCodeAt(from)
+  const c = s.charCodeAt(from)
+  if (!t.dataRaw(n) || (c !== 0x26 && c !== 0x0d)) return c
   first.set(s, from, t.dataTo(n), true)
   const u = first.next()
   first.release()

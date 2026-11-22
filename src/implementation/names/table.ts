@@ -58,13 +58,28 @@ export function keyedHashRaw(s: string, start: number, end: number, unitAt: (s: 
   return h
 }
 
+/** keyedHash of a name's lowercased units (nameUnit) in `s[start, end)`. */
+function keyedName(s: string, start: number, end: number): number {
+  let h = KEY ^ (end - start)
+  for (let i = start; i < end; i++) {
+    h = Math.imul(h ^ nameUnit(s.charCodeAt(i)), 0x5bd1e995)
+    h ^= h >>> 15
+  }
+  return h
+}
+
+/** Interned names kept across parses, up to this many (then all are dropped). */
+export const KEEP_INTERNED = 2048
+
 /**
  * Names to ids: the known names in a fixed open-addressing table, looked up
- * by the tokenizer's running hash; names interned since the last reset() in
- * a Map. An input can choose names whose running hashes collide (the hash
- * is unseeded), but only against the fixed known names, so a lookup probes
- * at most a constant cluster; interned names go through the engine's own
- * seeded string hash.
+ * by the tokenizer's running hash; other names interned in a second table,
+ * by a keyed hash, and looked up by input range too, so a name costs a
+ * string only the first time it is seen. An input can choose names whose
+ * running hashes collide (the hash is unseeded), but only against the fixed
+ * known names, so a lookup probes at most a constant cluster; the keyed
+ * hash's collisions can't be chosen. Interned names stay between parses,
+ * up to KEEP_INTERNED.
  */
 export class NameTable {
   /** Names by id. Ids below `known` are the known names. */
@@ -73,7 +88,9 @@ export class NameTable {
   private readonly slots: Int32Array
   private readonly hashes: Int32Array
   private readonly mask: number
-  private readonly interned = new Map<string, number>()
+  // The interned names: ids (-1: empty) and their keyed hashes.
+  private iSlots = new Int32Array(64).fill(-1)
+  private iHashes = new Int32Array(64)
 
   constructor(known: readonly string[]) {
     this.names = [...known]
@@ -93,11 +110,12 @@ export class NameTable {
     }
   }
 
-  /** Forgets the interned names, keeping the known ones. */
+  /** Between parses: forgets the interned names when there are more than KEEP_INTERNED. */
   reset(): void {
-    if (this.names.length === this.known) return
+    if (this.names.length - this.known <= KEEP_INTERNED) return
     this.names.length = this.known
-    this.interned.clear()
+    this.iSlots = new Int32Array(64).fill(-1)
+    this.iHashes = new Int32Array(64)
   }
 
   /**
@@ -117,9 +135,21 @@ export class NameTable {
       }
       i = (i + 1) & mask
     }
+    // Interned: by the keyed hash, compared in place.
+    const kh = keyedName(input, start, end)
+    const imask = this.iSlots.length - 1
+    let j = kh & imask
+    for (;;) {
+      const id = this.iSlots[j]!
+      if (id === -1) break
+      if (this.iHashes[j] === kh) {
+        const name = this.names[id]!
+        if (name.length === end - start && this.matches(name, input, start)) return id
+      }
+      j = (j + 1) & imask
+    }
     const raw = input.slice(start, end)
-    const name = fold ? raw.replace(/[A-Z\0]/g, (c) => String.fromCharCode(nameUnit(c.charCodeAt(0)))) : raw
-    return this.internedId(name)
+    return this.intern(fold ? raw.replace(/[A-Z\0]/g, (c) => String.fromCharCode(nameUnit(c.charCodeAt(0)))) : raw, kh)
   }
 
   /** The id of `name` (already lowercased), interned if new. */
@@ -135,20 +165,50 @@ export class NameTable {
     let i = mix(h) & mask
     for (;;) {
       const id = this.slots[i]!
-      if (id === -1) return this.interned.get(name) ?? -1
+      if (id === -1) return this.internedLookup(name, keyedName(name, 0, name.length))
       if (this.hashes[i] === h && this.names[id] === name) return id
       i = (i + 1) & mask
     }
   }
 
-  private internedId(name: string): number {
-    let id = this.interned.get(name)
-    if (id === undefined) {
-      id = this.names.length
-      this.names.push(name)
-      this.interned.set(name, id)
+  private internedLookup(name: string, kh: number): number {
+    const imask = this.iSlots.length - 1
+    for (let j = kh & imask; ; j = (j + 1) & imask) {
+      const id = this.iSlots[j]!
+      if (id === -1) return -1
+      if (this.iHashes[j] === kh && this.names[id] === name) return id
     }
+  }
+
+  private internedId(name: string): number {
+    const kh = keyedName(name, 0, name.length)
+    const id = this.internedLookup(name, kh)
+    return id !== -1 ? id : this.intern(name, kh)
+  }
+
+  /** Interns `name` (new, lowercased), whose keyed hash is `kh`. */
+  private intern(name: string, kh: number): number {
+    const id = this.names.length
+    this.names.push(name)
+    if ((id - this.known + 1) * 2 > this.iSlots.length) this.rehash(this.iSlots.length * 2)
+    this.place(id, kh)
     return id
+  }
+
+  private place(id: number, kh: number): void {
+    const imask = this.iSlots.length - 1
+    let j = kh & imask
+    while (this.iSlots[j] !== -1) j = (j + 1) & imask
+    this.iSlots[j] = id
+    this.iHashes[j] = kh
+  }
+
+  private rehash(size: number): void {
+    const ids = this.iSlots
+    const hs = this.iHashes
+    this.iSlots = new Int32Array(size).fill(-1)
+    this.iHashes = new Int32Array(size)
+    for (let j = 0; j < ids.length; j++) if (ids[j] !== -1) this.place(ids[j]!, hs[j]!)
   }
 
   private matches(name: string, input: string, start: number): boolean {

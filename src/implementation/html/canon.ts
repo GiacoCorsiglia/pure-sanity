@@ -6,13 +6,14 @@
 // "&" in it is a reference that decodes, or a literal "&", exactly as
 // matchReference finds it again at the same position of the same input
 // (it reads only what follows, and the tokenizer stopped the run where
-// it did).
+// it did). A CR in it is an LF, and so is a CRLF (preprocessing,
+// §13.2.3.5): runs never end between the two.
 //
 // A raw value is canonical: its decoding is what the serializer would
 // write back, so the serializer copies it and URL checks can read it in
 // place. Its only "&" start `&amp;`, `&lt;`, `&gt;`, `&nbsp;` or `&quot;`,
 // and it has no "<", ">", U+00A0 or '"' (which the serializer escapes).
-// CR never reaches the tree (preprocessing).
+// It has no CR.
 
 import { matchReference, type RefMatch } from './entities.ts'
 
@@ -71,7 +72,14 @@ export function decodeText(s: string, from: number, to: number): string {
   let out = ''
   let seg = from
   for (let i = from; i < to; ) {
-    if (s.charCodeAt(i) !== 0x26) {
+    const c = s.charCodeAt(i)
+    if (c === 0x0d) {
+      out += s.slice(seg, i) + '\n'
+      i += i + 1 < to && s.charCodeAt(i + 1) === 0x0a ? 2 : 1
+      seg = i
+      continue
+    }
+    if (c !== 0x26) {
       i++
       continue
     }
@@ -142,6 +150,10 @@ export class TextCursor {
     if (this.pendAt < this.pend.length) return this.pend.charCodeAt(this.pendAt++)
     const s = this.s
     const c = s.charCodeAt(this.i)
+    if (this.raw && c === 0x0d) {
+      this.i += this.i + 1 < this.end && s.charCodeAt(this.i + 1) === 0x0a ? 2 : 1
+      return 0x0a
+    }
     if (this.raw && c === 0x26) {
       const r = this.ref
       matchReference(s, this.i, false, r, true)

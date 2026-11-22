@@ -57,8 +57,9 @@ export class Serializer implements Sink {
   /** Whether the output so far is plain; after serialize(), whether the output is. */
   plain = true
   private formContext = false
-  /** Per open element: the S_* state its children see (index 0: the context). */
-  private state: number[] = [0]
+  /** Per open element, 0 to `sTop`: the S_* state its children see (index 0: the context; kept between calls). */
+  private state = new Int32Array(64)
+  private sTop = 0
   /** A pre, listing or textarea start tag was just written without the extra LF: a leading LF next would be dropped. */
   private lfDropped = false
 
@@ -67,7 +68,8 @@ export class Serializer implements Sink {
     this.out.reset()
     this.plain = isBodyContext(ctx.id)
     this.formContext = ctx.id === G.FORM
-    this.state.length = 1
+    if (this.state.length > 65536) this.state = new Int32Array(64)
+    this.sTop = 0
     this.state[0] = 0
     this.lfDropped = false
     this.walker.walk(t, ctx, this)
@@ -83,7 +85,7 @@ export class Serializer implements Sink {
       this.plain = false
       return
     }
-    const s = this.state[this.state.length - 1]!
+    const s = this.state[this.sTop]!
     switch (group) {
       case G.B_BLOCK:
       case G.B_HR:
@@ -127,7 +129,12 @@ export class Serializer implements Sink {
     if (id === G.BUTTON) c |= S_BUTTON
     if (id === G.FORM) c |= S_FORM
     if (group === G.B_HEADING) c |= S_HEADING
-    this.state.push(c)
+    if (++this.sTop === this.state.length) {
+      const g = new Int32Array(this.state.length * 2)
+      g.set(this.state)
+      this.state = g
+    }
+    this.state[this.sTop] = c
   }
 
   open(t: Tree, n: number, lf: boolean): void {
@@ -176,7 +183,7 @@ export class Serializer implements Sink {
 
   close(t: Tree, n: number): void {
     this.lfDropped = false
-    if (this.plain) this.state.pop()
+    if (this.plain) this.sTop--
     if (t.ns(n) === NS_HTML && isVoid(t.id(n))) return
     const out = this.out
     out.unit(0x3c)

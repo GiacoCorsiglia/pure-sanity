@@ -127,7 +127,7 @@ export function matchReference(input: string, p: number, inAttribute: boolean, o
     else if (n >= 0x80 && n <= 0x9f && C1[n] !== undefined) n = C1[n]!
     out.end = q
     out.code = n
-    out.value = noString ? '' : String.fromCodePoint(n)
+    out.value = noString ? '' : n <= 0xffff ? String.fromCharCode(n) : String.fromCodePoint(n)
     return
   }
   if (!isAlnum(c)) {

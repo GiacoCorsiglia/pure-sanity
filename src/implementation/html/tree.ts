@@ -209,7 +209,7 @@ export class Tree {
     if (this.nodes.length > this.keepNodes) this.nodes = new Int32Array(256 * NODE_STRIDE)
     if (this.attrs.length > 1 << 16) this.attrs = new Int32Array(64 * ATTR_STRIDE)
     if (this.over.length > 1 << 14) this.over = new Int32Array(64)
-    this.bigIds.clear()
+    if (this.bigIds.size) this.bigIds.clear()
   }
 
   byteSize(): number {

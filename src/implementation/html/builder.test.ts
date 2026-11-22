@@ -55,9 +55,13 @@ function dump(t: Tree, root = t.root): string {
       case PI:
         lines.push(`${pad}<?${t.strs[t.d0(n)]} ${t.strs[t.d0(n) + 1]}?>`)
         break
-      case TEXT:
-        lines.push(`${pad}"${text(t, n)}"`)
+      case TEXT: {
+        // Adjacent text nodes (a sanitizing parse may leave them) dump as one.
+        const p = t.prev(n)
+        if (p !== 0 && t.kind(p) === TEXT) lines.push(lines.pop()!.slice(0, -1) + `${text(t, n)}"`)
+        else lines.push(`${pad}"${text(t, n)}"`)
         break
+      }
       case ELEMENT: {
         const ns = t.ns(n)
         const prefix = ns === NS_SVG ? 'svg ' : ns === NS_MATH ? 'math ' : ''

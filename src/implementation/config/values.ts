@@ -1,0 +1,262 @@
+// The `$` value checks (docs/SPEC.md, "Extensions"): patterns, URL
+// policies (`$urls` and `url` rules), the URL-valued attributes and how
+// their values are read (one URL, whitespace-normalized; a list; CSS), and
+// `$value` rules, in the order "Order of the value checks" gives.
+
+import { type CssRule, filterPresentation, filterStyle } from '../css/filter.ts'
+import type { UrlPolicyC, ValueRuleC } from './extensions.ts'
+
+// ---- URLs ----
+
+/**
+ * The scheme of a URL as the WHATWG URL parser finds it (docs/SPEC.md,
+ * "Extensions", URLs): C0 controls and spaces stripped from both ends, tabs
+ * and newlines removed, ASCII-lowercased; null when it has none.
+ */
+export function urlScheme(value: string): string | null {
+  let s = 0
+  let e = value.length
+  while (s < e && value.charCodeAt(s) <= 0x20) s++
+  while (e > s && value.charCodeAt(e - 1) <= 0x20) e--
+  let scheme = ''
+  for (let i = s; i < e; i++) {
+    const c = value.charCodeAt(i)
+    if (c === 0x09 || c === 0x0a || c === 0x0d) continue
+    const lower = c | 0x20
+    if (lower >= 0x61 && lower <= 0x7a) scheme += String.fromCharCode(lower)
+    else if (scheme !== '' && ((c >= 0x30 && c <= 0x39) || c === 0x2b || c === 0x2d || c === 0x2e)) scheme += String.fromCharCode(c)
+    else return c === 0x3a && scheme !== '' ? scheme : null
+  }
+  return null
+}
+
+// ---- Patterns ----
+
+/** A pattern matcher: exact, or a glob whose unescaped `*` match any run (SPEC "Patterns"). Linear-ish: indexOf per piece. */
+export function pattern(p: string): (v: string) => boolean {
+  const pieces: string[] = []
+  let cur = ''
+  let star = false
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i]!
+    if (c === '\\') cur += p[++i]!
+    else if (c === '*') {
+      pieces.push(cur)
+      cur = ''
+      star = true
+    } else cur += c
+  }
+  pieces.push(cur)
+  if (!star) return (v) => v === cur
+  const first = pieces[0]!
+  const last = pieces[pieces.length - 1]!
+  const middle = pieces.slice(1, -1)
+  return (v) => {
+    if (v.length < first.length + last.length || !v.startsWith(first) || !v.endsWith(last)) return false
+    let at = first.length
+    const end = v.length - last.length
+    for (const m of middle) {
+      const k = v.indexOf(m, at)
+      if (k < 0 || k + m.length > end) return false
+      at = k + m.length
+    }
+    return true
+  }
+}
+
+export function patterns(list: readonly string[]): (v: string) => boolean {
+  const ms = list.map(pattern)
+  return (v) => ms.some((m) => m(v))
+}
+
+// ---- URL policies ----
+
+const DEFAULT_PORT: Record<string, string> = { http: '80', https: '443', ws: '80', wss: '443', ftp: '21' }
+
+function hostMatcher(entries: readonly string[]): (u: URL) => boolean {
+  const parsed = entries.map((e) => {
+    const sub = e.startsWith('*.')
+    const rest = sub ? e.slice(2) : e
+    const close = rest.lastIndexOf(']')
+    const colon = rest.indexOf(':', close + 1)
+    return { sub, host: colon < 0 ? rest : rest.slice(0, colon), port: colon < 0 ? null : rest.slice(colon + 1) }
+  })
+  return (u) => {
+    const h = u.hostname
+    if (h === '') return false
+    const scheme = u.protocol.slice(0, -1)
+    return parsed.some((e) => {
+      if (e.sub ? !(h.length > e.host.length + 1 && h.endsWith(`.${e.host}`)) : h !== e.host) return false
+      if (e.port === null) return u.port === ''
+      return u.port === e.port || (u.port === '' && DEFAULT_PORT[scheme] === e.port)
+    })
+  }
+}
+
+const isSlash = (c: number): boolean => c === 0x2f || c === 0x5c
+
+/** A URL policy as a predicate over one (normalized) URL. */
+export function urlPolicy(p: UrlPolicyC): (url: string) => boolean {
+  const schemes = p.schemes
+  const hosts = new Map<string, (u: URL) => boolean>()
+  if (schemes !== undefined) for (const [k, v] of Object.entries(schemes)) if (v !== true) hosts.set(k, hostMatcher(v))
+  const relative = p.relative ?? true
+  const sr = p.schemeRelative ?? false
+  const srHosts = Array.isArray(sr) ? hostMatcher(sr) : null
+  return (url) => {
+    const scheme = urlScheme(url)
+    if (scheme !== null) {
+      if (schemes === undefined) return scheme !== 'javascript'
+      const v = Object.prototype.hasOwnProperty.call(schemes, scheme) ? schemes[scheme] : undefined
+      if (v === undefined) return false
+      if (v === true) return true
+      let u: URL
+      try {
+        u = new URL(url)
+      } catch {
+        return false
+      }
+      return hosts.get(scheme)!(u)
+    }
+    // No scheme: scheme-relative if it starts with two slashes (after the URL parser's stripping).
+    const s = stripped(url)
+    if (isSlash(s.charCodeAt(0)) && isSlash(s.charCodeAt(1))) {
+      if (sr === true || sr === false) return sr
+      let u: URL
+      try {
+        u = new URL(url, 'https://base.invalid/')
+      } catch {
+        return false
+      }
+      return srHosts!(u)
+    }
+    return relative
+  }
+}
+
+/** Leading and trailing C0 controls and spaces stripped, tabs and newlines removed (as the URL parser reads it). */
+function stripped(v: string): string {
+  let s = 0
+  let e = v.length
+  while (s < e && v.charCodeAt(s) <= 0x20) s++
+  while (e > s && v.charCodeAt(e - 1) <= 0x20) e--
+  return v.slice(s, e).replace(/[\t\n\r]/g, '')
+}
+
+/** A single URL's whitespace, normalized as SPEC "Whitespace in one URL" says. */
+export function normalizeUrl(v: string): string {
+  const s = stripped(v)
+  return /[ \f]/.test(s) ? s.replace(/ /g, '%20').replace(/\f/g, '%0C') : s
+}
+
+// ---- Where URLs are ----
+
+export const K_OTHER = 0
+export const K_ONE = 1
+export const K_SRCSET = 2
+export const K_SPACED = 3
+export const K_STYLE = 4
+export const K_PRESENTATION = 5
+
+const ONE = new Set(['href', 'src', 'action', 'formaction', 'cite', 'poster', 'background', 'longdesc', 'data', 'codebase', 'manifest', 'dynsrc', 'lowsrc', 'classid', 'icon'])
+const PRESENTATION = new Set(['fill', 'stroke', 'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'cursor'])
+
+/** How `$urls` reads a null-namespace attribute named `name` (or an XLink one, `xlink`). */
+export function urlKind(name: string, xlink: boolean): number {
+  if (xlink) return name === 'href' ? K_ONE : K_OTHER
+  if (ONE.has(name)) return K_ONE
+  if (name === 'srcset' || name === 'imagesrcset') return K_SRCSET
+  if (name === 'ping' || name === 'archive' || name === 'itemtype') return K_SPACED
+  if (name === 'style') return K_STYLE
+  if (PRESENTATION.has(name)) return K_PRESENTATION
+  return K_OTHER
+}
+
+const isWs = (c: number): boolean => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d
+
+/** The URLs of a srcset value, as HTML's "parse a srcset attribute" extracts them. */
+export function srcsetUrls(v: string): string[] {
+  const out: string[] = []
+  let p = 0
+  const n = v.length
+  for (;;) {
+    while (p < n && (isWs(v.charCodeAt(p)) || v.charCodeAt(p) === 0x2c)) p++
+    if (p >= n) return out
+    const s = p
+    while (p < n && !isWs(v.charCodeAt(p))) p++
+    let url = v.slice(s, p)
+    if (url.endsWith(',')) {
+      url = url.replace(/,+$/, '')
+    } else {
+      // Skip the descriptors: up to a comma outside parentheses.
+      let paren = false
+      for (; p < n; p++) {
+        const c = v.charCodeAt(p)
+        if (paren) {
+          if (c === 0x29) paren = false
+        } else if (c === 0x28) paren = true
+        else if (c === 0x2c) {
+          p++
+          break
+        }
+      }
+    }
+    out.push(url)
+  }
+}
+
+/** An attribute value under URL policy `allows`, read as `kind` says: the value to keep, or null to remove it. */
+export function underPolicy(kind: number, value: string, allows: (u: string) => boolean): string | null {
+  switch (kind) {
+    case K_SRCSET:
+      return srcsetUrls(value).every(allows) ? value : null
+    case K_SPACED:
+      return value.split(/[\t\n\f\r ]+/).every((u) => u === '' || allows(u)) ? value : null
+    case K_STYLE:
+      return filterStyle(value, { properties: null, url: allows, important: true })
+    case K_PRESENTATION:
+      return filterPresentation(value, allows)
+    default: {
+      const u = normalizeUrl(value)
+      return allows(u) ? u : null
+    }
+  }
+}
+
+// ---- $value rules ----
+
+const DEFAULT_POLICY = urlPolicy({})
+
+/** A compiled `$value` rule: the value to keep, or null to remove the attribute. */
+export type ValueCheck = (kind: number, value: string) => string | null
+
+/** Compiles a `$value` rule; `urls` is the config's `$urls` (compiled), if any. */
+export function valueCheck(r: ValueRuleC, urls: ((u: string) => boolean) | null): ValueCheck {
+  switch (r.type) {
+    case 'exact': {
+      const m = patterns(r.allow)
+      return (_k, v) => (m(v) ? v : null)
+    }
+    case 'tokens': {
+      const m = patterns(r.allow)
+      return (_k, v) => {
+        const kept = v.split(/[\t\n\f\r ]+/).filter((t) => t !== '' && m(t))
+        return kept.length === 0 ? null : kept.join(' ')
+      }
+    }
+    case 'url': {
+      const allows = urlPolicy(r)
+      // On the CSS attributes, applied as CSS; on the lists, per URL; else one URL.
+      return (k, v) => underPolicy(k === K_OTHER ? K_ONE : k, v, allows)
+    }
+    case 'style': {
+      const props = r.properties
+      const rule: CssRule = {
+        properties: Array.isArray(props) ? new Set(props) : new Map(Object.entries(props).map(([k, p]) => [k, patterns(p)])),
+        url: r.urls !== undefined ? urlPolicy(r.urls) : urls ?? DEFAULT_POLICY,
+        important: r.important ?? true,
+      }
+      return (_k, v) => filterStyle(v, rule)
+    }
+  }
+}

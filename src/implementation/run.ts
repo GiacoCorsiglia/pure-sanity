@@ -35,8 +35,8 @@ export function run(html: string, name: string, san: ParserSanitizer | null): st
   try {
     for (let pass = 0; pass < PASSES; pass++) {
       const t = main.parseFragment(input, NS_HTML, name, { scripting: true, sanitizer: san })
-      const { html: out, plain } = serializer.serialize(t, ctx)
-      if (plain) return out
+      const out = serializer.serialize(t, ctx)
+      if (serializer.plain) return out
       // A pass that returns its input unchanged after a mismatch would repeat it.
       if (pass > 0 && out === input) return ''
       const r = check.parseFragment(out, NS_HTML, name, { scripting: true })

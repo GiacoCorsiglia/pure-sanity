@@ -75,6 +75,8 @@ export interface ParserSanitizer {
   attribute(t: Tree, n: number, i: number): boolean
   readonly comments: boolean
   processingInstruction(target: string, data: string): boolean
+  /** After filtering, for a kept element: changes to its attributes (the extensions' attributes to set). */
+  finish?(t: Tree, n: number): void
 }
 
 export interface ParseOptions {
@@ -296,6 +298,8 @@ export class TreeBuilder {
     if (this.afKeyTop.length > 1 << 16) this.afKeyTop = new Int32Array(1024).fill(-1)
     if (this.stPos.length > 1 << 16) this.stPos = new Int32Array(256)
     if (this.afPos.length > 1 << 16) this.afPos = new Int32Array(256)
+    if (this.scratch0.length > 4096) this.scratch0 = new Int32Array(64)
+    if (this.scratch1.length > 4096) this.scratch1 = new Int32Array(64)
     this.clearMaps()
   }
 
@@ -754,6 +758,20 @@ export class TreeBuilder {
     return n < this.stPos.length ? this.stPos[n]! - 1 : -1
   }
 
+  /** Scratch space `which` (0 or 1) for at least `k` entries, reused. */
+  private scratch(k: number, which: number): Int32Array {
+    let a = which === 0 ? this.scratch0 : this.scratch1
+    if (a.length < k) {
+      a = new Int32Array(Math.max(k, a.length * 2))
+      if (which === 0) this.scratch0 = a
+      else this.scratch1 = a
+    }
+    return a
+  }
+
+  private scratch0 = new Int32Array(64)
+  private scratch1 = new Int32Array(64)
+
   /** Removes the entry at `pos`; the ones above it shift down. */
   private removeFromStackAt(pos: number): void {
     const len = this.stLen
@@ -761,12 +779,14 @@ export class TreeBuilder {
       this.pop()
       return
     }
-    const above = Array.from(this.stNode.subarray(pos + 1, len))
+    const k = len - pos - 1
+    const above = this.scratch(k, 0)
+    above.set(this.stNode.subarray(pos + 1, len))
     for (let i = len - 1; i > pos; i--) this.unlink(i)
     const n = this.stNode[pos]!
     this.unlink(pos)
     this.stLen = pos
-    for (const m of above) this.link(this.stLen++, m)
+    for (let i = 0; i < k; i++) this.link(this.stLen++, above[i]!)
     this.popped(n)
   }
 
@@ -778,11 +798,13 @@ export class TreeBuilder {
   /** Inserts `n` at `pos`; the entries from `pos` up shift up. */
   private insertIntoStackAt(pos: number, n: number): void {
     const len = this.stLen
-    const above = Array.from(this.stNode.subarray(pos, len))
+    const k = len - pos
+    const above = this.scratch(k, 0)
+    above.set(this.stNode.subarray(pos, len))
     for (let i = len - 1; i >= pos; i--) this.unlink(i)
     this.stLen = pos
     this.link(this.stLen++, n)
-    for (const m of above) this.link(this.stLen++, m)
+    for (let i = 0; i < k; i++) this.link(this.stLen++, above[i]!)
   }
 
   /** Pops until an HTML element named `id` has been popped. */
@@ -988,21 +1010,27 @@ export class TreeBuilder {
       this.afUnlink(--this.afLen)
       return
     }
-    const nodes = Array.from(this.afNode.subarray(pos + 1, len))
-    const classes = Array.from(this.afClass.subarray(pos + 1, len))
+    const k = len - pos - 1
+    const nodes = this.scratch(k, 0)
+    nodes.set(this.afNode.subarray(pos + 1, len))
+    const classes = this.scratch(k, 1)
+    classes.set(this.afClass.subarray(pos + 1, len))
     for (let i = len - 1; i >= pos; i--) this.afUnlink(i)
     this.afLen = pos
-    for (let i = 0; i < nodes.length; i++) this.afLink(this.afLen++, nodes[i]!, classes[i]!)
+    for (let i = 0; i < k; i++) this.afLink(this.afLen++, nodes[i]!, classes[i]!)
   }
 
   private insertIntoListAt(pos: number, n: number, cls: number): void {
     const len = this.afLen
-    const nodes = Array.from(this.afNode.subarray(pos, len))
-    const classes = Array.from(this.afClass.subarray(pos, len))
+    const k = len - pos
+    const nodes = this.scratch(k, 0)
+    nodes.set(this.afNode.subarray(pos, len))
+    const classes = this.scratch(k, 1)
+    classes.set(this.afClass.subarray(pos, len))
     for (let i = len - 1; i >= pos; i--) this.afUnlink(i)
     this.afLen = pos
     this.afLink(this.afLen++, n, cls)
-    for (let i = 0; i < nodes.length; i++) this.afLink(this.afLen++, nodes[i]!, classes[i]!)
+    for (let i = 0; i < k; i++) this.afLink(this.afLen++, nodes[i]!, classes[i]!)
   }
 
   /** The last formatting element named `id` after the last marker, as a list position, or -1. */
@@ -1311,6 +1339,7 @@ export class TreeBuilder {
     if (action === REMOVE) t.setFlag(n, F_SAN_REMOVE)
     else if (action === REPLACE) t.setFlag(n, F_SAN_REPLACE)
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) if (!san.attribute(t, n, i)) t.attrs[i * ATTR_STRIDE + 3]! |= A_REMOVED
+    if (action === KEEP && san.finish !== undefined) san.finish(t, n)
   }
 
   /** With a sanitizer: whether `n` goes at insParent/insRef (not removed, replaced or refused by the spec's guards). */

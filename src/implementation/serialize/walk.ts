@@ -112,9 +112,31 @@ function nsFits(t: Tree, n: number, mode: number): boolean {
   return t.ns(n) === want
 }
 
-/** Whether a comment's data tokenizes back as one comment with that data. */
-function commentFits(d: string): boolean {
-  return !(d.includes('-->') || d.includes('--!>') || d.startsWith('>') || d.startsWith('->'))
+/** Whether `s[from, to)` contains `needle` (scanning only the range, so many ranges in one input stay linear). */
+function has(s: string, from: number, to: number, needle: string): boolean {
+  const c0 = needle.charCodeAt(0)
+  const last = to - needle.length
+  outer: for (let i = from; i <= last; i++) {
+    if (s.charCodeAt(i) !== c0) continue
+    for (let j = 1; j < needle.length; j++) if (s.charCodeAt(i + j) !== needle.charCodeAt(j)) continue outer
+    return true
+  }
+  return false
+}
+
+/** Whether `s[from, to)` contains unit `a`, `b` or `c`. */
+function hasUnit(s: string, from: number, to: number, a: number, b: number, c: number): boolean {
+  for (let i = from; i < to; i++) {
+    const x = s.charCodeAt(i)
+    if (x === a || x === b || x === c) return true
+  }
+  return false
+}
+
+/** Whether a comment's data, `s[from, to)`, tokenizes back as one comment with that data. */
+function commentFits(s: string, from: number, to: number): boolean {
+  if (from < to && (s.charCodeAt(from) === 0x3e || (s.charCodeAt(from) === 0x2d && from + 1 < to && s.charCodeAt(from + 1) === 0x3e))) return false
+  return !has(s, from, to, '-->') && !has(s, from, to, '--!>')
 }
 
 /** Walks reuse their frame arrays. */
@@ -171,19 +193,22 @@ export class Walker {
       const kind = t.kind(n)
       if (kind === TEXT) {
         if (content === C_RAW) {
-          const d = t.data(n)
-          if (!rawContext || top !== 0) if (d.includes('</') || d.includes('<!--')) continue
+          if (!rawContext || top !== 0) {
+            const src = t.dataSrc(n)
+            const from = t.dataFrom(n)
+            const to = t.dataTo(n)
+            if (has(src, from, to, '</') || has(src, from, to, '<!--')) continue
+          }
           sink.text(t, n, true)
         } else if (content === C_NOSCRIPT) {
-          const d = t.data(n)
-          if (d.includes('<') || d.includes('&') || d.includes('\r')) continue
+          if (hasUnit(t.dataSrc(n), t.dataFrom(n), t.dataTo(n), 0x3c, 0x26, 0x0d)) continue
           sink.text(t, n, true)
         } else sink.text(t, n, false)
         continue
       }
       if (content !== C_NORMAL) continue // text-only content keeps only text
       if (kind === COMMENT) {
-        if (commentFits(t.data(n))) sink.comment(t, n)
+        if (commentFits(t.dataSrc(n), t.dataFrom(n), t.dataTo(n))) sink.comment(t, n)
         continue
       }
       if (kind !== ELEMENT) continue // processing instructions are never output
@@ -195,7 +220,7 @@ export class Walker {
       let lf = false
       if (html && (id === G.PRE || id === G.TEXTAREA || id === G.LISTING) && depth < MAX_DEPTH) {
         const c = t.firstChild(n)
-        lf = c !== 0 && t.kind(c) === TEXT && t.data(c).charCodeAt(0) === 0x0a
+        lf = c !== 0 && t.kind(c) === TEXT && t.dataFrom(c) < t.dataTo(c) && t.dataSrc(c).charCodeAt(t.dataFrom(c)) === 0x0a
       }
       sink.open(t, n, lf)
       if (html && (isVoid(id) || id === G.SELECTEDCONTENT || isCommand(t, n))) {

@@ -87,10 +87,6 @@ export class Values {
     return k >= 0 ? this.strs[k]!.startsWith('--') : this.input.startsWith('--', this.data[o + 3]!)
   }
 
-  num(i: number): number {
-    return this.nums[i]!
-  }
-
   /** A dimension's unit. */
   unit(i: number): string {
     const o = i * STRIDE
@@ -188,7 +184,8 @@ export const INVALID = 3
  * value of the ident or at-keyword at index `nameAt`, just before `from`.
  */
 export class Items {
-  private data = new Int32Array(16 * 8)
+  /** Eight slots per item: kind, name, from, to, important, an at-rule's {} block (or -1), source start and end. */
+  data = new Int32Array(16 * 8)
   count = 0
 
   reset(): void {
@@ -232,11 +229,6 @@ export class Items {
 
   important(k: number): boolean {
     return this.data[k * 8 + 4] === 1
-  }
-
-  /** At-rules: the block's index, or -1. */
-  block(k: number): number {
-    return this.data[k * 8 + 5]!
   }
 
   /** The source range of a declaration's value (for custom properties' original text). */

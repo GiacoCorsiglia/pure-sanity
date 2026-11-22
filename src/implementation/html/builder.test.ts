@@ -49,13 +49,13 @@ function dump(t: Tree, root = t.root): string {
         break
       }
       case COMMENT:
-        lines.push(`${pad}<!-- ${t.data(n)} -->`)
+        lines.push(`${pad}<!-- ${t.dataSrc(n).slice(t.dataFrom(n), t.dataTo(n))} -->`)
         break
       case PI:
         lines.push(`${pad}<?${t.strs[t.d0(n)]} ${t.strs[t.d0(n) + 1]}?>`)
         break
       case TEXT:
-        lines.push(`${pad}"${t.data(n)}"`)
+        lines.push(`${pad}"${t.dataSrc(n).slice(t.dataFrom(n), t.dataTo(n))}"`)
         break
       case ELEMENT: {
         const ns = t.ns(n)
@@ -110,8 +110,8 @@ function toObjects(t: Tree, parent: number): Node[] {
   const out: Node[] = []
   for (let c = t.firstChild(parent); c !== 0; c = t.next(c)) {
     const k = t.kind(c)
-    if (k === TEXT) out.push({ text: t.data(c) })
-    else if (k === COMMENT) out.push({ comment: t.data(c) })
+    if (k === TEXT) out.push({ text: t.dataSrc(c).slice(t.dataFrom(c), t.dataTo(c)) })
+    else if (k === COMMENT) out.push({ comment: t.dataSrc(c).slice(t.dataFrom(c), t.dataTo(c)) })
     else if (k === ELEMENT) {
       const attrs: string[] = []
       for (let i = t.attrStart(c), e = i + t.attrLength(c); i < e; i++) attrs.push(`${t.attrLocalName(i)}=${t.attrValue(i)}`)

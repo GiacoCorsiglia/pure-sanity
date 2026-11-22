@@ -5,44 +5,25 @@
 // reparse can't differ, so the round-trip check can skip it.
 
 import * as G from '../html/tags.ts'
-import { ANS_XLINK, ANS_XML, ANS_XMLNS, NS_HTML, type Tree } from '../html/tree.ts'
+import { ANS_XLINK, ANS_XML, ANS_XMLNS, isWellFormed, NS_HTML, type Tree } from '../html/tree.ts'
+import { Out } from './out.ts'
 import { type Context, emittedAttr, isVoid, type Sink, Walker } from './walk.ts'
 
-const AMP = /[& <>\r]/
-const AMP_ATTR = /[& <>"\r]/
-
-function escape(s: string, attr: boolean): string {
-  if (!(attr ? AMP_ATTR : AMP).test(s)) return s
-  let out = ''
-  let last = 0
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    let r: string
-    if (c === 0x26) r = '&amp;'
-    else if (c === 0xa0) r = '&nbsp;'
-    else if (c === 0x3c) r = '&lt;'
-    else if (c === 0x3e) r = '&gt;'
-    else if (c === 0x0d) r = '&#13;'
-    else if (c === 0x22 && attr) r = '&quot;'
-    else continue
-    out += s.slice(last, i) + r
-    last = i + 1
-  }
-  return out + s.slice(last)
-}
-
-/** An attribute's serialized name (§13.3). */
-function attrName(t: Tree, i: number): string {
+/** Writes an attribute's serialized name (§13.3). */
+function attrName(out: Out, t: Tree, i: number): void {
   const local = t.attrLocalName(i)
   switch (t.attrNs(i)) {
     case ANS_XML:
-      return `xml:${local}`
+      out.str('xml:')
+      break
     case ANS_XMLNS:
-      return local === 'xmlns' ? 'xmlns' : `xmlns:${local}`
+      if (local !== 'xmlns') out.str('xmlns:')
+      break
     case ANS_XLINK:
-      return `xlink:${local}`
+      out.str('xlink:')
+      break
   }
-  return local
+  out.str(local)
 }
 
 // The plain flag. An element is plain when its start tag, as the current
@@ -71,40 +52,25 @@ const isBodyContext = (id: number): boolean => id === G.BODY || id === G.TD || i
 
 export class Serializer implements Sink {
   private readonly walker = new Walker()
-  private parts: string[] = []
-  private cur = ''
-  /** Whether the output so far is plain. */
-  private plain = true
+  private readonly out = new Out()
+  /** Whether the output so far is plain; after serialize(), whether the output is. */
+  plain = true
   private formContext = false
   /** Per open element: the S_* state its children see (index 0: the context). */
   private state: number[] = [0]
   /** A pre, listing or textarea start tag was just written without the extra LF: a leading LF next would be dropped. */
   private lfDropped = false
 
-  /** The serialization of `t`'s emitted tree in `ctx`, and whether it is plain. */
-  serialize(t: Tree, ctx: Context): { html: string; plain: boolean } {
-    this.parts.length = 0
-    this.cur = ''
+  /** The serialization of `t`'s emitted tree in `ctx` (then `plain` says whether it is plain). */
+  serialize(t: Tree, ctx: Context): string {
+    this.out.reset()
     this.plain = isBodyContext(ctx.id)
     this.formContext = ctx.id === G.FORM
     this.state.length = 1
     this.state[0] = 0
     this.lfDropped = false
     this.walker.walk(t, ctx, this)
-    this.flush()
-    const html = this.parts.length === 1 ? this.parts[0]! : this.parts.join('')
-    this.parts.length = 0
-    return { html, plain: this.plain }
-  }
-
-  private write(s: string): void {
-    this.cur += s
-    if (this.cur.length > 4096) this.flush()
-  }
-
-  private flush(): void {
-    if (this.cur !== '') this.parts.push(this.cur)
-    this.cur = ''
+    return this.out.result(!t.setIllFormed && isWellFormed(t.input))
   }
 
   /** Updates the plain flag for an element opened as the current node's child, and pushes its state. */
@@ -165,32 +131,51 @@ export class Serializer implements Sink {
 
   open(t: Tree, n: number, lf: boolean): void {
     if (this.plain) this.plainOpen(t, n, lf)
-    let s = `<${t.localName(n)}`
+    const out = this.out
+    out.unit(0x3c)
+    out.str(t.localName(n))
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
-      if (emittedAttr(t, n, i)) s += ` ${attrName(t, i)}="${escape(t.attrValue(i), true)}"`
+      if (!emittedAttr(t, n, i)) continue
+      out.unit(0x20)
+      attrName(out, t, i)
+      out.unit(0x3d)
+      out.unit(0x22)
+      out.escaped(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), true)
+      out.unit(0x22)
     }
-    this.write(lf ? `${s}>\n` : `${s}>`)
+    out.unit(0x3e)
+    if (lf) out.unit(0x0a)
   }
 
   text(t: Tree, n: number, raw: boolean): void {
-    const d = t.data(n)
+    const src = t.dataSrc(n)
+    const from = t.dataFrom(n)
+    const to = t.dataTo(n)
     if (this.lfDropped) {
-      if (d.charCodeAt(0) === 0x0a) this.plain = false
+      if (from < to && src.charCodeAt(from) === 0x0a) this.plain = false
       this.lfDropped = false
     }
-    this.write(raw ? d : escape(d, false))
+    if (raw) this.out.range(src, from, to)
+    else this.out.escaped(src, from, to, false)
   }
 
   comment(t: Tree, n: number): void {
     this.lfDropped = false
-    this.write(`<!--${t.data(n)}-->`)
+    const out = this.out
+    out.str('<!--')
+    out.range(t.dataSrc(n), t.dataFrom(n), t.dataTo(n))
+    out.str('-->')
   }
 
   close(t: Tree, n: number): void {
     this.lfDropped = false
     if (this.plain) this.state.pop()
     if (t.ns(n) === NS_HTML && isVoid(t.id(n))) return
-    this.write(`</${t.localName(n)}>`)
+    const out = this.out
+    out.unit(0x3c)
+    out.unit(0x2f)
+    out.str(t.localName(n))
+    out.unit(0x3e)
   }
 
   end(): void {}

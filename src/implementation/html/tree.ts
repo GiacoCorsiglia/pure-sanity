@@ -19,6 +19,12 @@
 
 import type { NameTable } from '../names/table.ts'
 
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/
+const native = (String.prototype as { isWellFormed?: () => boolean }).isWellFormed
+
+/** Whether `s` has no lone surrogates (String.prototype.isWellFormed where the runtime has it). */
+export const isWellFormed: (s: string) => boolean = native !== undefined ? (s) => native.call(s) : (s) => !LONE.test(s)
+
 export const NODE_STRIDE = 8
 export const ATTR_STRIDE = 4
 
@@ -114,6 +120,15 @@ export const ADJ_SVG_FIRST = 1
 export const ADJ_FOREIGN_FIRST = ADJUSTED_ATTRS.findIndex((a) => a[2] !== ANS_NONE)
 
 /** SVG element names whose local name differs from the lowercased token name. */
+/** The foreign attribute adjustment flags the parser gives attribute `name` (lowercase) on an element in `ns`. */
+export function attrAdjustment(name: string, ns: number): number {
+  if (ns === NS_HTML) return 0
+  const i0 = ADJUSTED_ATTRS.findIndex((a) => a[0] === name)
+  if (i0 < 0) return 0
+  const applies = i0 >= ADJ_FOREIGN_FIRST || (ns === NS_SVG ? i0 >= ADJ_SVG_FIRST : i0 < ADJ_SVG_FIRST)
+  return applies ? ((i0 + 1) << A_ADJ_SHIFT) | ADJUSTED_ATTRS[i0]![2] : 0
+}
+
 export const SVG_ADJUSTED_TAGS: readonly string[] = `altGlyph altGlyphDef altGlyphItem animateColor animateMotion
   animateTransform clipPath feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix
   feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR
@@ -160,6 +175,7 @@ export class Tree {
   /** Starts a tree over `input`, with the budget for its length (Infinity: none). */
   reset(input: string, budgetLength: number): void {
     this.input = input
+    this.setIllFormed = false
     // About one node per 8 input code units, from the corpus.
     const want = Math.min((input.length >> 3) + 64, 1 << 20) * NODE_STRIDE
     if (this.nodes.length < want || this.nodes.length > Math.max(want * 4, 1 << 17)) this.nodes = new Int32Array(Math.max(want, 256 * NODE_STRIDE))
@@ -226,6 +242,9 @@ export class Tree {
     this.attrCount = first + n
     return first
   }
+
+  /** Whether a value set after parsing (setAttrValue, setAttr) has a lone surrogate: the tree's strings are otherwise from the input. */
+  setIllFormed = false
 
   str(s: string | null): number {
     this.strs[this.strCount] = s
@@ -376,10 +395,37 @@ export class Tree {
 
   // ---- Strings ----
 
-  /** Text, comment: the data. */
-  data(n: number): string {
+  // The data and attribute values as ranges, for reading without a slice:
+  // the string they are in (the input, or a decoded string), and where.
+
+  dataSrc(n: number): string {
     const o = n * NODE_STRIDE
-    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? this.strs[this.nodes[o + 6]!]! : this.input.slice(this.nodes[o + 6]!, this.nodes[o + 7]!)
+    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? this.strs[this.nodes[o + 6]!]! : this.input
+  }
+
+  dataFrom(n: number): number {
+    const o = n * NODE_STRIDE
+    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? 0 : this.nodes[o + 6]!
+  }
+
+  dataTo(n: number): number {
+    const o = n * NODE_STRIDE
+    return (this.nodes[o]! & (F_STR << 5)) !== 0 ? this.strs[this.nodes[o + 6]!]!.length : this.nodes[o + 7]!
+  }
+
+  attrSrc(i: number): string {
+    const o = i * ATTR_STRIDE
+    return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]! : this.input
+  }
+
+  attrFrom(i: number): number {
+    const o = i * ATTR_STRIDE
+    return (this.attrs[o + 3]! & A_STR) !== 0 ? 0 : this.attrs[o + 1]!
+  }
+
+  attrTo(i: number): number {
+    const o = i * ATTR_STRIDE
+    return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]!.length : this.attrs[o + 2]!
   }
 
   /** An element's local name (SVG names adjusted). */
@@ -427,6 +473,35 @@ export class Tree {
   attrPrefix(i: number): string {
     const adj = this.attrs[i * ATTR_STRIDE + 3]! >>> A_ADJ_SHIFT
     return adj !== 0 ? ADJUSTED_ATTRS[adj - 1]![3] : ''
+  }
+
+  /** Replaces attribute record `i`'s value. */
+  setAttrValue(i: number, value: string): void {
+    if (!this.setIllFormed && !isWellFormed(value)) this.setIllFormed = true
+    const o = i * ATTR_STRIDE
+    this.attrs[o + 1] = this.str(value)
+    this.attrs[o + 2] = 0
+    this.attrs[o + 3]! |= A_STR
+  }
+
+  /** Room for `k` more attribute records on element `n` (its records move); returns the first new one. */
+  appendAttrs(n: number, k: number): number {
+    const start = this.attrStart(n)
+    const len = this.attrLength(n)
+    const first = this.allocAttrs(len + k)
+    this.attrs.copyWithin(first * ATTR_STRIDE, start * ATTR_STRIDE, (start + len) * ATTR_STRIDE)
+    this.setData(n, first, len + k)
+    return first + len
+  }
+
+  /** Sets attribute record `i`: name id `id` (the lowercase name), its foreign adjustment flags `adj` (as the parser sets them), and `value`. */
+  setAttr(i: number, id: number, adj: number, value: string): void {
+    if (!this.setIllFormed && !isWellFormed(value)) this.setIllFormed = true
+    const o = i * ATTR_STRIDE
+    this.attrs[o] = id
+    this.attrs[o + 1] = this.str(value)
+    this.attrs[o + 2] = 0
+    this.attrs[o + 3] = adj | A_STR
   }
 
   /** The index of element `n`'s (not removed) attribute with name id `id` and no namespace, or -1. */

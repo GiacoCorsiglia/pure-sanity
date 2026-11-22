@@ -24,7 +24,7 @@ function list(v: Values, from: number, to: number, out: CssJson[] = []): CssJson
 }
 
 function numeric(v: Values, i: number, kind: string): CssJson[] {
-  return [kind, v.value(i), v.num(i), v.flags(i) & V_INTEGER ? 'integer' : 'number']
+  return [kind, v.value(i), v.nums[i]!, v.flags(i) & V_INTEGER ? 'integer' : 'number']
 }
 
 function one(v: Values, i: number): CssJson {
@@ -69,7 +69,7 @@ function item(k: number): CssJson {
   const kind = it.kind(k)
   if (kind === DECLARATION) return ['declaration', v.value(it.nameAt(k)), list(v, it.from(k), it.to(k)), it.important(k)]
   if (kind === AT_RULE) {
-    const b = it.block(k)
+    const b = it.data[k * 8 + 5]!
     return ['at-rule', v.value(it.nameAt(k)), list(v, it.from(k), it.to(k)), b < 0 ? null : list(v, b + 1, v.close(b))]
   }
   return ['error', 'invalid']

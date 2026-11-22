@@ -121,13 +121,13 @@ export function dump(t: Tree, root = t.root): string {
         break
       }
       case K_COMMENT:
-        lines.push(`${pad}<!-- ${t.data(n)} -->`)
+        lines.push(`${pad}<!-- ${text(t, n)} -->`)
         break
       case K_PI:
         lines.push(`${pad}<?${t.strs[t.d0(n)]} ${t.strs[t.d0(n) + 1]}?>`)
         break
       case TEXT:
-        lines.push(`${pad}"${t.data(n)}"`)
+        lines.push(`${pad}"${text(t, n)}"`)
         break
       case ELEMENT: {
         const ns = t.ns(n)
@@ -146,4 +146,9 @@ export function dump(t: Tree, root = t.root): string {
     }
   }
   return lines.join('\n')
+}
+
+/** A text, comment or processing instruction node's data. */
+function text(t: Tree, n: number): string {
+  return t.dataSrc(n).slice(t.dataFrom(n), t.dataTo(n))
 }

@@ -19,7 +19,9 @@ function git(cwd: string, ...args: string[]): string {
 
 export function fetchSuite(name: string, suite: SuiteManifest[string]): string {
   const dir = suiteDir(name, suite.commit)
-  if (existsSync(join(dir, MARKER))) return dir
+  // The marker records what was fetched, so a change to the paths fetches again.
+  const marker = `${JSON.stringify({ commit: suite.commit, paths: suite.paths })}\n`
+  if (existsSync(join(dir, MARKER)) && readFileSync(join(dir, MARKER), 'utf8') === marker) return dir
   const tmp = `${dir}.tmp-${process.pid}`
   rmSync(tmp, { recursive: true, force: true })
   mkdirSync(tmp, { recursive: true })
@@ -31,7 +33,7 @@ export function fetchSuite(name: string, suite: SuiteManifest[string]): string {
   const head = git(tmp, 'rev-parse', 'HEAD')
   if (head !== suite.commit) throw new Error(`${name}: fetched ${head}, expected ${suite.commit}`)
   rmSync(join(tmp, '.git'), { recursive: true, force: true })
-  writeFileSync(join(tmp, MARKER), `${suite.commit}\n`)
+  writeFileSync(join(tmp, MARKER), marker)
   rmSync(dir, { recursive: true, force: true })
   renameSync(tmp, dir)
   return dir

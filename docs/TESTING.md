@@ -264,9 +264,16 @@ nodes merged, and the reparsed children of `<selectedcontent>` ignored.
   written, in Node, against a small shim (`test/support/wpt-shim.ts`)
   that provides `test`, `assert_*` and `Sanitizer`, and maps
   `element.setHTML(html, options)` and `setHTMLUnsafe` to `sanitize()` and
-  `sanitizeUnsafe()` with the element as the context. A test the shim
-  can't run (it needs a live DOM, a document or Trusted Types) fails, and
-  is listed in the baseline with its reason. An `.html` file that only
+  `sanitizeUnsafe()` with the element as the context. An element's
+  children are the output reparsed, read-only. The shim's `document` holds
+  the test page's own elements (so a test reads its data from its
+  `<script>` blocks as in a browser), and the page's support scripts run
+  as written, except the three helpers in
+  `support/html5lib-testcase-support.js` that build and compare DOM trees:
+  the shim's compare the output, reparsed, with the normalized expected
+  tree, read the way the helper reads it. A test the shim can't run (it
+  needs a live DOM, a document or Trusted Types) fails, and is listed in
+  the baseline with its reason. An `.html` file that only
   loads a `.dat` file into a live DOM is skipped with the reason "run
   through its `.dat` file". No WPT test is ported by hand; what such a
   test checks is covered by a spec test instead, which names the WPT file.
@@ -283,7 +290,12 @@ nodes merged, and the reparsed children of `<selectedcontent>` ignored.
   rule. Tests that need stylesheets, selectors, property grammars or
   `var()` substitution fail and are baselined with their reason, as are
   the `serialize-*` tests where CSSOM's serialization differs from our
-  canonical value.
+  canonical value. Files that test only selector parsing (An+B, unclosed
+  attribute selectors, whitespace in selectors) are skipped, as their
+  css-parsing-tests counterparts are. A crash test (`crashtests/`) has no
+  testharness tests: it passes when its page loads and the CSS it holds or
+  sets (`<style>` contents, inline styles its scripts write) parses, and
+  sanitizes as a `style` attribute, without throwing.
 
 ### Following upstream
 

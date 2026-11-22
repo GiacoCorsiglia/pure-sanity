@@ -15,7 +15,8 @@ export const MIN = 0.95
 async function bundle(input: string, minify: boolean): Promise<string> {
   const { Rolldown } = await import('tsdown')
   const r = await Rolldown.build({ input, write: false, logLevel: 'silent', output: { format: 'esm', minify } })
-  return r.output.find((o) => o.type === 'chunk')!.code
+  // Every chunk and asset: a split bundle (a dynamic import) ships all of them.
+  return r.output.map((o) => (o.type === 'chunk' ? o.code : typeof o.source === 'string' ? o.source : Buffer.from(o.source).toString('latin1'))).join('\n')
 }
 
 if (import.meta.main) {

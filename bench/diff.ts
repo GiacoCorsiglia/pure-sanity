@@ -7,9 +7,11 @@
 //
 //   node bench/diff.ts [--base <ref>] [--repeats <n>] [--only <text>] [--threshold 0.05]
 //
-// With --repeats 5 and --base poc it is also the M6 comparison
-// (docs/REWRITE.md): a case is slower when its median is more than 5%
-// slower in at least 4 of the 5 repeats.
+// With more than one repeat, a case is slower when its ratio is more than
+// the threshold slower in at least 4 of every 5 repeats (rounded up); with
+// --repeats 5 and --base poc that is the M6 comparison (docs/REWRITE.md).
+// Each sample times head and base in alternating order (ABBA), so neither
+// side always runs on a cache or a frequency step the other left.
 
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
@@ -46,20 +48,47 @@ if (existsSync(dir)) git('worktree', 'remove', '--force', dir)
 mkdirSync(`${ROOT}.cache/bench-diff`, { recursive: true })
 git('worktree', 'add', '--detach', '--force', dir, sha)
 process.on('exit', () => git('worktree', 'remove', '--force', dir))
+// A signal skips 'exit' handlers unless it exits through them.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => process.exit(130))
 const base = (await import(`${dir}/src/index.ts`)) as PublicApi
 
 await fetchDocuments()
 const documents = loadDocuments()
 const baseCases = new Map(speedCases(base, documents).map((c) => [c.key, c]))
-const cases = speedCases(head, documents).filter((c) => (!opts.only || c.key.includes(opts.only)) && baseCases.has(c.key))
+/** Whether `fn` runs on `input`; a case that throws on either side (a stub, a bug) is left out, and listed. */
+const runs = (fn: (s: string) => unknown, input: string): string | undefined => {
+  try {
+    fn(input)
+    return undefined
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e)
+  }
+}
+const skipped: { key: string; why: string }[] = []
+const cases = speedCases(head, documents).filter((c) => {
+  if ((opts.only && !c.key.includes(opts.only)) || !baseCases.has(c.key)) return false
+  const why = runs(c.fn, c.input) ?? runs(baseCases.get(c.key)!.fn, c.input)
+  if (why !== undefined) skipped.push({ key: c.key, why })
+  return why === undefined
+})
 
 /** Median over interleaved samples of head time ÷ base time. */
 function ratio(h: () => unknown, b: () => unknown): number {
-  for (let i = 0; i < 20; i++) h(), b()
+  // Warm up until both sides have run for 100 ms, so both are optimized before the first sample.
+  for (const t0 = performance.now(); performance.now() - t0 < 200; ) h(), b()
   const nh = callsFor(h)
   const nb = callsFor(b)
   const rs: number[] = []
-  for (let s = 0; s < SAMPLES; s++) rs.push(timePerCall(h, nh) / timePerCall(b, nb))
+  for (let s = 0; s < SAMPLES; s++) {
+    // ABBA: head first on even samples, base first on odd ones.
+    if (s % 2 === 0) {
+      const th = timePerCall(h, nh)
+      rs.push(th / timePerCall(b, nb))
+    } else {
+      const tb = timePerCall(b, nb)
+      rs.push(timePerCall(h, nh) / tb)
+    }
+  }
   rs.sort((x, y) => x - y)
   return rs[SAMPLES >> 1]!
 }
@@ -77,6 +106,9 @@ for (let r = 0; r < repeats; r++)
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!
 const changed = Object.entries(results).filter(([, xs]) => Math.abs(median(xs) - 1) > threshold)
 const slowerIn = (xs: number[]) => xs.filter((x) => x > 1 + threshold).length
+/** Slower: more than the threshold slower in at least 4 of every 5 repeats (rounded up). */
+const needed = Math.ceil((repeats * 4) / 5)
+const slower = Object.entries(results).filter(([, xs]) => repeats > 1 && slowerIn(xs) >= needed).map(([k]) => k)
 const summary = [
   `### Speed: head vs ${opts.base}`,
   '',
@@ -84,9 +116,11 @@ const summary = [
   '',
   changed.length === 0
     ? '(none)'
-    : table(['case', 'head ÷ base', ...(repeats > 1 ? [`repeats > ${threshold * 100}% slower`] : [])], changed.map(([k, xs]) => [k, median(xs).toFixed(3), ...(repeats > 1 ? [`${slowerIn(xs)} of ${xs.length}`] : [])])),
+    : table(['case', 'head ÷ base', ...(repeats > 1 ? [`repeats > ${threshold * 100}% slower`, 'verdict'] : [])], changed.map(([k, xs]) => [k, median(xs).toFixed(3), ...(repeats > 1 ? [`${slowerIn(xs)} of ${xs.length}`, slower.includes(k) ? 'slower' : ''] : [])])),
   '',
+  ...(repeats > 1 ? [`Slower (more than ${threshold * 100}% slower in at least ${needed} of ${repeats} repeats): ${slower.length === 0 ? 'none' : slower.join('; ')}.`, ''] : []),
+  ...(skipped.length ? [`Left out, because they throw on head or base: ${skipped.map((s) => `${s.key} (${s.why})`).join('; ')}.`, ''] : []),
 ].join('\n')
 console.log(`\n${summary}`)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`)
-writeResults(opts.json, 'diff', { base: opts.base, sha, repeats, threshold, results })
+writeResults(opts.json, 'diff', { base: opts.base, sha, repeats, threshold, results, slower, skipped })

@@ -40,16 +40,22 @@ export interface Target {
   fn: (html: string) => string
 }
 
+/** `f()`, computed on first use: a constructor that throws (a stub) fails the cases using it, not the module that builds them. */
+export function lazy<T>(f: () => T): () => T {
+  let v: T | undefined
+  return () => (v ??= f())
+}
+
 /** The gated targets of the speed gate (and, those through `sanitize()`, of the memory gates). */
 export function targets(api: PublicApi): Record<'default' | 'extensions' | 'dictionary' | 'style' | 'unsafe', Target> {
-  const extensions = { sanitizer: new api.Sanitizer(extensionsConfig()) }
-  const style = { sanitizer: new api.Sanitizer(styleConfig()) }
+  const extensions = lazy(() => ({ sanitizer: new api.Sanitizer(extensionsConfig()) }))
+  const style = lazy(() => ({ sanitizer: new api.Sanitizer(styleConfig()) }))
   return {
     default: { name: 'sanitize default', input: 'html', fn: (s) => api.sanitize(s) },
-    extensions: { name: 'sanitize extensions', input: 'html', fn: (s) => api.sanitize(s, extensions) },
+    extensions: { name: 'sanitize extensions', input: 'html', fn: (s) => api.sanitize(s, extensions()) },
     // Validated and compiled on every call, as SPEC says a dictionary is.
     dictionary: { name: 'sanitize dictionary', input: 'html', fn: (s) => api.sanitize(s, { sanitizer: extensionsConfig() }) },
-    style: { name: 'sanitize style', input: 'style', fn: (s) => api.sanitize(s, style) },
+    style: { name: 'sanitize style', input: 'style', fn: (s) => api.sanitize(s, style()) },
     unsafe: { name: 'sanitizeUnsafe', input: 'html', fn: (s) => api.sanitizeUnsafe(s) },
   }
 }

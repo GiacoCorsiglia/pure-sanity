@@ -35,22 +35,33 @@ if (import.meta.main) {
   console.log(`# Speed: score = time per call ÷ calibration time per call; limit = reference × ${SLACK}\n`)
   for (const c of cases) {
     const input = flatten(c.input)
-    const got = (scores[c.key] = score(() => c.fn(input)))
     const ref = reference[c.key]
+    let got: number
+    try {
+      got = scores[c.key] = score(() => c.fn(input))
+    } catch (e) {
+      // A case that throws (a stub, a bug) fails on its own; the others still run.
+      const message = e instanceof Error ? e.message : String(e)
+      rows.push([c.key, 'threw', ref === undefined ? '—' : (ref * SLACK).toPrecision(3), 'FAIL'])
+      console.log(`${c.key.padEnd(72)} threw: ${message}`)
+      failures.push({ what: `${c.key}: threw: ${message}` })
+      continue
+    }
     const verdict = ref === undefined ? 'no reference' : got > ref * SLACK ? 'FAIL' : 'ok'
     rows.push([c.key, got.toPrecision(3), ref === undefined ? '—' : (ref * SLACK).toPrecision(3), verdict])
     console.log(`${c.key.padEnd(72)} ${got.toPrecision(3).padStart(9)} ${ref === undefined ? '' : (ref * SLACK).toPrecision(3).padStart(9)} ${verdict}`)
     if (verdict === 'FAIL') failures.push({ what: `${c.key}: score ${got.toPrecision(3)} > limit ${(ref! * SLACK).toPrecision(3)}` })
     if (verdict === 'no reference') failures.push({ what: `${c.key}: no reference in bench/speed-baseline.json` })
   }
-  if (!opts.only) for (const key of Object.keys(reference)) if (!(key in scores)) failures.push({ what: `${key}: a reference with no case` })
+  const caseKeys = new Set(cases.map((c) => c.key))
+  if (!opts.only) for (const key of Object.keys(reference)) if (!caseKeys.has(key)) failures.push({ what: `${key}: a reference with no case` })
 
   // Reported, not gated: the targets (docs/FINDINGS.md, "Targets").
   const byKey = new Map(cases.map((c) => [c.key, c]))
   const rich = byKey.get('sanitize default / rich text')
   const plain = byKey.get('sanitize default / plain text')
   const targets: Record<string, unknown> = {}
-  if (rich && plain) {
+  if (rich && plain && 'sanitize default / rich text' in scores && 'sanitize default / plain text' in scores) {
     const richMs = msPerCall(() => rich.fn(rich.input))
     const plainMs = msPerCall(() => plain.fn(plain.input))
     const floorMs = msPerCall(() => plain.input.indexOf('<'))
@@ -64,7 +75,10 @@ if (import.meta.main) {
   }
   keepCalibration()
 
-  if (opts.updateBaseline && !opts.only) {
+  if (opts.updateBaseline && !opts.only && failures.some((f) => f.what.includes(': threw: '))) {
+    console.log('\nNot writing bench/speed-baseline.json: some cases threw.')
+    finish('speed', opts, failures, '')
+  } else if (opts.updateBaseline && !opts.only) {
     const rounded = Object.fromEntries(Object.entries(scores).map(([k, v]) => [k, Number(v.toPrecision(3))]))
     writeFileSync(BASELINE, `${JSON.stringify(rounded, null, 2)}\n`)
     console.log(`\nWrote bench/speed-baseline.json (${Object.keys(rounded).length} references)`)

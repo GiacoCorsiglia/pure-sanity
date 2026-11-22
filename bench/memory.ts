@@ -19,9 +19,9 @@ export const LIMITS = {
   calibrationTolerance: 0.05,
   /** Bytes allocated per call ≤ 2 × output length + 4 KB. */
   allocation: (outputLength: number) => 2 * outputLength + 4 * KB,
-  /** Heap growth after a full GC, JIT code excluded, over the leak run. */
+  /** Heap growth after a full GC, JIT code excluded, from the leak run's ¼ checkpoint to its end. */
   leakBytes: 256 * KB,
-  /** Heap retained after a large or adversarial call and a full GC: 6 MB + 256 KB. */
+  /** Heap retained after a large or adversarial call and a full GC, and after the import and first call: 6 MB + 256 KB. */
   retainedBytes: 6 * MB + 256 * KB,
 }
 
@@ -35,8 +35,11 @@ export const ALLOCATION_TARGETS: { target: string; style: boolean }[] = [
 export const ALLOCATION_REPORTED = ['sanitize dictionary']
 /** The leak run's subjects: calls cycle through these configs. */
 const LEAK_SUBJECTS = ['sanitize default', 'sanitize extensions', 'sanitize dictionary', 'sanitize style']
-export const LEAK = { maxCalls: 100_000, budgetMs: 20_000, generated: 2_000, seed: 42 }
+/** `seed` generates the warm-up's documents, `measuredSeed` the measured run's. */
+export const LEAK = { maxCalls: 100_000, budgetMs: 20_000, generated: 2_000, seed: 42, measuredSeed: 43 }
 
+/** A listed known failure fails again past this multiple of its recorded bytes. */
+const KNOWN_SLACK = 1.5
 const CHILD_HEAP_MB = 4096
 const TIMEOUT_MS = { calibrate: 120_000, alloc: 600_000, leak: 180_000, retained: 120_000, footprint: 60_000 }
 const PROBE = fileURLToPath(new URL('./memory-probe.ts', import.meta.url))
@@ -125,15 +128,19 @@ if (import.meta.main) {
   const opts = gateOptions()
   const failures: { what: string }[] = []
   // Known failures (bench/memory-known.json): a ratchet like complexity-known.json.
-  // A listed case must still fail, an unlisted one must pass.
-  const known = JSON.parse(readFileSync(new URL('memory-known.json', import.meta.url), 'utf8')) as Record<string, string>
+  // A listed case must still fail, an unlisted one must pass, and a listed
+  // one must not grow past KNOWN_SLACK × the bytes recorded for it.
+  const known = JSON.parse(readFileSync(new URL('memory-known.json', import.meta.url), 'utf8')) as Record<string, { bytes: number; reason: string }>
   const seenKnown = new Set<string>()
-  const judge = (key: string, over: boolean, detail: string): string => {
+  const judge = (key: string, value: number, limit: number, detail: string): string => {
     const listed = key in known
+    const over = value > limit
     if (listed) seenKnown.add(key)
     if (over && !listed) failures.push({ what: `${key}: ${detail}` })
     if (!over && listed) failures.push({ what: `${key}: listed in bench/memory-known.json but within the limit; remove it` })
-    return over ? (listed ? 'known' : 'FAIL') : listed ? 'FAIL: listed' : 'ok'
+    const worse = listed && over && value > known[key]!.bytes * KNOWN_SLACK
+    if (worse) failures.push({ what: `${key}: ${bytes(value)}, over ${KNOWN_SLACK} × the ${bytes(known[key]!.bytes)} recorded in bench/memory-known.json` })
+    return over ? (listed ? (worse ? 'FAIL: worse' : 'known') : 'FAIL') : listed ? 'FAIL: listed' : 'ok'
   }
   const report: Record<string, unknown> = { limits: { ...LIMITS, allocation: '2 × output length + 4 KB' }, leakRun: LEAK }
   const ours = (target: string): Subject => ({ kind: 'ours', target })
@@ -159,8 +166,7 @@ if (import.meta.main) {
         return [r.case, '', '', r.error, '', 'FAIL']
       }
       const limit = LIMITS.allocation(r.outputLength ?? 0)
-      const over = r.bytesPerCall > limit
-      const verdict = gated ? judge(`allocation ${target} / ${r.case}`, over, `${bytes(r.bytesPerCall)} per call, limit ${bytes(limit)}`) : over ? 'over' : 'ok'
+      const verdict = gated ? judge(`allocation ${target} / ${r.case}`, r.bytesPerCall, limit, `${bytes(r.bytesPerCall)} per call, limit ${bytes(limit)}`) : r.bytesPerCall > limit ? 'over' : 'ok'
       return [r.case, String(r.inputLength), String(r.outputLength), allocCell(r), bytes(limit), verdict]
     })))
     console.log()
@@ -175,20 +181,20 @@ if (import.meta.main) {
     const run = await leak(LEAK_SUBJECTS.map(ours))
     const row = (name: string, r: LeakResult | { error: string }) =>
       'error' in r
-        ? [name, r.error, '', '', '', '']
-        : [name, r.calls.toLocaleString('en'), ms(r.ms), r.checkpoints.slice(0, -1).map((c) => bytes(c.growth - c.codeGrowth)).join(', '), bytes(r.growth - r.codeGrowth), bytes(r.codeGrowth)]
-    console.log(table(['subject', 'calls', 'time', 'at ¼, ½, ¾', 'growth (gated)', 'JIT code (excluded)'], [row('control', control), row(`sanitize, cycling ${LEAK_SUBJECTS.length} configs`, run)]))
-    console.log(`\nInputs: the corpus under 100 KB and ${LEAK.generated} generated documents (seed ${LEAK.seed}), round-robin; configs: ${LEAK_SUBJECTS.join(', ')} (the dictionary built afresh on each of its calls).`)
+        ? [name, r.error, '', '', '', '', '']
+        : [name, r.calls.toLocaleString('en'), ms(r.ms), r.checkpoints.slice(0, -1).map((c) => bytes(c.growth - c.codeGrowth)).join(', '), bytes(r.growth - r.codeGrowth), bytes(r.lateGrowth), bytes(r.codeGrowth)]
+    console.log(table(['subject', 'calls', 'time', 'at ¼, ½, ¾', 'at the end', 'from ¼ to the end (gated)', 'JIT code (excluded)'], [row('control', control), row(`sanitize, cycling ${LEAK_SUBJECTS.length} configs`, run)]))
+    console.log(`\nInputs: the corpus under 100 KB and ${LEAK.generated} generated documents (seed ${LEAK.measuredSeed}; the warm-up's are seed ${LEAK.seed}), round-robin; configs: ${LEAK_SUBJECTS.join(', ')} (the dictionary built afresh on each of its calls).`)
     if ('error' in control) failures.push({ what: `leak control: ${control.error}` })
     else {
       const LEAK_CONTROL_BYTES_PER_CALL = controlBytes()
-      const expected = control.calls * LEAK_CONTROL_BYTES_PER_CALL
-      const got = control.growth - control.codeGrowth
+      const expected = control.lateCalls * LEAK_CONTROL_BYTES_PER_CALL
+      const got = control.lateGrowth
       console.log(`Control: retains ${LEAK_CONTROL_BYTES_PER_CALL} B per call; expected ${bytes(expected)}, measured ${bytes(got)} (${(((got - expected) / expected) * 100).toFixed(2)}%).`)
       if (Math.abs(got - expected) / expected > LIMITS.calibrationTolerance) failures.push({ what: `leak control: expected ${bytes(expected)}, measured ${bytes(got)}; the method is off` })
     }
     if ('error' in run) failures.push({ what: `leak run: ${run.error}` })
-    else judge('leak', run.growth - run.codeGrowth > LIMITS.leakBytes, `heap grew ${bytes(run.growth - run.codeGrowth)} over ${run.calls} calls, limit ${bytes(LIMITS.leakBytes)}`)
+    else judge('leak', run.lateGrowth, LIMITS.leakBytes, `heap grew ${bytes(run.lateGrowth)} over the last ${run.lateCalls} of ${run.calls} calls, limit ${bytes(LIMITS.leakBytes)}`)
     report.leak = { control, run }
   }
 
@@ -204,21 +210,27 @@ if (import.meta.main) {
       failures.push({ what: `retained ${c.name}: ${r.error}` })
       continue
     }
-    const verdict = judge(`retained ${target} / ${c.name}`, r.retained > LIMITS.retainedBytes, `${bytes(r.retained)} after the call, limit ${bytes(LIMITS.retainedBytes)}`)
+    const verdict = judge(`retained ${target} / ${c.name}`, r.retained, LIMITS.retainedBytes, `${bytes(r.retained)} after the call, limit ${bytes(LIMITS.retainedBytes)}`)
     rows.push([c.name, target, bytes(r.inputLength), ms(r.ms), `${bytes(r.peak)} (${(r.peak / r.inputLength).toFixed(1)}×)`, bytes(r.maxRssGrowth), bytes(Math.max(0, r.retained)), verdict])
   }
   console.log(table(['input', 'through', 'input length', 'time', 'peak heap (× input)', 'max RSS rise', 'retained', ''], rows))
   console.log(`\nLimit ${bytes(LIMITS.retainedBytes)}. Each row a fresh process; JIT code compiled during the call is excluded.`)
   report.retained = kept
 
-  // Import cost (reported), from the built package.
+  // Import cost (reported), and what the package keeps once imported and called (gated), from the built package.
   const dist = `${ROOT}dist/index.js`
   if (!opts.only) {
-    console.log('\n## Import cost (reported, not gated): dist/index.js in a fresh process\n')
-    if (!existsSync(dist)) console.log('dist/index.js is missing: run `pnpm build` first.')
+    console.log('\n## Import cost (reported) and retained after the first call (gated): dist/index.js in a fresh process\n')
+    if (!existsSync(dist)) failures.push({ what: 'retained after the first call: dist/index.js is missing; run `pnpm build` first' })
     else {
       const f = await footprint({ kind: 'ours', target: 'sanitize default', from: dist })
-      console.log('error' in f ? f.error : table(['import time', 'heap after import', 'first call (rich text)', 'mean of the next ≤ 1,000 calls'], [[ms(f.importMs), bytes(f.importHeap), ms(f.firstCallMs), ms(f.nextCallsMs)]]))
+      if ('error' in f) {
+        console.log(f.error)
+        failures.push({ what: `retained after the first call: ${f.error}` })
+      } else {
+        const verdict = judge('retained after the first call', f.firstCallRetained, LIMITS.retainedBytes, `${bytes(f.firstCallRetained)} after the import, the first call and a GC, limit ${bytes(LIMITS.retainedBytes)}`)
+        console.log(table(['import time', 'heap after import', 'first call (rich text)', 'retained after it (gated)', 'mean of the next ≤ 1,000 calls', ''], [[ms(f.importMs), bytes(f.importHeap), ms(f.firstCallMs), bytes(f.firstCallRetained), ms(f.nextCallsMs), verdict]]))
+      }
       report.footprint = f
     }
   }

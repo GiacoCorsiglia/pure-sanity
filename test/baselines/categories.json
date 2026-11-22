@@ -1,4 +1,14 @@
 {
+  "DOM-only": {
+    "section": "SPEC \"Deviations\" §1, \"Not provided\"",
+    "justification": "The test needs what only a browser DOM has (another document, Document.parseHTML, shadow roots, the insertion methods, Trusted Types, custom elements, events, loads, IDL attributes). The Node shim (test/support/wpt-shim.ts) has none of it; the entry's reason names what is missing. The browser oracle runs these tests against the real Sanitizer API.",
+    "idPattern": null
+  },
+  "output rule": {
+    "section": "SPEC \"Deviations\" §2",
+    "justification": "A rule for a browser we don't know makes the output differ from what the test expects; the entry's reason names the rule.",
+    "idPattern": null
+  },
   "proof-of-concept bug": {
     "section": null,
     "justification": "None in SPEC: the proof of concept gets this wrong and will not be fixed (the rewrite plan). The rewrite must pass the case, and the category must be empty when it lands.",
@@ -17,6 +27,16 @@
   "unclassified": {
     "section": null,
     "justification": "Written by `node scripts/baseline.ts` for a new failure. Rejected by test/meta/baselines.test.ts until a category is assigned.",
+    "idPattern": null
+  },
+  "unrepresentable tree": {
+    "section": "SPEC \"Deviations\" §1, \"Known test differences\"",
+    "justification": "The expected tree is one no HTML string parses to (a table part at the fragment root, a cell directly in a table body, …), so the round-trip check cannot return it; the output is what the round-trip check converges to.",
+    "idPattern": null
+  },
+  "unsupported destination": {
+    "section": "SPEC \"Context\"",
+    "justification": "The test sanitizes for a destination SPEC does not support: a quirks-mode document or a foreign (SVG or MathML) context element.",
     "idPattern": null
   }
 }

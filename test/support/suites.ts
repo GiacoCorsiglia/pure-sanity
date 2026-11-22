@@ -42,7 +42,7 @@ export function listSuiteFiles(name: string, suite: Suite, dir = suiteDir(name, 
 
 /** The number of cases a data file holds, or undefined for files that aren't case lists. */
 export function countCases(_suite: string, file: string, text: string): number | undefined {
-  if (file.endsWith('.dat')) return parseDat(text).length
+  if (file.endsWith('.dat')) return (file.startsWith('sanitizer-api/') ? parseWptTestcases(text) : parseDat(text)).length
   if (file.endsWith('.test')) {
     const json = JSON.parse(text) as { tests?: unknown[]; xmlViolationTests?: unknown[] }
     return (json.tests?.length ?? 0) + (json.xmlViolationTests?.length ?? 0)
@@ -125,5 +125,36 @@ export function parseDat(text: string): DatCase[] {
     }
   }
   if (data) cases.push(normalise(data))
+  return cases
+}
+
+/**
+ * Splits a Sanitizer API .dat file into cases as WPT's own harness does
+ * (sanitizer-api/support/html5lib-testcase-support.js,
+ * `parse_html5lib_testcases`): a blank line ends a case, `#name` starts a
+ * section, and a section's lines are joined with LF.
+ */
+export function parseWptTestcases(content: string): DatCase[] {
+  const cases: DatCase[] = []
+  let state: string | undefined
+  let current: Record<string, string[]> = {}
+  const flush = (): void => {
+    const c: DatCase = {}
+    for (const [k, v] of Object.entries(current)) c[k] = v.join('\n')
+    if (Object.keys(c).length > 0) cases.push(c)
+  }
+  for (const line of content.split('\n')) {
+    if (!line) {
+      flush()
+      state = undefined
+      current = {}
+    } else if (line[0] === '#') {
+      state = line.substring(1)
+      current[state] = []
+    } else if (state) {
+      current[state]!.push(line)
+    }
+  }
+  flush()
   return cases
 }

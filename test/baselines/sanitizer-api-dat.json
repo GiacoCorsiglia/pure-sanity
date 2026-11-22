@@ -1,0 +1,44 @@
+{
+  "cases": {
+    "sethtml-tree-construction.sub.dat#104": {
+      "category": "unrepresentable tree",
+      "output": ""
+    },
+    "sethtml-tree-construction.sub.dat#105": {
+      "category": "unrepresentable tree",
+      "output": "| <!--  x  -->\n| \"y\""
+    },
+    "sethtml-tree-construction.sub.dat#115": {
+      "category": "unrepresentable tree",
+      "output": ""
+    },
+    "sethtml-tree-construction.sub.dat#116": {
+      "category": "unrepresentable tree",
+      "output": ""
+    },
+    "sethtml-tree-construction.sub.dat#71": {
+      "category": "unrepresentable tree",
+      "output": "| <div>"
+    },
+    "sethtml-tree-construction.sub.dat#87": {
+      "category": "unrepresentable tree",
+      "output": "| \"xy\""
+    },
+    "sethtml-tree-construction.sub.dat#88": {
+      "category": "unrepresentable tree",
+      "output": "| \"yx\""
+    },
+    "sethtml-tree-construction.sub.dat#89": {
+      "category": "unrepresentable tree",
+      "output": "| \"y\"\n| <div>\n|   \"x\""
+    },
+    "sethtml-tree-construction.sub.dat#90": {
+      "category": "unrepresentable tree",
+      "output": "| \"aybc\""
+    },
+    "sethtml-tree-construction.sub.dat#91": {
+      "category": "unrepresentable tree",
+      "output": "| \"yx\""
+    }
+  }
+}

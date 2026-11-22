@@ -5,7 +5,8 @@
     "paths": [
       "html/syntax/parsing/resources",
       "sanitizer-api",
-      "css/css-syntax"
+      "css/css-syntax",
+      "mathml/support"
     ],
     "cases": {
       "html/syntax/parsing/resources/adoption01.dat": 18,

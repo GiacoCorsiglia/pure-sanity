@@ -37,6 +37,7 @@ export const RULES: Rule[] = [
   },
   { suite: 'wpt', pattern: /^sanitizer-api\/.*\.html$/, runner: 'sanitizer-html' },
   { suite: 'wpt', pattern: /^sanitizer-api\/support\//, skip: HARNESS },
+  { suite: 'wpt', pattern: /^mathml\/support\//, skip: HARNESS },
   { suite: 'wpt', pattern: /^sanitizer-api\/.*\.headers$/, skip: 'HTTP headers for a test page' },
   { suite: 'wpt', pattern: /^(sanitizer-api|css\/css-syntax)\/(META|WEB_FEATURES)\.yml$/, skip: METADATA },
 

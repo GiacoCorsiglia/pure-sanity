@@ -68,7 +68,7 @@ const JOBS: Record<string, () => void> = {
     run(process.execPath, 'bench/run.ts', '--check', '--json', ...(REPORT_ONLY.length ? ['--report-only', REPORT_ONLY.join(',')] : []))
   },
   'bench-diff'() {
-    run(process.execPath, 'bench/diff.ts', '--json')
+    run(process.execPath, 'bench/diff.ts', '--repeats', '3', '--json')
   },
   'bench-nightly'() {
     run('pnpm', 'build')

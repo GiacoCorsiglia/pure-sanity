@@ -72,8 +72,8 @@ the parser does (see "Complexity").
 | Speed | `sanitize()`, `sanitizeUnsafe()` | Each case's calibrated score ≤ 2 × its reference in `bench/speed-baseline.json` |
 | Complexity | `sanitize()`, `parseHtmlFragment()` | Each hostile case scales linearly (exponent ≤ 1.4), except the cases listed in `bench/complexity-known.json`, which must still be super-linear (≥ 1.7) |
 | Allocation | `sanitize()` | Bytes allocated per call ≤ 2 × output length + 4 KB, on every corpus case, except the cases listed in `bench/memory-known.json`, which must still exceed it |
-| Leaks | `sanitize()` | Heap growth after a full GC, JIT code excluded, ≤ 256 KB over up to 100,000 varied calls |
-| Retained memory | `sanitize()` | Heap retained after a large or adversarial call and a full GC ≤ 6 MB + 256 KB |
+| Leaks | `sanitize()` | Heap growth after a full GC, JIT code excluded, ≤ 256 KB from the first quarter to the end of up to 100,000 varied calls |
+| Retained memory | `sanitize()`, `dist/` | Heap retained after a large or adversarial call and a full GC ≤ 6 MB + 256 KB; the same bound on the heap kept after importing `dist/index.js`, one call and a full GC |
 | Bundle size | `dist/index.js` | Minified + gzipped size ≤ 1.05 × the reference in `bench/size-baseline.json` |
 
 The memory limits are requirements on any implementation, not properties
@@ -109,8 +109,13 @@ The gated cases are the corpus (below) through:
   parser paths.
 
 After an intended change in speed, `pnpm bench --check --update-baseline`
-rewrites the references; commit the file with the reason. References are
-anchored on CI's machine (see "CI"), not a laptop.
+rewrites the references; commit the file with the reason (it refuses
+while a case throws). References are anchored on CI's machine (see
+"CI"), not a laptop. The calibration cancels a machine's speed, not its
+memory system: cases dominated by allocation and GC (large inputs, the
+dictionary config) move more between machines than the rest, which is
+why references come from the `bench-reference` job and not from
+whichever machine ran last.
 
 ### Complexity
 
@@ -148,9 +153,12 @@ and the reconstruction amplification (R10, whose tree is itself N² nodes).
 The gate checks it: a parser case whose dump grows with an exponent above
 1.1 fails, unless it is R10.
 
-`bench/complexity-known.json` maps each known super-linear case to its
-cause. A listed case must still be super-linear; fixing one removes it
-in the same commit, with the reason.
+`bench/complexity-known.json` maps each known super-linear case to the
+exponent measured when it was listed and its cause. A listed case must
+still be super-linear, and fails again at more than 0.5 above its
+recorded exponent; fixing one removes it in the same commit, with the
+reason. A case whose input still runs under 4 ms after the doublings is
+printed with a warning, since timer noise then weighs on its exponent.
 
 ### Memory
 
@@ -176,26 +184,32 @@ reaches another's. "Heap" is V8's used heap size plus external memory
   forced GCs) must read back within 5%, or the method is broken and the
   run fails.
 - **Leaks**: up to 100,000 calls round-robin over the corpus and 2,000
-  generated documents (fixed seed), and over the default, extensions,
-  dictionary and style configs, time-boxed, after warm-up. Heap after a
-  full GC is compared with the post-warm-up heap; JIT code and trusted
-  space are reported separately and excluded. A control that retains 48
-  bytes per call must read back within 5%.
+  generated documents, and over the default, extensions, dictionary and
+  style configs, time-boxed, after warm-up. The warm-up's generated
+  documents come from one seed and the measured run's from another, so a
+  cache keyed by input that keeps filling shows. Heap after a full GC is
+  taken at each quarter; the gate reads the growth from the first quarter
+  to the end, past one-time caches the first new inputs fill. JIT code
+  and trusted space are reported separately and excluded. A control that
+  retains 48 bytes per call must read back within 5% over the same span.
 - **Retained**: one fresh process per large or adversarial input; heap
   after dropping the result and a full GC, minus the heap before the
-  call.
+  call. And once in a fresh process: the heap after importing
+  `dist/index.js`, one call on rich text and a full GC, minus the heap
+  before the import, so tables built lazily on the first call count.
 
 `bench/memory-known.json` maps each known failure of a memory gate
 (`allocation <target> / <case>`, `retained <target> / <case>`, or `leak`)
-to its cause, as `complexity-known.json` does for the complexity gate. A
-listed case must still fail; one that passes is removed in the same
-commit, with the reason. It holds the proof of concept's failures and
-must be empty when the rewrite lands.
+to the bytes measured when it was listed and its cause, as
+`complexity-known.json` does for the complexity gate. A listed case must
+still fail, and fails again past 1.5 × its recorded bytes; one that
+passes is removed in the same commit, with the reason. It holds the proof
+of concept's failures and must be empty when the rewrite lands.
 
 ### Bundle size
 
 `pnpm build`, then `dist/index.js` minified and gzipped (rolldown, the
-entry alone). The reference is `bench/size-baseline.json`. A size over
+entry alone; every chunk and asset of the bundle, should it split). The reference is `bench/size-baseline.json`. A size over
 1.05 × the reference fails; a size under 0.95 × also fails until the
 reference is lowered, so the ratchet keeps the saving. `--update-baseline`
 rewrites it; commit it with the reason.
@@ -279,7 +293,7 @@ new ones are added.
 | `pnpm bench --gates speed,memory` | Some gates: any of `speed`, `complexity`, `memory`, `size` |
 | `pnpm bench --check --update-baseline` | Re-measure and rewrite the references |
 | `pnpm bench --json [path]` | Also write results (default `bench/results/`, git-ignored) |
-| `pnpm bench --check --report-only <list>` | Run the listed gates (or `complexity:<target>`, such as `complexity:sanitize`) without failing on them |
+| `pnpm bench --check --report-only <list>` | Run the listed gates (or `complexity:<target>`, such as `complexity:sanitize`) without failing on them, even when the gate's process crashes. In every gate a case that throws fails on its own and the rest still run |
 | `pnpm bench:compare` | The library comparison |
 | `pnpm bench:diff [--base <ref>] [--repeats <n>]` | The head-vs-base speed report (default base `main`) |
 | `pnpm bench:impl` | The implementation benchmarks |
@@ -301,7 +315,7 @@ runs the same way locally; the workflow only sets up Node and pnpm, caches
 | Job | When | Runs |
 |---|---|---|
 | `gates` | Every pull request and push to `main` | `pnpm build`, `pnpm bench --check` |
-| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved, in one process; a table of every case that changed by more than 5% goes to the job summary. Never fails |
+| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved in alternating order (ABBA), in one process, 3 repeats; a table of every case that changed by more than 5%, and those slower in at least 4 of every 5 repeats, goes to the job summary. Cases that throw on either side are left out and listed. Never fails |
 | `bench-nightly` | Nightly | `pnpm bench:compare` and the full memory report, uploaded as an artifact |
 | `bench-reference` | `workflow_dispatch` | `pnpm bench --check --update-baseline` on CI's machine, and `pnpm bench:impl`; uploads the reference files and results as an artifact, to commit by hand |
 

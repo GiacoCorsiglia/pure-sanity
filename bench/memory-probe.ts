@@ -18,7 +18,7 @@ export type Subject = { kind: 'ours'; target: string; from?: string } | { kind: 
 export type Task =
   | { kind: 'calibrate' }
   | { kind: 'alloc'; subject: Subject; cases: string[] }
-  | { kind: 'leak'; subjects: Subject[]; maxCalls: number; budgetMs: number; generated: number; seed: number }
+  | { kind: 'leak'; subjects: Subject[]; maxCalls: number; budgetMs: number; generated: number; seed: number; measuredSeed: number }
   | { kind: 'retained'; subject: Subject; case: string }
   | { kind: 'footprint'; subject: Subject }
   | { kind: 'throughput'; subject: Subject; cases: string[]; budgetMs: number; maxIters: number }
@@ -56,6 +56,10 @@ export interface LeakResult {
   growth: number
   /** The part of `growth` that is JIT code and trusted space (excluded from the gate). */
   codeGrowth: number
+  /** Growth from the ¼ checkpoint to the end, JIT code excluded: what the gate reads, past one-time caches. */
+  lateGrowth: number
+  /** Calls from the ¼ checkpoint to the end. */
+  lateCalls: number
 }
 
 export interface RetainedResult {
@@ -76,6 +80,8 @@ export interface FootprintResult {
   importMs: number
   importHeap: number
   firstCallMs: number
+  /** Heap after the import, the first call and a full GC, minus the heap before the import: what the package keeps once used. */
+  firstCallRetained: number
   nextCallsMs: number
 }
 
@@ -249,15 +255,19 @@ const outputLength = (r: unknown) => (typeof r === 'string' ? r.length : null)
 
 async function leak(task: Extract<Task, { kind: 'leak' }>): Promise<LeakResult> {
   const fns = await Promise.all(task.subjects.map(load))
-  const inputs = [
+  const fixed = [
     ...htmlCorpus(loadDocuments()).filter((c) => c.html.length < 100_000).map((c) => c.html),
     ...styleCorpus().filter((c) => c.html.length < 100_000).map((c) => c.html),
-    ...generatedDocuments(task.generated, task.seed),
-  ].map(flatten)
+  ]
+  // The warm-up and the measured run see different generated documents, so a
+  // cache keyed by input that fills during the run shows as growth.
+  const warmInputs = [...fixed, ...generatedDocuments(task.generated, task.seed)].map(flatten)
+  const inputs = [...fixed, ...generatedDocuments(task.generated, task.measuredSeed)].map(flatten)
   // Calls go round-robin over the inputs, and over the subjects (configs).
-  const call = (i: number) => fns[i % fns.length]!(inputs[i % inputs.length]!)
+  const callOn = (xs: string[], i: number) => fns[i % fns.length]!(xs[i % xs.length]!)
+  const call = (i: number) => callOn(inputs, i)
   const tw = performance.now()
-  for (let pass = 0; pass < 5 && performance.now() - tw < 5000; pass++) for (let i = 0; i < inputs.length * fns.length; i++) keep(call(i))
+  for (let pass = 0; pass < 5 && performance.now() - tw < 5000; pass++) for (let i = 0; i < warmInputs.length * fns.length; i++) keep(callOn(warmInputs, i))
   keep(undefined)
   await settle()
   const base = heap()
@@ -283,7 +293,17 @@ async function leak(task: Extract<Task, { kind: 'leak' }>): Promise<LeakResult> 
   const ms = performance.now() - t0
   if (checkpoints.at(-1)?.calls !== calls) await checkpoint()
   const last = checkpoints.at(-1)!
-  return { calls, inputs: inputs.length, ms, checkpoints, growth: last.growth, codeGrowth: last.codeGrowth }
+  const first = checkpoints[0]!
+  return {
+    calls,
+    inputs: inputs.length,
+    ms,
+    checkpoints,
+    growth: last.growth,
+    codeGrowth: last.codeGrowth,
+    lateGrowth: last.growth - last.codeGrowth - (first.growth - first.codeGrowth),
+    lateCalls: last.calls - first.calls,
+  }
 }
 
 async function retained(task: Extract<Task, { kind: 'retained' }>): Promise<RetainedResult> {
@@ -329,13 +349,16 @@ async function footprint(task: Extract<Task, { kind: 'footprint' }>): Promise<Fo
   const t1 = performance.now()
   keep(fn(input))
   const firstCallMs = performance.now() - t1
+  keep(undefined)
+  await settle()
+  const firstCallRetained = heap() - base
   let n = 0
   const t2 = performance.now()
   while (n < 1000 && performance.now() - t2 < 1000) {
     keep(fn(input))
     n++
   }
-  return { importMs, importHeap, firstCallMs, nextCallsMs: (performance.now() - t2) / n }
+  return { importMs, importHeap, firstCallMs, firstCallRetained, nextCallsMs: (performance.now() - t2) / n }
 }
 
 const send = (msg: unknown) => new Promise<void>((r) => process.send!(msg, () => r()))

@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs'
 import { Sanitizer, sanitize } from '../src/index.ts'
 import { parseHtmlFragment } from '../src/parser.ts'
 import type { SanitizerConfig } from '../src/index.ts'
+import { lazy } from './cases.ts'
 import { finish, gateOptions, writeResults } from './support.ts'
 
 const REPS = 5
@@ -27,23 +28,26 @@ const LINEAR_MAX = 1.4
 const SUPERLINEAR_MIN = 1.7
 /** A parseHtmlFragment case's dump must grow at most this fast for the case to measure the parser. */
 const DUMP_LINEAR_MAX = 1.1
+/** A listed case fails if its exponent rises more than this above the highest recorded in complexity-known.json (quadratic cases measure 1.9–2.6 run to run). */
+const KNOWN_SLACK = 0.5
 
-const styled = new Sanitizer({
+// Built on first use, so a constructor that throws fails the cases using it, not the gate.
+const styled = lazy(() => new Sanitizer({
   elements: ['p', 'div', 'span', 'b', 'a'],
   attributes: [{ name: 'style', $value: { type: 'style', properties: ['color', 'margin', 'background', 'font-family'] } }],
   comments: false,
   dataAttributes: false,
-})
-const globbed = new Sanitizer({
+}))
+const globbed = lazy(() => new Sanitizer({
   elements: [
     { name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['*a*a*a*a*a*a*b'] } }] },
     { name: 'p', attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['lead', 'lang-*', '*-x*y'] } }] },
   ],
-})
-const urls = new Sanitizer({
+}))
+const urls = lazy(() => new Sanitizer({
   elements: [{ name: 'a', attributes: ['href'] }, { name: 'img', attributes: ['src', 'srcset'] }],
   $urls: { schemes: { https: true, mailto: true }, relative: true },
-})
+}))
 
 /** A config allowing `n` custom elements and `n` attributes. */
 function bigConfig(n: number): SanitizerConfig {
@@ -63,9 +67,9 @@ function reconstruction(n: number): string {
 
 const TARGETS = {
   sanitize: (s: string) => sanitize(s),
-  'sanitize (style rule)': (s: string) => sanitize(s, { sanitizer: styled }),
-  'sanitize (glob rule)': (s: string) => sanitize(s, { sanitizer: globbed }),
-  'sanitize ($urls)': (s: string) => sanitize(s, { sanitizer: urls }),
+  'sanitize (style rule)': (s: string) => sanitize(s, { sanitizer: styled() }),
+  'sanitize (glob rule)': (s: string) => sanitize(s, { sanitizer: globbed() }),
+  'sanitize ($urls)': (s: string) => sanitize(s, { sanitizer: urls() }),
   'new Sanitizer + first use': (c: SanitizerConfig) => sanitize('<p>x</p>', { sanitizer: new Sanitizer(c) }),
   'sanitize (dictionary)': (c: SanitizerConfig) => sanitize('<p>x</p>', { sanitizer: c }),
   parseHtmlFragment: (s: string) => parseHtmlFragment(s, 'body', { scripting: true }),
@@ -186,11 +190,18 @@ function fastest(fn: Fn, input: unknown, reps: number): number {
   return best
 }
 
-/** Doubles `n` until one call takes at least `MIN_MS`, so timer and GC noise stay small. */
-function scale(fn: Fn, make: (n: number) => unknown, n: number, maxN: number): number {
+/**
+ * Doubles `n` until one call takes at least `MIN_MS`, so timer and GC noise
+ * stay small; `fast` when it stopped short (six doublings, or `maxN`).
+ */
+function scale(fn: Fn, make: (n: number) => unknown, n: number, maxN: number): { n: number; fast: boolean } {
   fn(make(n)) // warm-up
-  for (let i = 0; i < 6 && 2 * n <= maxN && fastest(fn, make(n), 2) < MIN_MS; i++) n *= 2
-  return n
+  let t = fastest(fn, make(n), 2)
+  for (let i = 0; i < 6 && 2 * n <= maxN && t < MIN_MS; i++) {
+    n *= 2
+    t = fastest(fn, make(n), 2)
+  }
+  return { n, fast: t < MIN_MS }
 }
 
 function measure(fn: Fn, make: (n: number) => unknown, n: number): { times: number[]; exponent: number } {
@@ -201,7 +212,7 @@ function measure(fn: Fn, make: (n: number) => unknown, n: number): { times: numb
 
 if (import.meta.main) {
   const opts = gateOptions()
-  const known = JSON.parse(readFileSync(new URL('complexity-known.json', import.meta.url), 'utf8')) as Record<string, string>
+  const known = JSON.parse(readFileSync(new URL('complexity-known.json', import.meta.url), 'utf8')) as Record<string, { exponent: number; reason: string }>
   const failures: { what: string; reportOnly: boolean }[] = []
   const results: Record<string, { n: number; times: number[]; exponent: number; known: boolean; verdict: string; dumpExponent?: number }> = {}
   const seen = new Set<string>()
@@ -215,7 +226,18 @@ if (import.meta.main) {
       if (opts.only && !key.includes(opts.only)) continue
       const fn = TARGETS[target] as Fn
       const listed = key in known
-      const size = scale(fn, make, n, maxN / 4)
+      let size: number
+      let fast: boolean
+      try {
+        ;({ n: size, fast } = scale(fn, make, n, maxN / 4))
+      } catch (e) {
+        // A case that throws (a stub, a bug) fails on its own; the others still run.
+        const message = e instanceof Error ? e.message : String(e)
+        console.log(`${key.padEnd(72)} threw: ${message}`)
+        failures.push({ what: `${key}: threw: ${message}`, reportOnly: opts.reportOnly.includes(`complexity:${target}`) })
+        continue
+      }
+      if (fast) console.log(`${key}: warning: a call at N=${size} still takes under ${MIN_MS} ms, so timer noise weighs on the exponent`)
       // Noise only ever makes a run look slower, so a case gets up to
       // `ATTEMPTS` measurements to show its expected side of the line: the
       // lowest exponent counts for an unlisted case, the highest for a listed one.
@@ -225,7 +247,11 @@ if (import.meta.main) {
         if (listed ? again.exponent > r.exponent : again.exponent < r.exponent) r = again
       }
       const verdict = listed
-        ? r.exponent >= SUPERLINEAR_MIN ? 'known super-linear' : 'FAIL: listed but not super-linear'
+        ? r.exponent < SUPERLINEAR_MIN
+          ? 'FAIL: listed but not super-linear'
+          : r.exponent > known[key]!.exponent + KNOWN_SLACK
+            ? `FAIL: worse than the recorded exponent ${known[key]!.exponent}`
+            : 'known super-linear'
         : r.exponent <= LINEAR_MAX ? 'ok' : 'FAIL: super-linear'
       // Through the parser interface the result is a dump; a case only
       // measures the parser if its dump grows linearly.

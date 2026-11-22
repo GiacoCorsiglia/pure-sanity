@@ -1,16 +1,58 @@
 {
-  "</h2> (no heading) under N <div> / sanitize": "has an element in scope (h1–h6) walks the whole stack; exponent ≈ 2.0",
-  "</x> under N <span> / sanitize": "\"any other end tag\" walks past non-special elements to the bottom of the stack; exponent ≈ 2.0",
-  "Noah's Ark: N distinct <b> / sanitize": "the Noah's Ark clause scans the whole list of active formatting elements on every push; exponent ≈ 1.9",
-  "</x> in SVG under N <g> / sanitize": "foreign content's end tag loop walks the whole stack; exponent ≈ 2.0",
-  "N <option> in <select> / parseHtmlFragment": "quadratic in the parser's DOM (sanitize is linear); exponent ≈ 1.8",
-  "<p></p> under <p><button> and N <div> / sanitize": "\"has a p in button scope\" walks the N <div>s to the <button> (the p below it is counted, so the count shortcut fails); exponent ≈ 1.95",
-  "<li></li> under <li><ul> and N <div> / sanitize": "the <li> start tag's loop walks past <div> (excepted from its stop set) to the <ul>; exponent ≈ 1.9",
-  "<table></table> under N <div> / sanitize": "\"reset the insertion mode appropriately\" after </table> walks the whole stack; exponent ≈ 1.95",
-  "N <option selected> in <select> / parseHtmlFragment": "selectedness setting rescans every option and selectedcontent update walks the select's subtree on each insert/pop; exponent ≈ 1.95",
-  "reconstruction: N <b c=i> reopened in N <div>s (inherent) / parseHtmlFragment": "inherent to the spec (R10): each <div>x reconstructs all N formatting elements, so the tree has N² nodes (browsers too) and its dump N³ characters; the parser interface has no node budget; exponent ≈ 2.6",
-  "N <html a_i> (attribute merge) / parseHtmlFragment": "each <html> start tag checks every attribute already on the root and copies the merged list to a new range; exponent ≈ 2.0",
-  "config: new Sanitizer with N elements and attributes, then first use / new Sanitizer + first use": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.9–2.7",
-  "config: dictionary with N elements and attributes / sanitize (dictionary)": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.8–3.1",
-  "<option> under <select> and N <div> / sanitize": "each inserted option walks its ancestors to find its select (R7), when sanitizing too; exponent ≈ 1.9"
+  "</h2> (no heading) under N <div> / sanitize": {
+    "exponent": 2.0,
+    "reason": "has an element in scope (h1–h6) walks the whole stack"
+  },
+  "</x> under N <span> / sanitize": {
+    "exponent": 2.3,
+    "reason": "\"any other end tag\" walks past non-special elements to the bottom of the stack"
+  },
+  "Noah's Ark: N distinct <b> / sanitize": {
+    "exponent": 1.95,
+    "reason": "the Noah's Ark clause scans the whole list of active formatting elements on every push"
+  },
+  "</x> in SVG under N <g> / sanitize": {
+    "exponent": 2.0,
+    "reason": "foreign content's end tag loop walks the whole stack"
+  },
+  "N <option> in <select> / parseHtmlFragment": {
+    "exponent": 1.9,
+    "reason": "quadratic in the parser's DOM (sanitize is linear)"
+  },
+  "<p></p> under <p><button> and N <div> / sanitize": {
+    "exponent": 2.01,
+    "reason": "\"has a p in button scope\" walks the N <div>s to the <button> (the p below it is counted, so the count shortcut fails)"
+  },
+  "<li></li> under <li><ul> and N <div> / sanitize": {
+    "exponent": 1.93,
+    "reason": "the <li> start tag's loop walks past <div> (excepted from its stop set) to the <ul>"
+  },
+  "<table></table> under N <div> / sanitize": {
+    "exponent": 2.38,
+    "reason": "\"reset the insertion mode appropriately\" after </table> walks the whole stack"
+  },
+  "N <option selected> in <select> / parseHtmlFragment": {
+    "exponent": 2.09,
+    "reason": "selectedness setting rescans every option and selectedcontent update walks the select's subtree on each insert/pop"
+  },
+  "reconstruction: N <b c=i> reopened in N <div>s (inherent) / parseHtmlFragment": {
+    "exponent": 2.6,
+    "reason": "inherent to the spec (R10): each <div>x reconstructs all N formatting elements, so the tree has N² nodes (browsers too) and its dump N³ characters; the parser interface has no node budget"
+  },
+  "N <html a_i> (attribute merge) / parseHtmlFragment": {
+    "exponent": 2.59,
+    "reason": "each <html> start tag checks every attribute already on the root and copies the merged list to a new range"
+  },
+  "config: new Sanitizer with N elements and attributes, then first use / new Sanitizer + first use": {
+    "exponent": 2.95,
+    "reason": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.9–2.7"
+  },
+  "config: dictionary with N elements and attributes / sanitize (dictionary)": {
+    "exponent": 3.0,
+    "reason": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.8–3.1"
+  },
+  "<option> under <select> and N <div> / sanitize": {
+    "exponent": 2.16,
+    "reason": "each inserted option walks its ancestors to find its select (R7), when sanitizing too"
+  }
 }

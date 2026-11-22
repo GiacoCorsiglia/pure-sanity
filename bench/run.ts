@@ -45,6 +45,8 @@ const forward = [
   ...(values['report-only'] === undefined ? [] : ['--report-only', values['report-only']]),
 ]
 
+const reportOnly = values['report-only']?.split(',') ?? []
+
 await fetchDocuments()
 if (gates.includes('size') || gates.includes('memory')) {
   const b = spawnSync('pnpm', ['run', '--silent', 'build'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' })
@@ -57,7 +59,9 @@ for (const gate of gates) {
   // Speed and complexity run with --expose-gc and no other V8 flags; the
   // memory gate sets its own per measurement.
   const r = spawnSync(process.execPath, ['--expose-gc', `bench/${gate}.ts`, ...forward], { cwd: ROOT, stdio: 'inherit' })
-  if (r.status !== 0) failed.push(gate)
+  // A report-only gate never fails the run, even when its process crashes (a stub that throws at import).
+  if (r.status !== 0 && reportOnly.includes(gate)) console.log(`\n${gate}: exited with ${r.status ?? r.signal} (report-only)`)
+  else if (r.status !== 0) failed.push(gate)
 }
 console.log(`\n${failed.length ? `Failed: ${failed.join(', ')}` : `Gates run: ${gates.join(', ')}; none failed.`}`)
 process.exitCode = failed.length ? 1 : 0

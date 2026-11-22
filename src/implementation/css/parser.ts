@@ -28,12 +28,13 @@ export class Values {
   count = 0
   input = ''
 
-  reset(input: string): void {
+  /** `presize`: room for the whole input's values up front (else they grow as needed). */
+  reset(input: string, presize = true): void {
     this.input = input
     this.count = 0
     this.strs.length = 0
     // About one value per 3 code units; kept up to 16k values (640 KB) between calls.
-    const want = Math.min(Math.max(64, (input.length / 3) | 0), 1 << 20)
+    const want = presize ? Math.min(Math.max(64, (input.length / 3) | 0), 1 << 20) : 64
     if (this.nums.length > 16384 && want <= 16384) {
       this.data = new Int32Array(64 * STRIDE)
       this.nums = new Float64Array(64)
@@ -194,6 +195,17 @@ export class Values {
   truncate(n: number): void {
     this.count = n
   }
+
+  /** Drops the input, the strings, and arrays past 16k values. */
+  release(): void {
+    this.input = ''
+    this.count = 0
+    if (this.strs.length > 0) this.strs.length = 0
+    if (this.nums.length > 16384) {
+      this.data = new Int32Array(64 * STRIDE)
+      this.nums = new Float64Array(64)
+    }
+  }
 }
 
 // ---- Results of "parse a list of declarations" ----
@@ -217,6 +229,12 @@ export class Items {
 
   reset(): void {
     this.count = 0
+  }
+
+  /** Drops arrays past 4096 items. */
+  release(): void {
+    this.count = 0
+    if (this.data.length > 4096 * 8) this.data = new Int32Array(16 * 8)
   }
 
   add(kind: number, nameAt: number, from: number, to: number, important: boolean, block: number, srcStart: number, srcEnd: number): void {
@@ -275,11 +293,39 @@ export const ERR_EXTRA = -3
 
 const ASCII_IMPORTANT = /^important$/i
 
+/** A stack of ints, kept between parses (dropped past 4096 entries). */
+class IntStack {
+  a = new Int32Array(64)
+  n = 0
+
+  push(x: number): void {
+    if (this.n === this.a.length) {
+      const g = new Int32Array(this.n * 2)
+      g.set(this.a)
+      this.a = g
+    }
+    this.a[this.n++] = x
+  }
+
+  pop(): number {
+    return this.a[--this.n]!
+  }
+
+  top(): number {
+    return this.a[this.n - 1]!
+  }
+
+  release(): void {
+    this.n = 0
+    if (this.a.length > 4096) this.a = new Int32Array(64)
+  }
+}
+
 export class Parser {
   tok = new Tokenizer()
   readonly values = new Values()
   readonly items = new Items()
-  private stack: number[] = []
+  private readonly stack = new IntStack()
   // From consumeList(): the last three top-level non-whitespace values, their count, and the {}-blocks among them.
   private nw0 = -1
   private nw1 = -1
@@ -288,9 +334,9 @@ export class Parser {
   private curlyCount = 0
   private readonly inner = new Tokenizer()
 
-  private begin(input: string, unicodeRanges = false): void {
+  private begin(input: string, unicodeRanges = false, presize = true): void {
     this.tok.reset(input, unicodeRanges)
-    this.values.reset(this.tok.input)
+    this.values.reset(this.tok.input, presize)
     this.items.reset()
     this.tok.next()
   }
@@ -312,15 +358,15 @@ export class Parser {
     const tok = this.tok
     const v = this.values
     const stack = this.stack
-    stack.length = 0
+    stack.n = 0
     let closer = -1
     let nw0 = -1, nw1 = -1, nw2 = -1, nw = 0, curly = 0
     for (let t = tok.type; t !== EOF; t = tok.next()) {
       if (closer < 0) {
         if (semicolon && t === SEMICOLON) break
       } else if (t === closer) {
-        v.setClose(stack.pop()!, v.count, tok.end)
-        closer = stack.length ? mirror(v.type(stack[stack.length - 1]!)) : -1
+        v.setClose(stack.pop(), v.count, tok.end)
+        closer = stack.n > 0 ? mirror(v.type(stack.top())) : -1
         continue
       }
       const i = v.push(tok)
@@ -336,7 +382,7 @@ export class Parser {
         closer = mirror(t)
       }
     }
-    while (stack.length) v.setClose(stack.pop()!, v.count, tok.end)
+    while (stack.n > 0) v.setClose(stack.pop(), v.count, tok.end)
     this.nw0 = nw0
     this.nw1 = nw1
     this.nw2 = nw2
@@ -353,13 +399,13 @@ export class Parser {
     tok.next()
     if (t0 !== FUNCTION && t0 !== OPEN_CURLY && t0 !== OPEN_SQUARE && t0 !== OPEN_PAREN) return first
     const stack = this.stack
-    stack.length = 0
+    stack.n = 0
     stack.push(first)
     for (let t = tok.type; ; t = tok.next()) {
       if (t === EOF) break
-      if (t === mirror(v.type(stack[stack.length - 1]!))) {
-        v.setClose(stack.pop()!, v.count, tok.end)
-        if (stack.length === 0) {
+      if (t === mirror(v.type(stack.top()))) {
+        v.setClose(stack.pop(), v.count, tok.end)
+        if (stack.n === 0) {
           tok.next()
           return first
         }
@@ -368,7 +414,7 @@ export class Parser {
       const i = v.push(tok)
       if (t === FUNCTION || t === OPEN_CURLY || t === OPEN_SQUARE || t === OPEN_PAREN) stack.push(i)
     }
-    while (stack.length) v.setClose(stack.pop()!, v.count, tok.end)
+    while (stack.n > 0) v.setClose(stack.pop(), v.count, tok.end)
     return first
   }
 
@@ -514,18 +560,39 @@ export class Parser {
     return this.tok.type === EOF ? i : ERR_EXTRA
   }
 
-  /** Parse a list of declarations, into `items`. */
-  parseDeclarationList(input: string): void {
-    this.begin(input)
+  /**
+   * Parse a list of declarations, into `items`. With `each`, one item at a
+   * time: `values` and `items` hold only the current item (item 0), and
+   * `each` is called for it, so memory stays that of the largest item.
+   */
+  parseDeclarationList(input: string, each?: () => void): void {
+    this.begin(input, false, each === undefined)
     const tok = this.tok
     for (;;) {
       this.discardWhitespace()
       const t = tok.type
       if (t === EOF) return
-      if (t === SEMICOLON) tok.next()
-      else if (t === AT_KEYWORD) this.consumeAtRule()
+      if (t === SEMICOLON) {
+        tok.next()
+        continue
+      }
+      if (each !== undefined) {
+        this.values.truncate(0)
+        this.items.reset()
+      }
+      if (t === AT_KEYWORD) this.consumeAtRule()
       else this.consumeDeclaration()
+      if (each !== undefined) each()
     }
+  }
+
+  /** Drops the input and what the last parse grew past the kept sizes. */
+  release(): void {
+    this.tok.reset('')
+    this.inner.reset('')
+    this.values.release()
+    this.items.release()
+    this.stack.release()
   }
 
   /** Parse a declaration: 0 (the declaration is item 0), or an ERR_* code. */

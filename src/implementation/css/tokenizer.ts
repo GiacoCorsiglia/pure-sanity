@@ -68,7 +68,6 @@ export function isIdent(c: number): boolean {
   return isNonAsciiIdent(c)
 }
 
-const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
 
 /** "Filter code points": CR, FF and CRLF as LF; NUL and lone surrogates as U+FFFD. */
 /** Whether `s` has a CR, form feed, U+0000 or a lone surrogate (a scan, which a regex test with lookarounds would allocate for). */
@@ -93,8 +92,10 @@ function needsPreprocess(s: string): boolean {
 
 export function preprocess(s: string): string {
   if (!needsPreprocess(s)) return s
-  return s.replace(/\r\n?|\f/g, '\n').replace(/\0/g, '�').replace(LONE_SURROGATE, '�')
+  // One pass: CRLF, CR and FF as LF, U+0000 and lone surrogates as U+FFFD.
+  return s.replace(PREPROCESS_ALL, (m) => (m === '\r\n' || m === '\r' || m === '\f' ? '\n' : '\ufffd'))
 }
+const PREPROCESS_ALL = /\r\n?|\f|\0|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
 
 const POW10 = Array.from({ length: 23 }, (_, i) => 10 ** i)
 
@@ -488,7 +489,7 @@ export class Tokenizer {
     if (this.at(p) === 0x28) {
       p++
       // /i without the u flag folds ASCII letters only.
-      if (/^url$/i.test(this.decoded ?? s.slice(this.vs, this.ve))) {
+      if (this.decoded !== null ? /^url$/i.test(this.decoded) : this.ve - this.vs === 3 && (s.charCodeAt(this.vs) | 0x20) === 0x75 && (s.charCodeAt(this.vs + 1) | 0x20) === 0x72 && (s.charCodeAt(this.vs + 2) | 0x20) === 0x6c) {
         while (isWs(this.at(p)) && isWs(this.at(p + 1))) p++
         const c = this.at(p)
         const d = isWs(c) ? this.at(p + 1) : c

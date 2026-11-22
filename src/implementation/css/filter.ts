@@ -7,6 +7,7 @@
 
 import { DECLARATION, Parser, V_HASH_ID, type Values } from './parser.ts'
 import * as T from './tokenizer.ts'
+import { keyedStart, keyedStep } from '../names/table.ts'
 
 /** What a declaration needs to pass besides the filter. */
 export interface CssRule {
@@ -500,42 +501,106 @@ function pushCloser(top: number, close: number, closer: number): number {
 
 // ---- Entry points ----
 
+// filterStyle's state for its per-declaration step (module state, so the step is not a closure per call).
+let fRule: CssRule | null = null
+
 /** A `style` value filtered under `rule`: the kept declarations, canonical, or null when none is kept. */
 export function filterStyle(input: string, rule: CssRule): string | null {
-  parser.parseDeclarationList(input)
+  w.n = 0
+  fRule = rule
+  try {
+    parser.parseDeclarationList(input, declaration)
+    if (w.n === 0) return null
+    // Already canonical (a common case): the input itself, or the part of it the output is.
+    const from = sameAt(input)
+    return from >= 0 ? input.slice(from, from + w.n) : w.text(0)
+  } finally {
+    fRule = null
+    parser.release()
+    w.release()
+    dropStacks()
+  }
+}
+
+/** Where in `input` the output written so far is, if it is there as it is: at 0 or after leading whitespace; else -1. */
+function sameAt(input: string): number {
+  if (writtenAt(input, 0)) return 0
+  let from = 0
+  while (from < input.length && isCssWs(input.charCodeAt(from))) from++
+  return from > 0 && writtenAt(input, from) ? from : -1
+}
+
+const isCssWs = (c: number): boolean => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d || c === 0x0c
+
+function writtenAt(input: string, at: number): boolean {
+  if (at + w.n > input.length) return false
+  const b = w.b
+  for (let k = 0; k < w.n; k++) if (b[k] !== input.charCodeAt(at + k)) return false
+  return true
+}
+
+/** Writes declaration item 0, if it is kept. */
+function declaration(): void {
   const it = parser.items
   const v = parser.values
-  w.n = 0
-  for (let k = 0; k < it.count; k++) {
-    if (it.kind(k) !== DECLARATION) continue // at-rules are dropped
-    const at = it.nameAt(k)
-    const custom = v.isCustomName(at)
-    const name = custom ? v.value(at) : lower(v.value(at))
-    if (LEGACY.has(name)) continue
-    const props = rule.properties
-    if (props !== null && !props.has(name)) continue
-    const from = it.from(k)
-    const to = it.to(k)
-    if (!custom && !hasContent(v, from, to)) continue
-    if (!passes(v, from, to, custom, rule.url)) continue
-    const mark = w.n
-    if (mark !== 0) w.c(0x20)
-    ident(name, 0, name.length)
-    w.c(0x3a)
-    w.c(0x20)
-    const value = w.n
-    canonical(v, from, to)
-    if (props instanceof Map && !(props.get(name) as (value: string) => boolean)(w.text(value))) {
-      w.n = mark
-      continue
-    }
-    if (rule.important && it.important(k)) w.r(' !important', 0, 11)
-    w.c(0x3b)
+  const rule = fRule!
+  if (it.count === 0 || it.kind(0) !== DECLARATION) return // at-rules are dropped
+  const at = it.nameAt(0)
+  const custom = v.isCustomName(at)
+  const name = propertyName(v, at, custom)
+  if (LEGACY.has(name)) return
+  const props = rule.properties
+  if (props !== null && !props.has(name)) return
+  const from = it.from(0)
+  const to = it.to(0)
+  if (!custom && !hasContent(v, from, to)) return
+  if (!passes(v, from, to, custom, rule.url)) return
+  const mark = w.n
+  if (mark !== 0) w.c(0x20)
+  ident(name, 0, name.length)
+  w.c(0x3a)
+  w.c(0x20)
+  const value = w.n
+  canonical(v, from, to)
+  if (props instanceof Map && !(props.get(name) as (value: string) => boolean)(w.text(value))) {
+    w.n = mark
+    return
   }
-  const out = w.n === 0 ? null : w.text(0)
-  w.release()
-  dropStacks()
-  return out
+  if (rule.important && it.important(0)) w.r(' !important', 0, 11)
+  w.c(0x3b)
+}
+
+// Property names by a hash of their units (lowercased unless custom), so a name seen before costs no string (bounded).
+const names = new Map<number, string>()
+
+/** The property name of value `at`: lowercased unless custom (escapes decoded). */
+function propertyName(v: Values, at: number, custom: boolean): string {
+  const s = v.valueSrc(at)
+  const from = v.valueFrom(at)
+  const to = v.valueTo(at)
+  if (s !== v.input) return custom ? s : lower(s)
+  let h = keyedStart(to - from)
+  for (let i = from; i < to; i++) {
+    let c = s.charCodeAt(i)
+    if (!custom && c >= 0x41 && c <= 0x5a) c += 0x20
+    h = keyedStep(h, c)
+  }
+  h = (h & 0x3ffffffe) | (custom ? 1 : 0)
+  const known = names.get(h)
+  if (known !== undefined && known.length === to - from && sameName(known, s, from, custom)) return known
+  const name = custom ? s.slice(from, to) : lower(s.slice(from, to))
+  if (names.size >= 1024) names.clear()
+  names.set(h, name)
+  return name
+}
+
+function sameName(name: string, s: string, from: number, custom: boolean): boolean {
+  for (let k = 0; k < name.length; k++) {
+    let c = s.charCodeAt(from + k)
+    if (!custom && c >= 0x41 && c <= 0x5a) c += 0x20
+    if (c !== name.charCodeAt(k)) return false
+  }
+  return true
 }
 
 function hasContent(v: Values, from: number, to: number): boolean {
@@ -549,11 +614,15 @@ export function filterPresentation(input: string, url: (u: string) => boolean): 
   if (!input.includes('(')) return input
   parser.parseComponentValueList(input)
   const v = parser.values
-  if (!passes(v, 0, v.count, false, url)) return null
-  w.n = 0
-  canonical(v, 0, v.count)
-  const out = w.text(0)
-  w.release()
-  dropStacks()
-  return out
+  try {
+    if (!passes(v, 0, v.count, false, url)) return null
+    w.n = 0
+    canonical(v, 0, v.count)
+    const from = sameAt(input)
+    return from >= 0 ? input.slice(from, from + w.n) : w.text(0)
+  } finally {
+    parser.release()
+    w.release()
+    dropStacks()
+  }
 }

@@ -83,7 +83,8 @@ the rewrite exists, and a reference to consult.
 - Both lists must be empty at M6. Failures that SPEC justifies
   (deviations, suites that lag the spec) stay in the ordinary baselines,
   since the rewrite will have them too.
-- **It is tagged `poc` and deleted at M0.** The rewrite is built in its
+- **It is kept as a commit (`POC_COMMIT` in `scripts/poc.ts`, called
+  `poc` below) and deleted at M0.** The rewrite is built in its
   place, straight on main, with no parallel tree. It stays runnable
   through the **overlay job** below.
 - **The old CI doesn't matter.** CI is rebuilt as the steps land.
@@ -115,7 +116,7 @@ the rewrite exists, and a reference to consult.
 4. **Benchmarks per BENCHMARKING.md**, run against the proof of concept,
    with references anchored on CI. Then an adversarial review. This step:
    - Moves the proof of concept's per-stage benchmarks beside its code,
-     as BENCHMARKING.md says, so the `poc` tag holds them. M1 and M2 then
+     as BENCHMARKING.md says, so the `poc` commit holds them. M1 and M2 then
      have tokenizer and tree-builder references on CI's machine.
    - Settles whether the allocation gate covers the dictionary config
      (above), as a BENCHMARKING.md clarification.
@@ -148,7 +149,7 @@ the rewrite exists, and a reference to consult.
   listed case that turns linear must leave the list or the ratchet fails.
   The `sanitize` entries wait for M5b.
 - **The overlay job** runs on every PR and only reports. It checks out
-  head, replaces `src/` with `poc:src/` (`git checkout poc -- src/`, which
+  head, replaces `src/` with `poc:src/` (`git checkout <poc> -- src/`, which
   works because `src/interfaces/` doesn't change), and runs head's
   `test/` and `bench/` against the proof of concept. So tests and cases
   written after M0 are still checked against the proof of concept, and a
@@ -159,7 +160,7 @@ the rewrite exists, and a reference to consult.
 
 | # | Milestone | Done when |
 |---|---|---|
-| M0 | Design, then delete the proof of concept | A design note, in the PR, for: the tree representation; the stack and formatting-list structures; the token interface; the name-id scheme (tag and attribute ids); and the compiled-config interface the parser sanitizer reads. Micro-measurements against budgets: ≤ 48 bytes per node, and per-stage times ≤ the proof of concept's on the tag's stage benchmarks. Then: the `poc` tag, `src/implementation/` emptied, stub entries, the gating list and the overlay job. |
+| M0 | Design, then delete the proof of concept | A design note, in the PR, for: the tree representation; the stack and formatting-list structures; the token interface; the name-id scheme (tag and attribute ids); and the compiled-config interface the parser sanitizer reads. Micro-measurements against budgets: ≤ 48 bytes per node, and per-stage times ≤ the proof of concept's on the tag's stage benchmarks. Then: the `poc` commit recorded, `src/implementation/` emptied, stub entries, the gating list and the overlay job. |
 | M1 | HTML tokenizer | The html5lib tokenizer suite through `tokenizeHtml`; the tokenizer differential vs parse5; the tokenizer stage benchmark no slower than the tag's. |
 | M2 | Tree builder, with the parser sanitizer and the node budget | WPT tree construction through `parseHtmlFragment` and `parseHtmlDocument`. The `#document-fragment` cases that go through `sanitizeUnsafe()` wait for M5a. The differential; the tree oracle on generated markup (on sanitized output from M5); every complexity case through `parseHtmlFragment` linear except R10; implementation tests for the parser sanitizer and budget counting, written against FINDINGS §1. Then the adversarial review. |
 | M3 | CSS parsing | css-parsing-tests through the CSS seam. WPT css-syntax reads values through `sanitize()`, so it waits for M5b. |
@@ -182,7 +183,7 @@ paths not yet built") come after M6.
   §2 and §4 for M1–M2; §1 for M2; §3 for M3 and M5b; §6 for the budgets.
 - **Not carried over**: proof-of-concept code. Read the specs (whatwg/html
   at the pinned commit, CSS Syntax 3, the Sanitizer API in the HTML spec),
-  not the old code. The `poc` tag is there when a finding needs digging
+  not the old code. The `poc` commit is there when a finding needs digging
   into.
 
 ## Acceptance criteria (M6)

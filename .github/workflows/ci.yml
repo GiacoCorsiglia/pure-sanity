@@ -130,6 +130,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/ci.ts bench-diff
 
+  # During the rewrite: head's tests and benchmarks on the proof of concept's
+  # src/ (docs/TESTING.md, "During the rewrite"). Only reports.
+  overlay:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # backstop only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: .cache/suites
+          key: suites-${{ hashFiles('test/suites.json') }}
+      - uses: actions/cache@v4
+        with:
+          path: .cache/bench
+          key: bench-documents-${{ hashFiles('bench/documents.json') }}
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ci.ts overlay
+
   # bench-nightly on the schedule, bench-reference by hand (workflow_dispatch);
   # both upload bench/results/ and the reference files as an artifact.
   bench-scheduled:

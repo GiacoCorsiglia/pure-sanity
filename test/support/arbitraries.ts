@@ -20,7 +20,9 @@ export function fcParams(runs = 100): fc.Parameters<unknown> {
     if (!Number.isInteger(seed)) throw new Error(`FC_SEED must be an integer or 'random', not ${JSON.stringify(env)}`)
   }
   const n = process.env.FC_RUNS
-  return { seed, numRuns: n ? Number(n) : runs }
+  // FC_SHRINK=0: report the first counterexample unshrunk. scripts/test.ts sets it while the gating list is
+  // active (docs/TESTING.md, "During the rewrite"), where shrinking a property that fails on a stub costs minutes.
+  return { seed, numRuns: n ? Number(n) : runs, ...(process.env.FC_SHRINK === '0' ? { endOnFailure: true } : {}) }
 }
 
 // ---- Markup ----
@@ -164,13 +166,18 @@ export const configCandidates: fc.Arbitrary<SanitizerConfig> = fc
     return out as SanitizerConfig
   })
 
-/** {@link configCandidates} that the constructor accepts. */
+/**
+ * {@link configCandidates} that the constructor accepts. Only a TypeError
+ * (SPEC: an invalid config) rejects a candidate; any other error keeps it,
+ * so a constructor that always throws (a stub) fails the properties at once
+ * instead of filtering forever.
+ */
 export const configArbitrary: fc.Arbitrary<SanitizerConfig> = configCandidates.filter((c) => {
   try {
     new Sanitizer(c)
     return true
-  } catch {
-    return false
+  } catch (e) {
+    return !(e instanceof TypeError)
   }
 })
 

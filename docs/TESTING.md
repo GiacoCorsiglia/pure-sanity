@@ -553,12 +553,13 @@ different major version is reported.
 
 | Job | When | Runs |
 |---|---|---|
-| `check` | Every pull request and push to `main` | `pnpm typecheck`, `pnpm build`, `pnpm test` |
+| `check` | Every pull request and push to `main` | `pnpm typecheck`, `pnpm build`, `pnpm test` (gated by `test/milestones.json` during the rewrite: "During the rewrite") |
 | `package-oldest-node` | Every pull request and push to `main` | `pnpm build`, then the package tests on Node 22.12 |
 | `oracles`, `oracles-nightly` | Every pull request and push to `main`; nightly | `pnpm build`, then the oracles in all three browsers. A fixed seed and small budgets on pull requests; nightly a random seed (printed) and 2,000 runs per property |
 | `properties-nightly` | Nightly | The properties with a random seed (printed) and more runs |
 | `suites-latest` | Nightly | The conformance layer against each suite's latest commit; reports to the job summary, fails only if it can't run |
 | `gates`, `bench-diff`, `bench-nightly`, `bench-reference` | See [`BENCHMARKING.md`](BENCHMARKING.md), "CI" | The benchmark gates and reports |
+| `overlay` | Every pull request, during the rewrite | Head's tests and benchmarks on the proof of concept's `src/`; only reports ("During the rewrite") |
 
 - The fetched suites are cached, keyed on the hash of `test/suites.json`,
   so a run downloads them only when the pins change.
@@ -571,6 +572,37 @@ different major version is reported.
   pinned `playwright` version differ.
 - Every job has a `timeout-minutes` of 60, only as a backstop: no job is
   expected to come near it, and one that does has a bug to fix.
+
+### During the rewrite
+
+From M0 to M6 (docs/REWRITE.md) the implementation is rebuilt behind
+stubs that throw, so most tests fail until their milestone. Two things
+keep CI meaningful meanwhile; both are deleted at M6.
+
+- **The gating list**, `test/milestones.json`: the tests that gate. An
+  entry is a file (`test/meta/coverage.test.ts`) or a test by its names
+  from the outermost, joined by ` > `
+  (`test/spec/api.test.ts > API > exactly the three runtime names, no default export`),
+  and gates that test and everything under it. `scripts/test.ts` runs
+  every test, prints a pass and fail count per file (and writes it to the
+  job summary), and fails only on a gated test, on a problem ("Principles"
+  5) in a file with a gated entry, or on an entry that matches no test
+  that ran (renamed, or a typo). The `check`, `package-oldest-node`,
+  `oracles` and `properties-nightly` jobs all run their files this way.
+  Each milestone PR extends the list. Without the file, or with
+  `PURE_SANITY_GATE=all`, every test gates, as after M6. While the list is
+  active, properties report their first counterexample unshrunk
+  (`FC_SHRINK=0`, set by `scripts/test.ts`), since shrinking a property
+  that fails on a stub takes minutes; set `FC_SHRINK=1` to shrink one.
+- **The overlay job** (`node scripts/ci.ts overlay`, every pull request):
+  head's `test/` and `bench/` run against the proof of concept's `src/`,
+  in a worktree of `HEAD` with `src/` checked out from the proof of
+  concept's commit (`POC_COMMIT` in `scripts/poc.ts`, the last commit
+  before M0). Every test gates there (`PURE_SANITY_GATE=all`), and so
+  does every benchmark gate, but the job only reports, to the job
+  summary: a failure there is a test or benchmark that disagrees with the
+  proof of concept, which tells a test bug from a rewrite bug. The
+  oracles stay in their own job.
 
 ## Not covered yet
 

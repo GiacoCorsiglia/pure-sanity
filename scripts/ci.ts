@@ -10,8 +10,16 @@
 //   node scripts/ci.ts bench-diff            head vs base speed report; never fails on a slowdown
 //   node scripts/ci.ts bench-nightly         the library comparison and the full memory report, to bench/results/
 //   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
-import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+//   node scripts/ci.ts overlay               head's tests and benchmarks on the proof of concept's src/; only reports
+//
+// During the rewrite (docs/TESTING.md, "During the rewrite") the test jobs
+// gate only what test/milestones.json lists, and the benchmark gates only
+// report (REPORT_ONLY below).
+import { execFileSync, spawnSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fetchPoc } from './poc.ts'
+import { runTests } from './test.ts'
 
 function run(cmd: string, ...args: string[]): void {
   console.log(`\n$ ${[cmd, ...args].join(' ')}`)
@@ -20,9 +28,16 @@ function run(cmd: string, ...args: string[]): void {
 }
 
 // Gates that only report during the rewrite (docs/BENCHMARKING.md, "The
-// rewrite"): empty until M0, then every gate but the parser complexity
-// cases (from M2), and empty again at M5b.
-const REPORT_ONLY: string[] = []
+// rewrite"): every gate from M0, every gate but the parser complexity
+// cases from M2 (complexity:sanitize instead of complexity), none at M5b.
+const REPORT_ONLY: string[] = ['speed', 'complexity', 'memory', 'size']
+
+/** Runs test files through scripts/test.ts (so test/milestones.json decides what gates), exiting on failure. */
+function tests(label: string, patterns: string[], node?: string[]): void {
+  console.log(`\n$ tests: ${patterns.join(' ')}${node ? ` (with ${node.join(' ')})` : ''}`)
+  const status = runTests([], process.env, { label, patterns, fetch: false, ...(node ? { node } : {}) })
+  if (status !== 0) process.exit(status)
+}
 
 // The oracles job runs in Playwright's image (docs/TESTING.md, "CI"); its tag must be the pinned version, or the
 // browsers it ships aren't the ones this playwright drives.
@@ -34,7 +49,7 @@ function oracles(): void {
     process.exit(1)
   }
   run('pnpm', 'build')
-  run(process.execPath, '--test', 'oracles/*.test.ts')
+  tests('Oracles', ['oracles/*.test.ts'])
 }
 
 const JOBS: Record<string, () => void> = {
@@ -46,14 +61,14 @@ const JOBS: Record<string, () => void> = {
   'package-oldest-node'() {
     run('pnpm', 'build')
     // The oldest Node package.json supports, fetched by npx (the `node` package), so this runs the same locally.
-    run('npx', '--yes', 'node@22.12.0', '--experimental-strip-types', '--no-warnings', '--test', 'test/package/package.test.ts')
+    tests('Package, Node 22.12', ['test/package/package.test.ts'], ['npx', '--yes', 'node@22.12.0', '--experimental-strip-types', '--no-warnings'])
   },
   'properties-nightly'() {
     // One seed for the whole run, printed, so a failure reruns with FC_SEED=<it>.
     process.env.FC_SEED ??= String((Math.random() * 2 ** 31) | 0)
     process.env.FC_RUNS ??= '5000'
     console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS}`)
-    run(process.execPath, '--test', 'test/properties/*.test.ts')
+    tests('Properties, nightly', ['test/properties/*.test.ts'])
   },
   oracles() {
     oracles()
@@ -81,6 +96,47 @@ const JOBS: Record<string, () => void> = {
     // Also in the log, so they can be committed without downloading the artifact.
     for (const f of ['bench/speed-baseline.json', 'bench/size-baseline.json']) console.log(`\n${f}:\n${readFileSync(f, 'utf8')}`)
   },
+  overlay() {
+    overlay()
+  },
+}
+
+// The overlay job (docs/TESTING.md, "During the rewrite"): head's test/ and
+// bench/ against the proof of concept's src/ (the oracles stay in their own
+// job, which needs the browsers' image). It runs in a
+// worktree of HEAD (so committed changes only), never touching this
+// checkout's src/, and only reports: a failure here is a test or benchmark
+// that disagrees with the proof of concept, to tell apart from a rewrite bug.
+function overlay(): void {
+  const root = resolve(import.meta.dirname, '..')
+  const dir = join(root, '.cache', 'overlay')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'inherit' })
+  if (existsSync(dir)) git('worktree', 'remove', '--force', dir)
+  mkdirSync(join(root, '.cache'), { recursive: true })
+  git('worktree', 'add', '--detach', '--force', dir, 'HEAD')
+  process.on('exit', () => execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: root, stdio: 'ignore' }))
+  const sha = fetchPoc(root)
+  execFileSync('git', ['checkout', sha, '--', 'src/'], { cwd: dir, stdio: 'inherit' })
+  // Share the installed packages and the fetched suites and documents.
+  symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir')
+  mkdirSync(join(root, '.cache', 'suites'), { recursive: true })
+  mkdirSync(join(root, '.cache', 'bench'), { recursive: true })
+  mkdirSync(join(dir, '.cache'), { recursive: true })
+  for (const d of ['suites', 'bench']) symlinkSync(join(root, '.cache', d), join(dir, '.cache', d), 'dir')
+  const step = (what: string, cmd: string, ...args: string[]): string => {
+    console.log(`\n$ (overlay) ${[cmd, ...args].join(' ')}`)
+    const r = spawnSync(cmd, args, { cwd: dir, stdio: 'inherit', env: { ...process.env, PURE_SANITY_GATE: 'all' }, shell: process.platform === 'win32' })
+    return `| ${what} | ${r.status === 0 ? 'pass' : `fail (exit ${r.status ?? r.signal})`} |`
+  }
+  const rows = [
+    step('build', 'pnpm', 'build'),
+    step('tests, every one gating', process.execPath, 'scripts/test.ts'),
+    step('benchmark gates', process.execPath, 'bench/run.ts', '--check'),
+  ]
+  const summary = [`### Overlay: head's tests and benchmarks on the proof of concept (${sha.slice(0, 8)})`, '', '| step | result |', '|---|---|', ...rows, ''].join('\n')
+  console.log(`\n${summary}`)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`)
+  rmSync(join(dir, 'node_modules'))
 }
 
 const job = process.argv[2]

@@ -1,0 +1,1333 @@
+{
+  "cases": {
+    "html5test-com.dat#11 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?import namespace=\"foo\" implementation=\"#bar\" -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "html5test-com.dat#11 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?import namespace=\"foo\" implementation=\"#bar\" -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "html5test-com.dat#13 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       <svg title>\n|         <!-- [CDATA[x]] -->"
+    },
+    "html5test-com.dat#13 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       <svg title>\n|         <!-- [CDATA[x]] -->"
+    },
+    "html5test-com.dat#14 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       <svg foreignObject>\n|         <!-- [CDATA[x]] -->"
+    },
+    "html5test-com.dat#14 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       <svg foreignObject>\n|         <!-- [CDATA[x]] -->"
+    },
+    "html5test-com.dat#17 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       <math mtext>\n|         <!-- [CDATA[x]] -->"
+    },
+    "html5test-com.dat#17 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       <math mtext>\n|         <!-- [CDATA[x]] -->"
+    },
+    "menuitem-element.dat#13 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "menuitem-element.dat#13 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "plain-text-unsafe.dat#25 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       <svg foreignObject>\n|         <!-- [CDATA[a�b]] -->"
+    },
+    "plain-text-unsafe.dat#25 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 reads <![CDATA[ in a foreign HTML integration point as a bogus comment; the spec checks the adjusted current node's namespace",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       <svg foreignObject>\n|         <!-- [CDATA[a�b]] -->"
+    },
+    "processing-instructions.dat#0 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something -->"
+    },
+    "processing-instructions.dat#0 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something -->"
+    },
+    "processing-instructions.dat#1 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something -->\n|     <span>"
+    },
+    "processing-instructions.dat#1 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something -->\n|     <span>"
+    },
+    "processing-instructions.dat#10 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\nthere=1? -->"
+    },
+    "processing-instructions.dat#10 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\nthere=1? -->"
+    },
+    "processing-instructions.dat#100 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start -->"
+    },
+    "processing-instructions.dat#100 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start -->"
+    },
+    "processing-instructions.dat#101 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start? -->"
+    },
+    "processing-instructions.dat#101 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start? -->"
+    },
+    "processing-instructions.dat#102 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start  -->"
+    },
+    "processing-instructions.dat#102 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start  -->"
+    },
+    "processing-instructions.dat#103 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start data -->"
+    },
+    "processing-instructions.dat#103 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start data -->"
+    },
+    "processing-instructions.dat#104 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start ? ? -->"
+    },
+    "processing-instructions.dat#104 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?start ? ? -->"
+    },
+    "processing-instructions.dat#105 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ? -->"
+    },
+    "processing-instructions.dat#105 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ? -->"
+    },
+    "processing-instructions.dat#107 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <!-- ?something -->"
+    },
+    "processing-instructions.dat#107 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <!-- ?something -->"
+    },
+    "processing-instructions.dat#108 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <!-- ?something good -->"
+    },
+    "processing-instructions.dat#108 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <!-- ?something good -->"
+    },
+    "processing-instructions.dat#109 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <!-- ?something -->"
+    },
+    "processing-instructions.dat#109 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <!-- ?something -->"
+    },
+    "processing-instructions.dat#11 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\nthere=1? -->"
+    },
+    "processing-instructions.dat#11 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\nthere=1? -->"
+    },
+    "processing-instructions.dat#110 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <!-- ?something -->"
+    },
+    "processing-instructions.dat#110 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <!-- ?something -->"
+    },
+    "processing-instructions.dat#113 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?something -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "processing-instructions.dat#113 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?something -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "processing-instructions.dat#114 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|     <!-- ?something -->\n|   <body>"
+    },
+    "processing-instructions.dat#114 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|     <!-- ?something -->\n|   <body>"
+    },
+    "processing-instructions.dat#115 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <!-- ?something -->\n|   <head>\n|   <body>"
+    },
+    "processing-instructions.dat#115 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <!-- ?something -->\n|   <head>\n|   <body>"
+    },
+    "processing-instructions.dat#116 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <!-- ?something -->\n|   <body>"
+    },
+    "processing-instructions.dat#116 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <!-- ?something -->\n|   <body>"
+    },
+    "processing-instructions.dat#117 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|   <!-- ?something -->"
+    },
+    "processing-instructions.dat#117 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|   <!-- ?something -->"
+    },
+    "processing-instructions.dat#118 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n| <!-- ?something -->"
+    },
+    "processing-instructions.dat#118 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n| <!-- ?something -->"
+    },
+    "processing-instructions.dat#119 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <template>\n|       content\n|         <!-- ?something -->"
+    },
+    "processing-instructions.dat#119 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <template>\n|       content\n|         <!-- ?something -->"
+    },
+    "processing-instructions.dat#12 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\fthere=1? -->"
+    },
+    "processing-instructions.dat#12 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\fthere=1? -->"
+    },
+    "processing-instructions.dat#122 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|     <noscript>\n|       <!-- ?pi -->\n|   <body>"
+    },
+    "processing-instructions.dat#123 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|         <!-- ?pi -->\n|   <body>"
+    },
+    "processing-instructions.dat#123 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|         <!-- ?pi -->\n|   <body>"
+    },
+    "processing-instructions.dat#13 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something ?  -->"
+    },
+    "processing-instructions.dat#13 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something ?  -->"
+    },
+    "processing-instructions.dat#14 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something x  -->"
+    },
+    "processing-instructions.dat#14 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something x  -->"
+    },
+    "processing-instructions.dat#15 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something ?\\t   ?? -->"
+    },
+    "processing-instructions.dat#15 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something ?\\t   ?? -->"
+    },
+    "processing-instructions.dat#16 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?t d  -->\n|     \" ?>\""
+    },
+    "processing-instructions.dat#16 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?t d  -->\n|     \" ?>\""
+    },
+    "processing-instructions.dat#17 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?module-handler -->"
+    },
+    "processing-instructions.dat#17 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?module-handler -->"
+    },
+    "processing-instructions.dat#18 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?module-handler data -->"
+    },
+    "processing-instructions.dat#18 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?module-handler data -->"
+    },
+    "processing-instructions.dat#19 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?view-port -->"
+    },
+    "processing-instructions.dat#19 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?view-port -->"
+    },
+    "processing-instructions.dat#2 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something good -->"
+    },
+    "processing-instructions.dat#2 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something good -->"
+    },
+    "processing-instructions.dat#20 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?view-port data -->"
+    },
+    "processing-instructions.dat#20 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?view-port data -->"
+    },
+    "processing-instructions.dat#21 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?config-v2 -->"
+    },
+    "processing-instructions.dat#21 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?config-v2 -->"
+    },
+    "processing-instructions.dat#22 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?config-v2 data -->"
+    },
+    "processing-instructions.dat#22 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?config-v2 data -->"
+    },
+    "processing-instructions.dat#23 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?x -->"
+    },
+    "processing-instructions.dat#23 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?x -->"
+    },
+    "processing-instructions.dat#24 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?x data -->"
+    },
+    "processing-instructions.dat#24 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?x data -->"
+    },
+    "processing-instructions.dat#25 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?zz2op -->"
+    },
+    "processing-instructions.dat#25 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?zz2op -->"
+    },
+    "processing-instructions.dat#26 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?zz2op data -->"
+    },
+    "processing-instructions.dat#26 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?zz2op data -->"
+    },
+    "processing-instructions.dat#27 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?xla- -->"
+    },
+    "processing-instructions.dat#27 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?xla- -->"
+    },
+    "processing-instructions.dat#28 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?xla- data -->"
+    },
+    "processing-instructions.dat#28 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?xla- data -->"
+    },
+    "processing-instructions.dat#29 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a-b-c -->"
+    },
+    "processing-instructions.dat#29 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a-b-c -->"
+    },
+    "processing-instructions.dat#3 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something else is good -->"
+    },
+    "processing-instructions.dat#3 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?something else is good -->"
+    },
+    "processing-instructions.dat#30 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a-b-c data -->"
+    },
+    "processing-instructions.dat#30 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a-b-c data -->"
+    },
+    "processing-instructions.dat#31 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?v-123 -->"
+    },
+    "processing-instructions.dat#31 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?v-123 -->"
+    },
+    "processing-instructions.dat#32 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?v-123 data -->"
+    },
+    "processing-instructions.dat#32 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?v-123 data -->"
+    },
+    "processing-instructions.dat#33 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a0-b1-c2 -->"
+    },
+    "processing-instructions.dat#33 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a0-b1-c2 -->"
+    },
+    "processing-instructions.dat#34 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a0-b1-c2 data -->"
+    },
+    "processing-instructions.dat#34 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a0-b1-c2 data -->"
+    },
+    "processing-instructions.dat#35 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?page-404 -->"
+    },
+    "processing-instructions.dat#35 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?page-404 -->"
+    },
+    "processing-instructions.dat#36 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?page-404 data -->"
+    },
+    "processing-instructions.dat#36 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?page-404 data -->"
+    },
+    "processing-instructions.dat#37 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?r2-d2 -->"
+    },
+    "processing-instructions.dat#37 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?r2-d2 -->"
+    },
+    "processing-instructions.dat#38 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?r2-d2 data -->"
+    },
+    "processing-instructions.dat#38 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?r2-d2 data -->"
+    },
+    "processing-instructions.dat#39 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?level-99 -->"
+    },
+    "processing-instructions.dat#39 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?level-99 -->"
+    },
+    "processing-instructions.dat#4 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?one -->\n|     <!-- ?two -->"
+    },
+    "processing-instructions.dat#4 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?one -->\n|     <!-- ?two -->"
+    },
+    "processing-instructions.dat#40 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?level-99 data -->"
+    },
+    "processing-instructions.dat#40 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?level-99 data -->"
+    },
+    "processing-instructions.dat#41 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?UPPERCASE -->"
+    },
+    "processing-instructions.dat#41 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?UPPERCASE -->"
+    },
+    "processing-instructions.dat#42 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?UPPERCASE data -->"
+    },
+    "processing-instructions.dat#42 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?UPPERCASE data -->"
+    },
+    "processing-instructions.dat#43 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?all-KINDS-of-CaSeS -->"
+    },
+    "processing-instructions.dat#43 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?all-KINDS-of-CaSeS -->"
+    },
+    "processing-instructions.dat#44 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?all-KINDS-of-CaSeS data -->"
+    },
+    "processing-instructions.dat#44 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?all-KINDS-of-CaSeS data -->"
+    },
+    "processing-instructions.dat#45 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?user_name -->"
+    },
+    "processing-instructions.dat#45 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?user_name -->"
+    },
+    "processing-instructions.dat#46 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?user_name data -->"
+    },
+    "processing-instructions.dat#46 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?user_name data -->"
+    },
+    "processing-instructions.dat#47 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?S_S-S_S -->"
+    },
+    "processing-instructions.dat#47 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?S_S-S_S -->"
+    },
+    "processing-instructions.dat#48 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?S_S-S_S data -->"
+    },
+    "processing-instructions.dat#48 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?S_S-S_S data -->"
+    },
+    "processing-instructions.dat#49 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?b_ -->"
+    },
+    "processing-instructions.dat#49 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?b_ -->"
+    },
+    "processing-instructions.dat#5 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a$ -->\n|     <!-- ?b$ -->\n|     <!-- ?good? -->"
+    },
+    "processing-instructions.dat#5 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?a$ -->\n|     <!-- ?b$ -->\n|     <!-- ?good? -->"
+    },
+    "processing-instructions.dat#50 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?b_ data -->"
+    },
+    "processing-instructions.dat#50 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?b_ data -->"
+    },
+    "processing-instructions.dat#51 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_prefix -->"
+    },
+    "processing-instructions.dat#51 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_prefix -->"
+    },
+    "processing-instructions.dat#52 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_prefix data -->"
+    },
+    "processing-instructions.dat#52 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_prefix data -->"
+    },
+    "processing-instructions.dat#53 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_x132 -->"
+    },
+    "processing-instructions.dat#53 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_x132 -->"
+    },
+    "processing-instructions.dat#54 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_x132 data -->"
+    },
+    "processing-instructions.dat#54 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_x132 data -->"
+    },
+    "processing-instructions.dat#55 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_-_ -->"
+    },
+    "processing-instructions.dat#55 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_-_ -->"
+    },
+    "processing-instructions.dat#56 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_-_ data -->"
+    },
+    "processing-instructions.dat#56 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_-_ data -->"
+    },
+    "processing-instructions.dat#57 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_ -->"
+    },
+    "processing-instructions.dat#57 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_ -->"
+    },
+    "processing-instructions.dat#58 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_ data -->"
+    },
+    "processing-instructions.dat#58 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?_ data -->"
+    },
+    "processing-instructions.dat#59 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?A---------------- -->"
+    },
+    "processing-instructions.dat#59 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?A---------------- -->"
+    },
+    "processing-instructions.dat#6 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey there? -->"
+    },
+    "processing-instructions.dat#6 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey there? -->"
+    },
+    "processing-instructions.dat#60 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?A---------------- data -->"
+    },
+    "processing-instructions.dat#60 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?A---------------- data -->"
+    },
+    "processing-instructions.dat#61 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?z0123456789 -->"
+    },
+    "processing-instructions.dat#61 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?z0123456789 -->"
+    },
+    "processing-instructions.dat#62 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?z0123456789 data -->"
+    },
+    "processing-instructions.dat#62 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?z0123456789 data -->"
+    },
+    "processing-instructions.dat#63 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?m-0 -->"
+    },
+    "processing-instructions.dat#63 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?m-0 -->"
+    },
+    "processing-instructions.dat#64 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?m-0 data -->"
+    },
+    "processing-instructions.dat#64 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?m-0 data -->"
+    },
+    "processing-instructions.dat#7 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey   there? -->"
+    },
+    "processing-instructions.dat#7 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey   there? -->"
+    },
+    "processing-instructions.dat#8 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey?there -->"
+    },
+    "processing-instructions.dat#8 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey?there -->"
+    },
+    "processing-instructions.dat#9 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\tthere=1? -->"
+    },
+    "processing-instructions.dat#9 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <!-- ?hey\tthere=1? -->"
+    },
+    "scripted_adoption01.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         id=\"A\"\n|         <script>\n|           \"document.getElementById(\"A\").id = \"B\"\"\n|     <b>\n|       id=\"A\"\n|       \"TEXT\""
+    },
+    "scripted_ark.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <script>\n|               \"document.getElementsByTagName(\"font\")[2].setAttribute(\"size\", \"5\");\"\n|             <font>\n|               size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             \"X\""
+    },
+    "scripted_foster01.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <b>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <script>\n|             \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\""
+    },
+    "scripted_foster01.dat#1 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     \"FOSTERTEXT\"\n|     <table>\n|       <tbody>\n|         <tr>\n|           <script>\n|             \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\""
+    },
+    "scripted_webkit01.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"2\")\"\n|     \"3\""
+    },
+    "scripted_webkit01.dat#1 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"<script>document.write('2')</scr\"+ \"ipt><script>document.write('3')</scr\" + \"ipt>\")\"\n|     \"4\""
+    },
+    "search-element.dat#3 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <search>\n|         \"x\"\n|     \"y\""
+    },
+    "search-element.dat#3 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <search>\n|         \"x\"\n|     \"y\""
+    },
+    "search-element.dat#4 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <search>\n|         \"x\"\n|     <p>\n|       <a>\n|         \"y\"\n|       <a>\n|         \"z\""
+    },
+    "search-element.dat#4 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <search>\n|         \"x\"\n|     <p>\n|       <a>\n|         \"y\"\n|       <a>\n|         \"z\""
+    },
+    "search-element.dat#5 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <li>\n|       \"a\"\n|       <search>\n|     <li>\n|       \"b\""
+    },
+    "search-element.dat#5 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <li>\n|       \"a\"\n|       <search>\n|     <li>\n|       \"b\""
+    },
+    "search-element.dat#6 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <dd>\n|       \"a\"\n|       <search>\n|     <dt>\n|       \"b\""
+    },
+    "search-element.dat#6 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <dd>\n|       \"a\"\n|       <search>\n|     <dt>\n|       \"b\""
+    },
+    "search-element.dat#7 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <x>\n|       <search>\n|     \"y\""
+    },
+    "search-element.dat#7 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 does not treat <search> as a special element",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <x>\n|       <search>\n|     \"y\""
+    },
+    "template.dat#116 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|         <table>\n|   <body>"
+    },
+    "template.dat#116 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|         <table>\n|   <body>"
+    },
+    "template.dat#119 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <form>"
+    },
+    "template.dat#119 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <form>"
+    },
+    "template.dat#123 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <br>\n| \"BC\"\n| <form>\n|   \"D\"\n|   <div>\n|     \"EF\"\n| \"G\""
+    },
+    "template.dat#123 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <br>\n| \"BC\"\n| <form>\n|   \"D\"\n|   <div>\n|     \"EF\"\n| \"G\""
+    },
+    "template.dat#43 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|   <body>\n|     <p>"
+    },
+    "template.dat#43 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|   <body>\n|     <p>"
+    },
+    "template.dat#44 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|         \"x\"\n|   <body>\n|     <p>"
+    },
+    "template.dat#44 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|         \"x\"\n|   <body>\n|     <p>"
+    },
+    "template.dat#45 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|   <body>\n|     <p>"
+    },
+    "template.dat#45 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 differs from the spec in the template insertion mode or the form element pointer",
+      "output": "| <html>\n|   <head>\n|     <template>\n|       content\n|   <body>\n|     <p>"
+    },
+    "tests1.dat#29 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|     <option>\n|       \"X\""
+    },
+    "tests1.dat#29 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|     <option>\n|       \"X\""
+    },
+    "tests1.dat#39 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ? -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "tests1.dat#39 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ? -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "tests1.dat#43 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?COMMENT? -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "tests1.dat#43 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?COMMENT? -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "tests1.dat#46 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?COM--MENT? -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "tests1.dat#46 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 has no processing instructions (whatwg/html added them to the parser)",
+      "output": "| <!-- ?COM--MENT? -->\n| <html>\n|   <head>\n|   <body>"
+    },
+    "tests1.dat#99 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|     <option>"
+    },
+    "tests1.dat#99 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|     <option>"
+    },
+    "tests10.dat#16 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <select>\n|               \"foobarbaz\"\n|     <p>\n|       \"quux\""
+    },
+    "tests10.dat#16 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <select>\n|               \"foobarbaz\"\n|     <p>\n|       \"quux\""
+    },
+    "tests10.dat#17 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"foobarbaz\"\n|     <table>\n|     <p>\n|       \"quux\""
+    },
+    "tests10.dat#17 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"foobarbaz\"\n|     <table>\n|     <p>\n|       \"quux\""
+    },
+    "tests10.dat#3 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "tests10.dat#3 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "tests10.dat#4 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>"
+    },
+    "tests10.dat#4 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>"
+    },
+    "tests18.dat#13 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"X\""
+    },
+    "tests18.dat#13 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"X\""
+    },
+    "tests18.dat#14 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"a\"\n|     <table>\n|       <caption>\n|         \"b\""
+    },
+    "tests18.dat#14 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"a\"\n|     <table>\n|       <caption>\n|         \"b\""
+    },
+    "tests7.dat#33 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|     <keygen>"
+    },
+    "tests7.dat#33 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|     <keygen>"
+    },
+    "tests9.dat#17 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <select>\n|               \"foobarbaz\"\n|     <p>\n|       \"quux\""
+    },
+    "tests9.dat#17 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <select>\n|               \"foobarbaz\"\n|     <p>\n|       \"quux\""
+    },
+    "tests9.dat#18 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"foobarbaz\"\n|     <table>\n|     <p>\n|       \"quux\""
+    },
+    "tests9.dat#18 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"foobarbaz\"\n|     <table>\n|     <p>\n|       \"quux\""
+    },
+    "tests9.dat#4 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "tests9.dat#4 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "tests9.dat#5 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>"
+    },
+    "tests9.dat#5 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>"
+    },
+    "tests_innerHTML_1.dat#76 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <option>"
+    },
+    "tests_innerHTML_1.dat#76 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <option>"
+    },
+    "tests_innerHTML_1.dat#77 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <option>"
+    },
+    "tests_innerHTML_1.dat#77 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <option>"
+    },
+    "webkit02.dat#18 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <option>"
+    },
+    "webkit02.dat#18 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <option>"
+    },
+    "webkit02.dat#35 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"option\""
+    },
+    "webkit02.dat#35 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"option\""
+    },
+    "webkit02.dat#37 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"div 1buttondiv 2\"\n|       <option>\n|         \"option\"\n|       \"div 3\""
+    },
+    "webkit02.dat#37 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"div 1buttondiv 2\"\n|       <option>\n|         \"option\"\n|       \"div 3\""
+    },
+    "webkit02.dat#38 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"button\""
+    },
+    "webkit02.dat#38 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"button\""
+    },
+    "webkit02.dat#39 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"datalist\""
+    },
+    "webkit02.dat#39 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       \"datalist\""
+    },
+    "webkit02.dat#40 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "webkit02.dat#40 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "webkit02.dat#41 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "webkit02.dat#41 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>"
+    },
+    "webkit02.dat#42 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"option\""
+    },
+    "webkit02.dat#42 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"option\""
+    },
+    "webkit02.dat#44 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"X\""
+    },
+    "webkit02.dat#44 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"X\""
+    },
+    "webkit02.dat#45 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"xiibb\""
+    },
+    "webkit02.dat#45 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"xiibb\""
+    },
+    "webkit02.dat#46 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"X\"\n|       <option>\n|         \"Y\""
+    },
+    "webkit02.dat#46 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"X\"\n|       <option>\n|         \"Y\""
+    },
+    "webkit02.dat#47 scripting off": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"X\"\n|       <option>\n|         selected=\"\"\n|         \"Y\""
+    },
+    "webkit02.dat#47 scripting on": {
+      "category": "parse5 gap",
+      "reason": "parse5 follows the select parsing from before customizable <select>",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <select>\n|       <option>\n|         \"X\"\n|       <option>\n|         selected=\"\"\n|         \"Y\""
+    }
+  }
+}

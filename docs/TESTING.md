@@ -440,11 +440,16 @@ bug is added to the spec tests as a plain case.
 ### Differential
 
 `parseHtmlDocument`, `parseHtmlFragment` and `tokenizeHtml` against parse5
-on generated input. parse5 is a fast first filter, not the judge. Where
-it lags the spec, its known gaps are listed in one file, each with a
-reason and the browser behavior that confirms it, and generated inputs in
-them are left out. parse5 also runs through the tree-construction suite
-with its own baseline, so its gaps are known rather than guessed.
+on generated input (`test/differential/parse5.test.ts`). parse5 is a fast
+first filter, not the judge. Where it lags the spec, its known gaps are
+listed in one file (`test/differential/parse5-gaps.ts`), each with a
+reason, an example and the browser behavior that confirms it, and
+generated inputs in them are left out. Each gap records the most of the
+inputs it may filter: one that filters nothing, or more than its share,
+fails the run (with the default seed and runs). parse5 also runs through
+the tree-construction suite with its own baseline
+(`parse5-tree-construction.json`, category `parse5 gap`), so its gaps are
+known rather than guessed.
 
 ### Package
 

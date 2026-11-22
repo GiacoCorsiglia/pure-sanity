@@ -58,10 +58,12 @@ As with tests, there are two kinds, with different owners.
   gated. A rewrite replaces or deletes them with the code.
 
 The parser interface's functions return dump strings, so timing them
-would time the dump. That is fine for the complexity gate (a dump is
-linear in the nodes) but not for speed or allocation, so parser-only speed
-and memory are implementation benchmarks. Parsing is still gated through
-`sanitize()`, which runs it.
+would time the dump. That rules them out for speed and allocation, so
+parser-only speed and memory are implementation benchmarks. Parsing is
+still gated through `sanitize()`, which runs it. For the complexity gate
+the dump is only usable where it grows linearly: it indents each line by
+its node's depth, so a tree of depth D dumps in Θ(D²) characters whatever
+the parser does (see "Complexity").
 
 ## The gates
 
@@ -69,7 +71,7 @@ and memory are implementation benchmarks. Parsing is still gated through
 |---|---|---|
 | Speed | `sanitize()`, `sanitizeUnsafe()` | Each case's calibrated score ≤ 2 × its reference in `bench/speed-baseline.json` |
 | Complexity | `sanitize()`, `parseHtmlFragment()` | Each hostile case scales linearly (exponent ≤ 1.4), except the cases listed in `bench/complexity-known.json`, which must still be super-linear (≥ 1.7) |
-| Allocation | `sanitize()` | Bytes allocated per call ≤ 2 × output length + 4 KB, on every corpus case |
+| Allocation | `sanitize()` | Bytes allocated per call ≤ 2 × output length + 4 KB, on every corpus case, except the cases listed in `bench/memory-known.json`, which must still exceed it |
 | Leaks | `sanitize()` | Heap growth after a full GC, JIT code excluded, ≤ 256 KB over up to 100,000 varied calls |
 | Retained memory | `sanitize()` | Heap retained after a large or adversarial call and a full GC ≤ 6 MB + 256 KB |
 | Bundle size | `dist/index.js` | Minified + gzipped size ≤ 1.05 × the reference in `bench/size-baseline.json` |
@@ -135,6 +137,17 @@ budget's fail-closed path, and each linear-time claim SPEC makes:
 - compiling a large config: `new Sanitizer(config)` and its first use,
   with the allowlist growing.
 
+Through `parseHtmlFragment()`, a case measures the parser only if its
+dump grows linearly with N, so the deep inputs (every case "under N"
+open elements, deep nesting, nested templates and tables, the adoption
+agency and Noah's Ark on nested formatting elements) run through
+`sanitize()` alone, which parses at full depth and emits at most 256
+levels. The parser target keeps the shallow cases: tokenizer floods,
+flat formatting and table cases, `<select>` options, attribute merging,
+and the reconstruction amplification (R10, whose tree is itself N² nodes).
+The gate checks it: a parser case whose dump grows with an exponent above
+1.1 fails, unless it is R10.
+
 `bench/complexity-known.json` maps each known super-linear case to its
 cause. A listed case must still be super-linear; fixing one removes it
 in the same commit, with the reason.
@@ -149,18 +162,35 @@ reaches another's. "Heap" is V8's used heap size plus external memory
 - **Allocation per call**: after warm-up, N calls between two heap
   readings with `v8.GCProfiler` watching and a large young generation. A
   window with a GC is discarded and N halved; the result is the median of
-  3 GC-free windows ÷ N. Calibrators of known size (no allocation,
+  3 GC-free windows ÷ N. The gate covers the default config, the reused
+  "extensions" `Sanitizer` and the `style` config, on every corpus case
+  (the style values inside `<p style>`). The dictionary config passed on
+  every call is measured and reported, not gated: SPEC requires it to be
+  converted and validated on every call, which allocates in proportion to
+  the config (a new canonical config, per the spec's algorithms), not to
+  the input or output, so a bound of 4 KB would dictate how M4 converts
+  configs rather than catch a regression. Its cost is gated by the speed
+  gate (it is a speed case) and the leak gate (the leak run passes a fresh
+  dictionary every few calls). Calibrators of known size (no allocation,
   `Array(1000)`, a 64 KiB `Uint8Array`, 8 MB per call with and without
   forced GCs) must read back within 5%, or the method is broken and the
   run fails.
 - **Leaks**: up to 100,000 calls round-robin over the corpus and 2,000
-  generated documents (fixed seed), time-boxed, after warm-up. Heap after a
+  generated documents (fixed seed), and over the default, extensions,
+  dictionary and style configs, time-boxed, after warm-up. Heap after a
   full GC is compared with the post-warm-up heap; JIT code and trusted
   space are reported separately and excluded. A control that retains 48
   bytes per call must read back within 5%.
 - **Retained**: one fresh process per large or adversarial input; heap
   after dropping the result and a full GC, minus the heap before the
   call.
+
+`bench/memory-known.json` maps each known failure of a memory gate
+(`allocation <target> / <case>`, `retained <target> / <case>`, or `leak`)
+to its cause, as `complexity-known.json` does for the complexity gate. A
+listed case must still fail; one that passes is removed in the same
+commit, with the reason. It holds the proof of concept's failures and
+must be empty when the rewrite lands.
 
 ### Bundle size
 
@@ -225,15 +255,19 @@ new ones are added.
   committed: `bench/documents.json` holds a URL and SHA-256 per document,
   and `scripts/fetch-documents.ts` caches them in `.cache/bench/`
   (git-ignored), failing on a hash mismatch. At least: a Wikipedia article
-  at a fixed revision (`oldid`), a rendered GitHub README, an HTML
-  newsletter email and a page of user comments.
+  at a fixed revision, a rendered GitHub README, an HTML newsletter email
+  and a page of user comments. A URL must name fixed content; a file at a
+  pinned commit of a public repository qualifies (the Wikipedia article is
+  a saved copy in another project's test pages, since the hash pins it as
+  well as an `oldid` would).
 - **Large and adversarial inputs** for the memory measurements: deep
   nesting, attribute floods, character reference floods, unclosed
   formatting elements, a huge table, rich text at 50 MB, and the CSS
   equivalents.
 - **Hostile inputs** for the complexity gate, in `bench/complexity.ts`.
 - **Generated documents** for the leak run, from TESTING.md's generators
-  (`test/support/`) with a fixed seed.
+  (`test/support/`) with a fixed seed. Until those exist,
+  `bench/corpus.ts` builds them with a seeded generator of its own.
 
 ## Running
 
@@ -245,8 +279,11 @@ new ones are added.
 | `pnpm bench --gates speed,memory` | Some gates: any of `speed`, `complexity`, `memory`, `size` |
 | `pnpm bench --check --update-baseline` | Re-measure and rewrite the references |
 | `pnpm bench --json [path]` | Also write results (default `bench/results/`, git-ignored) |
+| `pnpm bench --check --report-only <list>` | Run the listed gates (or `complexity:<target>`, such as `complexity:sanitize`) without failing on them |
 | `pnpm bench:compare` | The library comparison |
+| `pnpm bench:diff [--base <ref>] [--repeats <n>]` | The head-vs-base speed report (default base `main`) |
 | `pnpm bench:impl` | The implementation benchmarks |
+| `pnpm documents:fetch` | Fetch the real documents (`pnpm bench` does it first) |
 
 Each gate runs in its own process, and each memory measurement in its own
 process within that. Speed and complexity run with `--expose-gc` and no
@@ -257,14 +294,16 @@ For profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
 
 ## CI
 
-`.github/workflows/ci.yml`:
+`.github/workflows/ci.yml`. Each job is `node scripts/ci.ts <job>`, which
+runs the same way locally; the workflow only sets up Node and pnpm, caches
+`.cache/bench/` (keyed on `bench/documents.json`) and uploads artifacts.
 
 | Job | When | Runs |
 |---|---|---|
 | `gates` | Every pull request and push to `main` | `pnpm build`, `pnpm bench --check` |
-| `bench-diff` | Every pull request | Builds head and base side by side and runs the speed cases of both, interleaved, in one job; a table of every case that changed by more than 5% goes to the job summary. Never fails |
+| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved, in one process; a table of every case that changed by more than 5% goes to the job summary. Never fails |
 | `bench-nightly` | Nightly | `pnpm bench:compare` and the full memory report, uploaded as an artifact |
-| `bench-reference` | `workflow_dispatch` | `pnpm bench --check --update-baseline` on CI's machine; uploads the reference files as an artifact, to commit by hand |
+| `bench-reference` | `workflow_dispatch` | `pnpm bench --check --update-baseline` on CI's machine, and `pnpm bench:impl`; uploads the reference files and results as an artifact, to commit by hand |
 
 - The gate is wide (2×) so it never flakes. The diff job is where a 10%
   regression shows up: it compares head with base on the same machine in
@@ -276,27 +315,35 @@ For profiling: `node --cpu-prof`, `--trace-deopt`, `--trace-opt`.
 
 ## The rewrite
 
-Today's `bench/` is the proof of concept's: it imports
-`src/implementation/` and has none of the additions above. It is replaced
-in this order:
+The plan is [`REWRITE.md`](REWRITE.md). For the benchmarks:
 
-1. The new `bench/` is built against the proof of concept, with its
-   numbers as the references, anchored on CI. The proof of concept's
-   per-stage benchmarks move beside its code as implementation
-   benchmarks.
-2. The rewrite must pass the same gates. When it lands, its references
+1. `bench/` is built against the proof of concept, with its numbers as
+   the references, anchored on CI (the `bench-reference` job). The proof
+   of concept's per-stage benchmarks are beside its code
+   (`src/implementation/**/*.bench.ts`), so the `poc` tag holds them.
+2. From M0 until M5b the gates only report: `scripts/ci.ts` passes
+   `--report-only` for every gate, so the `gates` job runs them all and
+   fails only on the gates that are not listed. From M2 the list no longer
+   holds `complexity:parseHtmlFragment`, so the parser complexity cases
+   gate (and M2 edits `complexity-known.json`); at M5b the list is empty.
+   Those are the shallow cases (see "Complexity"): the deep ones, where
+   R1–R6 live, run through `sanitize()` only, so they gate from M5b.
+3. The comparison with the proof of concept that M6 requires is
+   `pnpm bench:diff --base poc --repeats 5`, run by the overlay job: a
+   case is slower when its median is more than 5% slower in at least 4 of
+   the 5 repeats. `--base poc` against a `poc` checkout must report no
+   case first.
+4. The rewrite must pass the same gates. When it lands, its references
    are re-measured in the same pull request, with the before and after in
-   its description.
-3. After the rewrite, `bench/complexity-known.json` lists only the
+   its description. Memory is judged by the absolute gates only, and
+   `bench/memory-known.json` is empty.
+5. After the rewrite, `bench/complexity-known.json` lists only the
    reconstruction amplification that the spec makes inherent (R10 in
-   FINDINGS.md §5), bounded by the node budget.
-
-Until step 1, the `gates` job runs the proof of concept's three commands
-(`pnpm bench:memory --check`, `pnpm bench --check`,
-`pnpm bench:complexity --check`).
+   FINDINGS.md §5), bounded by the node budget in `sanitize()`.
 
 ## Known exceptions
 
 | Where | Category | Reason |
 |---|---|---|
-| `bench/complexity-known.json` | Super-linear hostile inputs | The stack walks and rescans R1–R10 (FINDINGS.md §5); the rewrite must remove them, after which only R10 may stay |
+| `bench/complexity-known.json` | Super-linear hostile inputs | The stack walks and rescans R1–R10 (FINDINGS.md §5) and the config validity check's pairwise list intersections; the rewrite must remove them, after which only R10 may stay |
+| `bench/memory-known.json` | Memory gate failures | The proof of concept's allocation over the limit (FINDINGS.md §6); the rewrite must remove every entry |

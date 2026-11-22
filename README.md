@@ -244,11 +244,11 @@ pnpm typecheck        # tsc 7, no emit
 pnpm test             # fetch the pinned suites, then node --test
 pnpm baseline         # rewrite test/baselines/ from the current results
 pnpm build            # tsdown
-pnpm bench            # throughput vs. sanitize-html, DOMPurify, parse5
-pnpm bench:memory     # allocation per call, leaks, peak/retained memory, footprint
-pnpm bench:memory --check   # ours only: fail on memory threshold violations (CI)
-pnpm bench --check          # public API speed vs. bench/speed-baseline.json (CI)
-pnpm bench:complexity --check  # hostile inputs must scale linearly (CI)
+pnpm bench            # every benchmark gate, with a report (docs/BENCHMARKING.md)
+pnpm bench --check    # the gates: speed, complexity, memory, bundle size (CI)
+pnpm bench:compare    # vs. sanitize-html, DOMPurify, parse5, htmlparser2
+pnpm bench:diff       # head vs. main speed, interleaved
+pnpm bench:impl       # the implementation's per-stage benchmarks
 ```
 
 ## Documents

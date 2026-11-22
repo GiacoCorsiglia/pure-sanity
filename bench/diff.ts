@@ -18,6 +18,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import * as head from '../src/index.ts'
 import { fetchDocuments, loadDocuments } from '../scripts/fetch-documents.ts'
+import { fetchPoc } from '../scripts/poc.ts'
 import { callsFor, SAMPLES, timePerCall } from './calibration.ts'
 import { speedCases, type PublicApi } from './cases.ts'
 import { flatten, ROOT, table, writeResults } from './support.ts'
@@ -41,7 +42,8 @@ const repeats = Number(opts.repeats)
 const threshold = Number(opts.threshold)
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
-const sha = git('rev-parse', '--verify', `${opts.base}^{commit}`)
+// `--base poc`: the proof of concept's commit (scripts/poc.ts).
+const sha = opts.base === 'poc' ? fetchPoc(ROOT) : git('rev-parse', '--verify', `${opts.base}^{commit}`)
 const dir = `${ROOT}.cache/bench-diff/${sha}`
 // A fresh checkout each run, removed on exit so no worktree stays registered.
 if (existsSync(dir)) git('worktree', 'remove', '--force', dir)

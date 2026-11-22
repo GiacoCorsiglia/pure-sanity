@@ -1,0 +1,18 @@
+{
+  "comment": "The gating list (docs/TESTING.md, 'During the rewrite'): the tests that fail the build. A file, or '<file> > <test> [> <subtest>…]' for that test and everything under it. Each milestone PR extends it; deleted at M6, when every test gates again.",
+  "gate": [
+    "test/meta/baselines.test.ts",
+    "test/meta/coverage.test.ts",
+    "test/meta/suite-files.test.ts",
+    "test/differential/parse5-suite.test.ts",
+    "test/package/package.test.ts > dist/ is built",
+    "test/package/package.test.ts > the code uses no Node.js built-ins",
+    "test/package/package.test.ts > dist/index.d.ts exports the five names, with nothing marked internal",
+    "test/package/package.test.ts > dist/index.d.ts is the public interface: identical types",
+    "test/package/package.test.ts > only dist/, the README, the license and package.json are published",
+    "test/package/package.test.ts > engines.node is the oldest version CI runs this file on",
+    "test/spec/api.test.ts > API > exactly the three runtime names, no default export",
+    "test/spec/event-handlers.test.ts > Appendix: event handler attributes > the lists parse",
+    "test/spec/specs.test.ts > Platform > the published code imports nothing outside src and uses no Node.js or DOM globals"
+  ]
+}

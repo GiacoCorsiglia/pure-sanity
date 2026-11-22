@@ -334,7 +334,8 @@ The plan is [`REWRITE.md`](REWRITE.md). For the benchmarks:
 1. `bench/` is built against the proof of concept, with its numbers as
    the references, anchored on CI (the `bench-reference` job). The proof
    of concept's per-stage benchmarks are beside its code
-   (`src/implementation/**/*.bench.ts`), so the `poc` tag holds them.
+   (`src/implementation/**/*.bench.ts`), so the `poc` commit
+   (`POC_COMMIT` in `scripts/poc.ts`) holds them.
 2. From M0 until M5b the gates only report: `scripts/ci.ts` passes
    `--report-only` for every gate, so the `gates` job runs them all and
    fails only on the gates that are not listed. From M2 the list no longer
@@ -345,8 +346,8 @@ The plan is [`REWRITE.md`](REWRITE.md). For the benchmarks:
 3. The comparison with the proof of concept that M6 requires is
    `pnpm bench:diff --base poc --repeats 5`, run by the overlay job: a
    case is slower when its median is more than 5% slower in at least 4 of
-   the 5 repeats. `--base poc` against a `poc` checkout must report no
-   case first.
+   the 5 repeats (`--base poc` resolves to that commit). `--base poc`
+   against a `poc` checkout must report no case first.
 4. The rewrite must pass the same gates. When it lands, its references
    are re-measured in the same pull request, with the before and after in
    its description. Memory is judged by the absolute gates only, and

@@ -93,6 +93,11 @@ describe('Deviations from the specs > 1. Because the output is a string', () => 
     assertFormatting(u('<select><template><style>t</style></template></select>'), '<select><template><style>t</style></template></select>')
     assertFormatting(u('<style>s</style><xmp>x</xmp>', { context: 'select' }), '')
     assertFormatting(u('<select><plaintext>x</plaintext></select>'), '<select></select>')
+    // The nearest emitted select or template ancestor decides, not the parent.
+    assertFormatting(u('<select><div><xmp><input autofocus onfocus=alert(1)></xmp></div></select>'), '<select><div></div></select>')
+    assertFormatting(u('<select><span><style>s</style><script>x</script></span></select>'), '<select><span><script>x</script></span></select>')
+    assertFormatting(u('<i><plaintext>x', { context: 'select' }), '<i></i>')
+    assertFormatting(u('<select><template><div><style>t</style></div></template></select>'), '<select><template><div><style>t</style></div></template></select>')
   })
 
   test('not provided: no script runs, document.write does nothing, custom elements are plain', () => {
@@ -108,6 +113,9 @@ describe('Deviations from the specs > 2. Because we must assume the worst about 
     assertFormatting(sanitize('<b onfoo="y">x</b>', { sanitizer: { $safeOnAttributes: ['onfoo'] } }), '<b onfoo="y">x</b>')
     // Only the null namespace: an svg element's on* in a namespace isn't an HTML handler... but parsed names are null-namespace.
     assertFormatting(sanitize('<svg><a onclick="x" xlink:href="/y"></a></svg>', { sanitizer: {} }), '<svg><a xlink:href="/y"></a></svg>')
+    // Unlisted names on SVG and MathML elements too (a listed handler would go anyway).
+    assertFormatting(sanitize('<svg><circle onfoo="x" onbegin2="y" r="1"></circle></svg>', { sanitizer: {} }), '<svg><circle r="1"></circle></svg>')
+    assertFormatting(sanitize('<math><mi onfoo="x" ONBAR="y">a</mi></math>', { sanitizer: {} }), '<math><mi>a</mi></math>')
   })
 
   test('the event handler list: remove unsafe takes the listed handlers out of the remove lists too', () => {

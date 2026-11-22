@@ -264,7 +264,8 @@ describe('Extensions > $urls: a URL policy', () => {
     const c = { sanitizer: { $urls: { schemes: { https: true }, relative: false } } }
     assertFormatting(sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">', c), '<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">')
     assertFormatting(sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, http://a.example/2.png 2x">', c), '<img>')
-    assertFormatting(sanitizeUnsafe('<link imagesrcset="http://a.example/1.png 1x">', { ...c, context: 'html' }).includes('imagesrcset') ? 'kept' : 'removed', 'removed')
+    assertFormatting(sanitizeUnsafe('<link imagesrcset="https://a.example/1.png 1x">', c), '<link imagesrcset="https://a.example/1.png 1x">')
+    assertFormatting(sanitizeUnsafe('<link imagesrcset="https://a.example/1.png 1x, http://a.example/2.png 2x">', c), '<link>')
     assertFormatting(sanitizeUnsafe('<a ping="https://a.example/ http://b.example/">x</a>', c), '<a>x</a>')
     assertFormatting(sanitizeUnsafe('<a ping="https://a.example/  https://b.example/">x</a>', c), '<a ping="https://a.example/  https://b.example/">x</a>')
     assertFormatting(sanitizeUnsafe('<object archive="https://a.example/x http://b.example/y"></object>', c), '<object></object>')

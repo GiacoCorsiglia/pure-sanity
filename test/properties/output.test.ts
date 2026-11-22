@@ -46,7 +46,7 @@ test('within the config: every element, attribute, comment and URL in the output
       if (o === '') return
       // Text-only contexts parse markup as text.
       if (context === 'textarea' || context === 'title' || dumpIsAmbiguous(o)) return
-      assert.deepEqual(new ConfigModel(config).violations(reparse(o, context)), [], o)
+      assert.deepEqual(new ConfigModel(config, { safe: fn === 'sanitize' }).violations(reparse(o, context)), [], o)
     }),
     fcParams(),
   )

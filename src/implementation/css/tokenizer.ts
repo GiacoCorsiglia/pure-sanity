@@ -68,12 +68,31 @@ export function isIdent(c: number): boolean {
   return isNonAsciiIdent(c)
 }
 
-const PREPROCESS = /[\r\f\0\ud800-\udfff]/
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
 
 /** "Filter code points": CR, FF and CRLF as LF; NUL and lone surrogates as U+FFFD. */
+/** Whether `s` has a CR, form feed, U+0000 or a lone surrogate (a scan, which a regex test with lookarounds would allocate for). */
+function needsPreprocess(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c > 0x0d && c < 0xd800) continue
+    if (c === 0x0d || c === 0x0c || c === 0) return true
+    if (c >= 0xd800 && c <= 0xdfff) {
+      if (c <= 0xdbff) {
+        const d = s.charCodeAt(i + 1)
+        if (d >= 0xdc00 && d <= 0xdfff) {
+          i++
+          continue
+        }
+      }
+      return true
+    }
+  }
+  return false
+}
+
 export function preprocess(s: string): string {
-  if (!PREPROCESS.test(s)) return s
+  if (!needsPreprocess(s)) return s
   return s.replace(/\r\n?|\f/g, '\n').replace(/\0/g, '�').replace(LONE_SURROGATE, '�')
 }
 

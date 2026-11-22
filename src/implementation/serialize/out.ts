@@ -2,10 +2,11 @@
 // units in a reused Uint16Array of at most LIMIT units; when it fills, its
 // units become a piece of the output string and it starts again, so what
 // is kept between calls stays bounded and a large output is never copied
-// while it grows. With well-formed content TextDecoder('utf-16le') makes
-// each piece (it replaces lone surrogates, so only then; a piece never
-// ends between the two halves of a pair); otherwise String.fromCharCode
-// over chunks.
+// while it grows. Pieces are large: an output the round-trip check reparses
+// is read flat, so a rope of small pieces would be copied again. With
+// well-formed content TextDecoder('utf-16le') makes each piece (it replaces
+// lone surrogates, so only then; a piece never ends between the two halves
+// of a pair); otherwise String.fromCharCode over chunks.
 
 import { matchReference, type RefMatch } from '../html/entities.ts'
 

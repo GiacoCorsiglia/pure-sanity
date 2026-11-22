@@ -41,6 +41,13 @@ export function keyedHash(s: string, start = 0, end = s.length): number {
   return h
 }
 
+/** keyedHash, a unit at a time: the start for `n` units, then keyedStep per unit. */
+export const keyedStart = (n: number): number => KEY ^ n
+export const keyedStep = (h: number, c: number): number => {
+  h = Math.imul(h ^ c, 0x5bd1e995)
+  return h ^ (h >>> 15)
+}
+
 /** keyedHash of the decoding of raw range `s[start, end)` (../html/canon.ts), without building it. */
 export function keyedHashRaw(s: string, start: number, end: number, unitAt: (s: string, p: number) => number, lengthAt: (s: string, p: number) => number): number {
   let n = 0

@@ -19,32 +19,66 @@ export interface CssRule {
 }
 
 const LEGACY = new Set(['behavior', '-ms-behavior', '-moz-binding', '-webkit-binding', '-o-link', '-o-link-source'])
-const URL_FUNCTIONS = new Set(['url', 'src', 'image', 'image-set'])
-/** Functions that could assemble a URL we never see, inside a URL function. */
-const ASSEMBLERS = new Set(['var', 'env', 'inherit', 'string', 'if', 'ident', 'random-item'])
-
 const parser = new Parser()
 
-const lower = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase())
+/** `s` ASCII-lowercased (itself when it has no upper case letter). */
+function lower(s: string): string {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c >= 0x41 && c <= 0x5a) return s.replace(/[A-Z]+/g, (m) => m.toLowerCase())
+  }
+  return s
+}
 
-/** A function name without its vendor prefix (`-webkit-image-set` → `image-set`), ASCII-lowercased. */
-function base(name: string): string {
-  const n = lower(name)
-  if (n.charCodeAt(0) !== 0x2d || n.charCodeAt(1) === 0x2d) return n
-  const dash = n.indexOf('-', 1)
-  return dash > 1 ? n.slice(dash + 1) : n
+// Open containers while scanning (reused; dropped past 4096 entries): their close index, and whether each is a URL function.
+let closes = new Int32Array(64)
+let isUrl = new Uint8Array(64)
+
+function pushOpen(top: number, close: number, url: boolean): void {
+  if (top === closes.length) {
+    const c = new Int32Array(top * 2)
+    c.set(closes)
+    closes = c
+    const u = new Uint8Array(top * 2)
+    u.set(isUrl)
+    isUrl = u
+  }
+  closes[top] = close
+  isUrl[top] = url ? 1 : 0
+}
+
+function dropStacks(): void {
+  if (closes.length > 4096) {
+    closes = new Int32Array(64)
+    isUrl = new Uint8Array(64)
+  }
+}
+
+/** Whether URL `v.value(i)` passes `url`: read in place where the policy can (../config/values.ts, UrlCheck). */
+function urlPasses(v: Values, i: number, url: (u: string) => boolean): boolean {
+  const inPlace = (url as { inPlace?: (s: string, from: number, to: number) => number }).inPlace
+  if (inPlace !== undefined) {
+    const s = v.valueSrc(i)
+    const from = v.valueFrom(i)
+    const to = v.valueTo(i)
+    let plain = true
+    for (let k = from; k < to; k++) if (s.charCodeAt(k) <= 0x20) plain = false
+    if (plain) {
+      const r = inPlace(s, from, to)
+      if (r >= 0) return r === 1
+    }
+  }
+  return url(v.value(i))
 }
 
 /** Whether values `v[from, to)` pass the filter (everything but the property list). */
 function passes(v: Values, from: number, to: number, custom: boolean, url: (u: string) => boolean): boolean {
-  // Open containers: their close index, and whether each is a URL function.
-  const closes: number[] = []
-  const isUrl: boolean[] = []
+  let top = 0
   let inUrl = 0
   for (let i = from; i < to; i++) {
-    while (closes.length > 0 && i >= closes[closes.length - 1]!) {
-      closes.pop()
-      if (isUrl.pop()) inUrl--
+    while (top > 0 && i >= closes[top - 1]!) {
+      top--
+      if (isUrl[top] === 1) inUrl--
     }
     switch (v.type(i)) {
       case T.BAD_STRING:
@@ -55,37 +89,32 @@ function passes(v: Values, from: number, to: number, custom: boolean, url: (u: s
         return false // not a valid <declaration-value> (closers in component values are unmatched)
       case T.DELIM: {
         const c = v.delim(i)
-        if (c >= 0x80 || c === 0x5c || (c === 0x21 && closes.length === 0)) return false
+        if (c >= 0x80 || c === 0x5c || (c === 0x21 && top === 0)) return false
         break
       }
       case T.UNICODE_RANGE:
         if (!custom) return false
         break
       case T.URL:
-        if (!url(v.value(i))) return false
+        if (!urlPasses(v, i, url)) return false
         break
       case T.STRING:
-        if (isUrl.length > 0 && isUrl[isUrl.length - 1] && !url(v.value(i))) return false
+        if (top > 0 && isUrl[top - 1] === 1 && !urlPasses(v, i, url)) return false
         break
       case T.OPEN_CURLY:
         if (!custom) return false
-        closes.push(v.close(i))
-        isUrl.push(false)
+        pushOpen(top++, v.close(i), false)
         break
       case T.OPEN_PAREN:
       case T.OPEN_SQUARE:
-        closes.push(v.close(i))
-        isUrl.push(false)
+        pushOpen(top++, v.close(i), false)
         break
       case T.FUNCTION: {
-        const name = v.value(i)
-        const b = base(name)
-        if (b === 'expression' || b === 'attr') return false
-        if (inUrl > 0 && (ASSEMBLERS.has(b) || name.startsWith('--'))) return false
-        const u = URL_FUNCTIONS.has(b)
-        closes.push(v.close(i))
-        isUrl.push(u)
-        if (u) inUrl++
+        const b = functionBase(v, i)
+        if (b === F_EXPRESSION) return false
+        if (inUrl > 0 && (b === F_ASSEMBLER || v.valueSrc(i).startsWith('--', v.valueFrom(i)))) return false
+        pushOpen(top++, v.close(i), b === F_URL)
+        if (b === F_URL) inUrl++
         break
       }
     }
@@ -93,81 +122,178 @@ function passes(v: Values, from: number, to: number, custom: boolean, url: (u: s
   return true
 }
 
-// ---- Serialization ----
+const F_OTHER = 0, F_EXPRESSION = 1, F_URL = 2, F_ASSEMBLER = 3
 
-const hex = (c: number): string => `\\${c.toString(16)} `
-
-/** One code point of an identifier at position `i` of `s`, serialized (CSSOM, with SPEC's additions). */
-function identChar(s: string, i: number, positional: boolean): string {
-  const c = s.charCodeAt(i)
-  if (c === 0) return '\ufffd'
-  if ((c >= 0x01 && c <= 0x1f) || c === 0x7f) return hex(c)
-  if (positional && c >= 0x30 && c <= 0x39 && (i === 0 || (i === 1 && s.charCodeAt(0) === 0x2d))) return hex(c)
-  if (positional && i === 0 && c === 0x2d && s.length === 1) return '\\-'
-  if (c === 0x20 || c === 0x5c) return hex(c)
-  if (c >= 0x80) return T.isIdent(c) ? s[i]! : hex(c)
-  if (c === 0x2d || c === 0x5f || (c >= 0x30 && c <= 0x39) || ((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a)) return s[i]!
-  return `\\${s[i]}`
+/** What function `v[i]`'s name is, without its vendor prefix (`-webkit-image-set` is `image-set`), ASCII case-insensitively. */
+function functionBase(v: Values, i: number): number {
+  const s = v.valueSrc(i)
+  let from = v.valueFrom(i)
+  const to = v.valueTo(i)
+  if (s.charCodeAt(from) === 0x2d && s.charCodeAt(from + 1) !== 0x2d) {
+    const dash = s.indexOf('-', from + 1)
+    if (dash > from + 1 && dash < to) from = dash + 1
+  }
+  if (named(s, from, to, 'expression') || named(s, from, to, 'attr')) return F_EXPRESSION
+  if (named(s, from, to, 'url') || named(s, from, to, 'src') || named(s, from, to, 'image') || named(s, from, to, 'image-set')) return F_URL
+  for (const a of ASSEMBLER_NAMES) if (named(s, from, to, a)) return F_ASSEMBLER
+  return F_OTHER
 }
 
-/** CSSOM's "serialize an identifier", with SPEC's additions (§4, "Canonical value"). */
-export function ident(s: string): string {
-  if (s === '--') return '-\\-'
-  let out = ''
-  for (let i = 0; i < s.length; i++) out += identChar(s, i, true)
-  return out
+const ASSEMBLER_NAMES = ['var', 'env', 'inherit', 'string', 'if', 'ident', 'random-item']
+
+/** Whether `s[from, to)` is `word` (lowercase), ASCII case-insensitively. */
+function named(s: string, from: number, to: number, word: string): boolean {
+  if (to - from !== word.length) return false
+  for (let k = 0; k < word.length; k++) {
+    let c = s.charCodeAt(from + k)
+    if (c >= 0x41 && c <= 0x5a) c += 0x20
+    if (c !== word.charCodeAt(k)) return false
+  }
+  return true
+}
+
+// ---- Serialization ----
+
+/** The serialization's units (reused; dropped past 64K units): one string is built, at the end. */
+class Buf {
+  b = new Uint16Array(1024)
+  n = 0
+
+  room(k: number): Uint16Array {
+    if (this.n + k > this.b.length) {
+      let size = this.b.length * 2
+      while (size < this.n + k) size *= 2
+      const g = new Uint16Array(size)
+      g.set(this.b.subarray(0, this.n))
+      this.b = g
+    }
+    return this.b
+  }
+
+  c(u: number): void {
+    const b = this.n < this.b.length ? this.b : this.room(1)
+    b[this.n++] = u
+  }
+
+  r(s: string, from: number, to: number): void {
+    const b = this.room(to - from)
+    let n = this.n
+    for (let i = from; i < to; i++) b[n++] = s.charCodeAt(i)
+    this.n = n
+  }
+
+  /** `\` and `c` in hex, and a space. */
+  hex(c: number): void {
+    this.c(0x5c)
+    let d = 0x100000
+    while (d > 1 && d > c) d >>= 4
+    for (; d >= 1; d >>= 4) {
+      const x = (c / d) & 0xf
+      this.c(x < 10 ? 0x30 + x : 0x57 + x)
+    }
+    this.c(0x20)
+  }
+
+  /** The units from `from` on, as a string. They are well-formed: the tokenizer's preprocessing replaced lone surrogates. */
+  text(from: number): string {
+    if (decoder !== null) return decoder.decode(this.b.subarray(from, this.n))
+    let out = ''
+    for (let i = from; i < this.n; i += 8192) out += String.fromCharCode.apply(null, this.b.subarray(i, Math.min(this.n, i + 8192)) as unknown as number[])
+    return out
+  }
+
+  release(): void {
+    this.n = 0
+    if (this.b.length > 1 << 16) this.b = new Uint16Array(1024)
+  }
+}
+
+const w = new Buf()
+const decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le') : null
+
+/** One code unit of an identifier `s[from, to)` at `i`, serialized (CSSOM, with SPEC's additions); `positional`: the rules for its start apply. */
+function identChar(s: string, from: number, to: number, i: number, positional: boolean): void {
+  const c = s.charCodeAt(i)
+  if (c === 0) w.c(0xfffd)
+  else if ((c >= 0x01 && c <= 0x1f) || c === 0x7f) w.hex(c)
+  else if (positional && c >= 0x30 && c <= 0x39 && (i === from || (i === from + 1 && s.charCodeAt(from) === 0x2d))) w.hex(c)
+  else if (positional && i === from && c === 0x2d && to - from === 1) {
+    w.c(0x5c)
+    w.c(0x2d)
+  } else if (c === 0x20 || c === 0x5c) w.hex(c)
+  else if (c >= 0x80) {
+    if (T.isIdent(c)) w.c(c)
+    else w.hex(c)
+  } else if (c === 0x2d || c === 0x5f || (c >= 0x30 && c <= 0x39) || ((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a)) w.c(c)
+  else {
+    w.c(0x5c)
+    w.c(c)
+  }
+}
+
+/** CSSOM's "serialize an identifier" of `s[from, to)`, with SPEC's additions (§4, "Canonical value"). */
+function ident(s: string, from: number, to: number): void {
+  if (to - from === 2 && s.charCodeAt(from) === 0x2d && s.charCodeAt(from + 1) === 0x2d) {
+    w.c(0x2d)
+    w.c(0x5c)
+    w.c(0x2d)
+    return
+  }
+  for (let i = from; i < to; i++) identChar(s, from, to, i, true)
 }
 
 /** An unrestricted hash's name: ident code points as they are, everything else escaped. */
-function hashName(s: string): string {
-  let out = ''
-  for (let i = 0; i < s.length; i++) {
+function hashName(s: string, from: number, to: number): void {
+  for (let i = from; i < to; i++) {
     const c = s.charCodeAt(i)
-    if (c === 0) out += '�'
-    else if (c === 0x20 || c === 0x5c || c < 0x20 || c === 0x7f || (c >= 0x80 && !T.isIdent(c))) out += hex(c)
-    else if (T.isIdent(c)) out += s[i]
-    else out += `\\${s[i]}`
+    if (c === 0) w.c(0xfffd)
+    else if (c === 0x20 || c === 0x5c || c < 0x20 || c === 0x7f || (c >= 0x80 && !T.isIdent(c))) w.hex(c)
+    else if (T.isIdent(c)) w.c(c)
+    else {
+      w.c(0x5c)
+      w.c(c)
+    }
   }
-  return out
 }
 
 /** CSSOM's "serialize a string". */
-export function string(s: string): string {
-  let out = '"'
-  for (let i = 0; i < s.length; i++) {
+function string(s: string, from: number, to: number): void {
+  w.c(0x22)
+  for (let i = from; i < to; i++) {
     const c = s.charCodeAt(i)
-    if (c === 0) out += '�'
-    else if ((c >= 0x01 && c <= 0x1f) || c === 0x7f) out += hex(c)
-    else if (c === 0x22 || c === 0x5c) out += `\\${s[i]}`
-    else out += s[i]
+    if (c === 0) w.c(0xfffd)
+    else if ((c >= 0x01 && c <= 0x1f) || c === 0x7f) w.hex(c)
+    else if (c === 0x22 || c === 0x5c) {
+      w.c(0x5c)
+      w.c(c)
+    } else w.c(c)
   }
-  return `${out}"`
+  w.c(0x22)
 }
 
 /** A <url-token>'s value, unquoted. */
-function unquotedUrl(s: string): string {
-  let out = ''
-  for (let i = 0; i < s.length; i++) {
+function unquotedUrl(s: string, from: number, to: number): void {
+  for (let i = from; i < to; i++) {
     const c = s.charCodeAt(i)
-    if (c <= 0x20 || c === 0x7f || c === 0x22 || c === 0x27 || c === 0x28 || c === 0x29 || c === 0x5c) out += hex(c)
-    else out += s[i]
+    if (c <= 0x20 || c === 0x7f || c === 0x22 || c === 0x27 || c === 0x28 || c === 0x29 || c === 0x5c) w.hex(c)
+    else w.c(c)
   }
-  return out
 }
 
+const digit = (c: number): boolean => c >= 0x30 && c <= 0x39
+
 /** A dimension's unit: an identifier, its e escaped where it would read as an exponent. */
-function unit(u: string): string {
-  const c0 = u.charCodeAt(0)
+function unit(s: string, from: number, to: number): void {
+  const c0 = s.charCodeAt(from)
   if ((c0 | 0x20) === 0x65) {
-    const c1 = u.charCodeAt(1)
-    const digit = (c: number): boolean => c >= 0x30 && c <= 0x39
-    if (digit(c1) || ((c1 === 0x2b || c1 === 0x2d) && digit(u.charCodeAt(2)))) {
-      let out = hex(c0)
-      for (let i = 1; i < u.length; i++) out += identChar(u, i, false)
-      return out
+    const c1 = s.charCodeAt(from + 1)
+    if (digit(c1) || ((c1 === 0x2b || c1 === 0x2d) && digit(s.charCodeAt(from + 2)))) {
+      w.hex(c0)
+      for (let i = from + 1; i < to; i++) identChar(s, from, to, i, false)
+      return
     }
   }
-  return ident(u)
+  ident(s, from, to)
 }
 
 // Token classes for the comment-insertion table (CSS Syntax 3 §9).
@@ -219,21 +345,31 @@ function delimClass(c: number): number {
   return K_NONE
 }
 
-/** The canonical value of values `v[from, to)`. */
-export function canonical(v: Values, from: number, to: number): string {
-  let out = ''
-  let prev = K_NONE
-  const closes: number[] = []
-  const closers: string[] = []
-  const put = (k: number, s: string): void => {
-    if ((NEEDS[prev]! & (1 << k)) !== 0) out += '/**/'
-    out += s
-    prev = k
+// The canonical value's state: the class of the last token written (for the comment-insertion table).
+let prev = K_NONE
+
+/** Writes an empty comment if a token of class `k` after the last one needs it, and makes `k` the last. */
+function sep(k: number): void {
+  if ((NEEDS[prev]! & (1 << k)) !== 0) {
+    w.c(0x2f)
+    w.c(0x2a)
+    w.c(0x2a)
+    w.c(0x2f)
   }
+  prev = k
+}
+
+// Open containers while writing (reused): their close index, and their closer.
+let wCloses = new Int32Array(64)
+let wClosers = new Uint16Array(64)
+
+/** Writes the canonical value of values `v[from, to)`. */
+function canonical(v: Values, from: number, to: number): void {
+  prev = K_NONE
+  let top = 0
   for (let i = from; ; i++) {
-    while (closes.length > 0 && i >= closes[closes.length - 1]!) {
-      closes.pop()
-      out += closers.pop()!
+    while (top > 0 && i >= wCloses[top - 1]!) {
+      w.c(wClosers[--top]!)
       prev = K_NONE
     }
     if (i >= to) break
@@ -241,74 +377,125 @@ export function canonical(v: Values, from: number, to: number): string {
     switch (t) {
       case T.WHITESPACE:
         // Top-level whitespace at either end is dropped; elsewhere a run is one space.
-        if (closes.length === 0 && (i === from || i === to - 1)) break
-        out += ' '
+        if (top === 0 && (i === from || i === to - 1)) break
+        w.c(0x20)
         prev = K_NONE
         break
       case T.IDENT:
-        put(K_IDENT, ident(v.value(i)))
+        sep(K_IDENT)
+        ident(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
         break
       case T.FUNCTION:
-        put(K_FUNCTION, `${ident(v.value(i))}(`)
-        closes.push(v.close(i))
-        closers.push(')')
+        sep(K_FUNCTION)
+        ident(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
+        w.c(0x28)
+        top = pushCloser(top, v.close(i), 0x29)
         prev = K_NONE
         break
       case T.AT_KEYWORD:
-        put(K_AT, `@${ident(v.value(i))}`)
+        sep(K_AT)
+        w.c(0x40)
+        ident(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
         break
       case T.HASH:
-        put(K_HASH, `#${v.flags(i) & V_HASH_ID ? ident(v.value(i)) : hashName(v.value(i))}`)
+        sep(K_HASH)
+        w.c(0x23)
+        if (v.flags(i) & V_HASH_ID) ident(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
+        else hashName(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
         break
       case T.STRING:
-        put(K_NONE, string(v.value(i)))
+        sep(K_NONE)
+        string(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
         break
       case T.URL:
-        put(K_URL, `url(${unquotedUrl(v.value(i))})`)
+        sep(K_URL)
+        w.c(0x75)
+        w.c(0x72)
+        w.c(0x6c)
+        w.c(0x28)
+        unquotedUrl(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
+        w.c(0x29)
         break
       case T.DELIM: {
         const c = v.delim(i)
-        put(delimClass(c), String.fromCharCode(c))
+        sep(delimClass(c))
+        if (c > 0xffff) {
+          w.c(0xd800 + ((c - 0x10000) >> 10))
+          w.c(0xdc00 + ((c - 0x10000) & 0x3ff))
+        } else w.c(c)
         break
       }
       case T.NUMBER:
-        put(K_NUMBER, v.value(i))
+        sep(K_NUMBER)
+        w.r(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
         break
       case T.PERCENTAGE:
-        put(K_PERCENTAGE, `${v.value(i)}%`)
+        sep(K_PERCENTAGE)
+        w.r(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
+        w.c(0x25)
         break
       case T.DIMENSION:
-        put(K_DIMENSION, v.value(i) + unit(v.unit(i)))
+        sep(K_DIMENSION)
+        w.r(v.valueSrc(i), v.valueFrom(i), v.valueTo(i))
+        unit(v.unitSrc(i), v.unitFrom(i), v.unitTo(i))
         break
       case T.UNICODE_RANGE:
-        put(K_IDENT, v.input.slice(v.start(i), v.end(i)))
+        sep(K_IDENT)
+        w.r(v.input, v.start(i), v.end(i))
         break
       case T.CDO:
-        put(K_NONE, '<!--')
+        sep(K_NONE)
+        w.c(0x3c)
+        w.c(0x21)
+        w.c(0x2d)
+        w.c(0x2d)
         break
       case T.CDC:
-        put(K_CDC, '-->')
+        sep(K_CDC)
+        w.c(0x2d)
+        w.c(0x2d)
+        w.c(0x3e)
         break
       case T.COLON:
-        put(K_NONE, ':')
+        sep(K_NONE)
+        w.c(0x3a)
         break
       case T.SEMICOLON:
-        put(K_NONE, ';')
+        sep(K_NONE)
+        w.c(0x3b)
         break
       case T.COMMA:
-        put(K_NONE, ',')
+        sep(K_NONE)
+        w.c(0x2c)
         break
       case T.OPEN_PAREN:
       case T.OPEN_SQUARE:
       case T.OPEN_CURLY:
-        put(t === T.OPEN_PAREN ? K_PAREN : K_NONE, t === T.OPEN_PAREN ? '(' : t === T.OPEN_SQUARE ? '[' : '{')
-        closes.push(v.close(i))
-        closers.push(t === T.OPEN_PAREN ? ')' : t === T.OPEN_SQUARE ? ']' : '}')
+        sep(t === T.OPEN_PAREN ? K_PAREN : K_NONE)
+        w.c(t === T.OPEN_PAREN ? 0x28 : t === T.OPEN_SQUARE ? 0x5b : 0x7b)
+        top = pushCloser(top, v.close(i), t === T.OPEN_PAREN ? 0x29 : t === T.OPEN_SQUARE ? 0x5d : 0x7d)
         prev = K_NONE
         break
     }
   }
-  return out
+  if (wCloses.length > 4096) {
+    wCloses = new Int32Array(64)
+    wClosers = new Uint16Array(64)
+  }
+}
+
+function pushCloser(top: number, close: number, closer: number): number {
+  if (top === wCloses.length) {
+    const c = new Int32Array(top * 2)
+    c.set(wCloses)
+    wCloses = c
+    const d = new Uint16Array(top * 2)
+    d.set(wClosers)
+    wClosers = d
+  }
+  wCloses[top] = close
+  wClosers[top] = closer
+  return top + 1
 }
 
 // ---- Entry points ----
@@ -318,7 +505,7 @@ export function filterStyle(input: string, rule: CssRule): string | null {
   parser.parseDeclarationList(input)
   const it = parser.items
   const v = parser.values
-  let out = ''
+  w.n = 0
   for (let k = 0; k < it.count; k++) {
     if (it.kind(k) !== DECLARATION) continue // at-rules are dropped
     const at = it.nameAt(k)
@@ -331,12 +518,24 @@ export function filterStyle(input: string, rule: CssRule): string | null {
     const to = it.to(k)
     if (!custom && !hasContent(v, from, to)) continue
     if (!passes(v, from, to, custom, rule.url)) continue
-    const value = canonical(v, from, to)
-    if (props instanceof Map && !(props.get(name) as (value: string) => boolean)(value)) continue
-    if (out !== '') out += ' '
-    out += `${ident(name)}: ${value}${rule.important && it.important(k) ? ' !important' : ''};`
+    const mark = w.n
+    if (mark !== 0) w.c(0x20)
+    ident(name, 0, name.length)
+    w.c(0x3a)
+    w.c(0x20)
+    const value = w.n
+    canonical(v, from, to)
+    if (props instanceof Map && !(props.get(name) as (value: string) => boolean)(w.text(value))) {
+      w.n = mark
+      continue
+    }
+    if (rule.important && it.important(k)) w.r(' !important', 0, 11)
+    w.c(0x3b)
   }
-  return out === '' ? null : out
+  const out = w.n === 0 ? null : w.text(0)
+  w.release()
+  dropStacks()
+  return out
 }
 
 function hasContent(v: Values, from: number, to: number): boolean {
@@ -351,5 +550,10 @@ export function filterPresentation(input: string, url: (u: string) => boolean): 
   parser.parseComponentValueList(input)
   const v = parser.values
   if (!passes(v, 0, v.count, false, url)) return null
-  return canonical(v, 0, v.count)
+  w.n = 0
+  canonical(v, 0, v.count)
+  const out = w.text(0)
+  w.release()
+  dropStacks()
+  return out
 }

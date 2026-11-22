@@ -129,6 +129,8 @@ for (const input of css) {
     await on(publicSide, () => sanitize(`<div style="${v}"></div>`, styleRule(['--x', 'color', 'background', 'width'])))
   }
   await on(publicSide, () => sanitize(`<div style="${attr}"></div>`, styleRule(['color'])))
+  // Written with numeric references, the value is read through them when used.
+  await on(publicSide, () => sanitize(`<div style="${input.replace(/&/g, '&#38;').replace(/"/g, '&#34;')}"></div>`, styleRule(['color'])))
   // A presentation attribute under $urls is a list of component values.
   await on(publicSide, () => sanitize(`<svg><path fill="${attr}"></path></svg>`, urlsSet))
 }

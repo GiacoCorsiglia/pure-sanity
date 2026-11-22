@@ -81,6 +81,13 @@ export class Serializer implements Sink {
     this.lfDropped = false
     const id = t.id(n)
     const group = id < G.KNOWN_TAGS ? G.BODY_START[id]! : G.B_OTHER
+    if (id === G.TITLE && t.ns(n) === NS_HTML) {
+      // In body, a title start tag inserts a title element where it is and
+      // closes nothing; its content is RCDATA, text the serializer escapes
+      // (so it holds no "</title"), with no leading LF dropped.
+      this.pushState(this.state[this.sTop]!)
+      return
+    }
     if (t.ns(n) !== NS_HTML || PLAIN_GROUP[group] !== 1) {
       this.plain = false
       return
@@ -129,6 +136,10 @@ export class Serializer implements Sink {
     if (id === G.BUTTON) c |= S_BUTTON
     if (id === G.FORM) c |= S_FORM
     if (group === G.B_HEADING) c |= S_HEADING
+    this.pushState(c)
+  }
+
+  private pushState(c: number): void {
     if (++this.sTop === this.state.length) {
       const g = new Int32Array(this.state.length * 2)
       g.set(this.state)

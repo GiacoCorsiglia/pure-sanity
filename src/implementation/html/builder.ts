@@ -23,9 +23,9 @@
 //   the adoption agency takes its extra steps. Without one, none of that
 //   code runs.
 
-import { decodeText, refLength, refUnit } from './canon.ts'
+import { decodeText, refLength, refUnit, TextCursor } from './canon.ts'
 import { ATTR_STRIDE as TOK_STRIDE, CDATA_SECTION, CHARS, COMMENT, DOCTYPE, END_TAG, EOF, PI, PLAINTEXT, RAW_VALUE, RAWTEXT, RCDATA, REFS_VALUE, SCRIPT_DATA, START_TAG, Tokenizer } from './tokenizer.ts'
-import { keyedHash, keyedHashRaw, mix } from '../names/table.ts'
+import { keyedHash, keyedHashRaw, keyedStart, keyedStep, mix } from '../names/table.ts'
 import { PosMap } from './posmap.ts'
 import { pseudoAttribute } from './pseudo-attrs.ts'
 import * as G from './tags.ts'
@@ -1065,6 +1065,19 @@ export class TreeBuilder {
     return p > this.lastMarker ? p : -1
   }
 
+  private readonly refs = new TextCursor()
+
+  /** keyedHash of the decoding of an A_REFS value, `s[from, to)` (./canon.ts, decodeAttr), without building it. */
+  private hashRefs(s: string, from: number, to: number): number {
+    const c = this.refs
+    let n = 0
+    for (c.set(s, from, to, true, true); !c.done(); c.next()) n++
+    let h = keyedStart(n)
+    for (c.set(s, from, to, true, true); !c.done(); ) h = keyedStep(h, c.next())
+    c.release()
+    return h
+  }
+
   /** Noah's Ark class: an order-independent hash of the element's key and parsed attributes. */
   private classOf(n: number): number {
     const t = this.tree
@@ -1073,7 +1086,7 @@ export class TreeBuilder {
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
       const o = i * ATTR_STRIDE
       const f = at[o + 3]!
-      const v = (f & A_REFS) !== 0 ? keyedHash(t.parsedValue(i)) : (f & A_STR) !== 0 ? keyedHash(t.strs[at[o + 1]!]!) : (f & A_RAW) !== 0 ? keyedHashRaw(t.input, at[o + 1]!, at[o + 2]!, refUnit, refLength) : keyedHash(t.input, at[o + 1]!, at[o + 2]!)
+      const v = (f & A_REFS) !== 0 ? this.hashRefs(t.input, at[o + 1]!, at[o + 2]!) : (f & A_STR) !== 0 ? keyedHash(t.strs[at[o + 1]!]!) : (f & A_RAW) !== 0 ? keyedHashRaw(t.input, at[o + 1]!, at[o + 2]!, refUnit, refLength) : keyedHash(t.input, at[o + 1]!, at[o + 2]!)
       h = (h + Math.imul(Math.imul(at[o]! * 4 + (at[o + 3]! & 3) + 1, 0x9e3779b1), v | 1)) | 0
     }
     return h

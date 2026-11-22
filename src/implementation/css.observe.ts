@@ -56,7 +56,7 @@ function one(v: Values, i: number): CssJson {
     case T.PERCENTAGE:
       return numeric(v, i, 'percentage')
     case T.DIMENSION:
-      return [...numeric(v, i, 'dimension'), v.unit(i)]
+      return [...numeric(v, i, 'dimension'), v.unitSrc(i).slice(v.unitFrom(i), v.unitTo(i))]
     case T.UNICODE_RANGE:
       return ['unicode-range', v.rangeStart(i), v.rangeEnd(i)]
   }

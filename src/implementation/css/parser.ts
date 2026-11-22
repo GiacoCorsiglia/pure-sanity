@@ -73,6 +73,40 @@ export class Values {
     return k >= 0 ? this.strs[k]! : this.input.slice(this.data[o + 3]!, this.data[o + 4]!)
   }
 
+  /** value(i) without building it: the string it is in, and its range there. */
+  valueSrc(i: number): string {
+    const k = this.data[i * STRIDE + 5]!
+    return k >= 0 ? this.strs[k]! : this.input
+  }
+
+  valueFrom(i: number): number {
+    const o = i * STRIDE
+    return this.data[o + 5]! >= 0 ? 0 : this.data[o + 3]!
+  }
+
+  valueTo(i: number): number {
+    const o = i * STRIDE
+    const k = this.data[o + 5]!
+    return k >= 0 ? this.strs[k]!.length : this.data[o + 4]!
+  }
+
+  /** unit(i) without building it, as valueSrc. */
+  unitSrc(i: number): string {
+    const k = this.data[i * STRIDE + 6]!
+    return k >= 0 ? this.strs[k]! : this.input
+  }
+
+  unitFrom(i: number): number {
+    const o = i * STRIDE
+    return this.data[o + 6]! >= 0 ? 0 : this.data[o + 4]!
+  }
+
+  unitTo(i: number): number {
+    const o = i * STRIDE
+    const k = this.data[o + 6]!
+    return k >= 0 ? this.strs[k]!.length : this.data[o + 2]!
+  }
+
   /** The length of `value(i)` (escapes decoded). */
   valueLength(i: number): number {
     const o = i * STRIDE
@@ -85,13 +119,6 @@ export class Values {
     const o = i * STRIDE
     const k = this.data[o + 5]!
     return k >= 0 ? this.strs[k]!.startsWith('--') : this.input.startsWith('--', this.data[o + 3]!)
-  }
-
-  /** A dimension's unit. */
-  unit(i: number): string {
-    const o = i * STRIDE
-    const k = this.data[o + 6]!
-    return k >= 0 ? this.strs[k]! : this.input.slice(this.data[o + 4]!, this.data[o + 2]!)
   }
 
   /** A delim's code point. */

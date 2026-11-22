@@ -1,0 +1,15 @@
+{
+  "allocation sanitize default / rich text, 1 MB": "allocation jumps from 1.3× to 13.8× the input between 100 KB and 1 MB: past the size the parser keeps between calls, its buffers are grown again on every call",
+  "allocation sanitize default / document: github-readme": "allocation follows the input (2.0×) rather than the output where much of the markup is dropped",
+  "allocation sanitize default / document: comments": "allocation follows the input (0.65×) rather than the output where much of the markup is dropped",
+  "allocation sanitize extensions / rich text": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped",
+  "allocation sanitize extensions / large rich text": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped",
+  "allocation sanitize extensions / rich text, 10 KB": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped",
+  "allocation sanitize extensions / rich text, 100 KB": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped",
+  "allocation sanitize extensions / rich text, 1 MB": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped; past 100 KB, also the buffer regrowth of \"sanitize default / rich text, 1 MB\"",
+  "allocation sanitize extensions / document: wikipedia": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped",
+  "allocation sanitize extensions / document: github-readme": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped",
+  "allocation sanitize extensions / document: comments": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped",
+  "allocation sanitize style / messy style": "the CSS filter allocates per declaration and component value, about 9–13× the style value",
+  "allocation sanitize style / large style": "the CSS filter allocates per declaration and component value, about 9–13× the style value"
+}

@@ -1,5 +1,4 @@
-// Speed regression gate for the public API: `pnpm bench --check`.
-// See docs/BENCHMARKING.md, "Speed".
+// The speed score's calibration (docs/BENCHMARKING.md, "Speed").
 //
 // Absolute times vary 2–3× between CI machines and with load on one machine,
 // so each case is timed relative to a calibration workload run in the same
@@ -8,8 +7,8 @@
 // sanitizer is made of) that shares no code with ours. A machine twice as
 // slow is about twice as slow on both. The score is the median of
 // `SAMPLES` per-sample ratios (case time per call ÷ calibration time per
-// call); the limit per case is the score measured on the reference machine
-// × `SLACK`.
+// call). bench/speed.ts compares it with each case's reference. Contract
+// code, and also used by the implementation benchmarks, so it imports nothing.
 
 // Fixed input for the calibration workload: markup-like text, 32 KB.
 const CALIBRATION_INPUT = '<p class="x">Hello <b>world</b> &amp; <a href="https://e.com/?a=1">link</a> more text.</p>\n'
@@ -46,13 +45,11 @@ export function calibrationWorkload(): number {
   return parts.join('').length + known + calibrationOut[n - 1]!
 }
 
-const SAMPLES = 9
-const SAMPLE_MS = 40
-/** Allowed slowdown over the reference score (CI machines differ in more than speed). */
-export const SLACK = 2
+export const SAMPLES = 9
+export const SAMPLE_MS = 40
 
 /** Calls per sample so that one sample of `fn` takes about `SAMPLE_MS`. */
-function callsFor(fn: () => unknown): number {
+export function callsFor(fn: () => unknown): number {
   let n = 1
   for (;;) {
     const t0 = performance.now()
@@ -63,7 +60,7 @@ function callsFor(fn: () => unknown): number {
   }
 }
 
-function timePerCall(fn: () => unknown, n: number): number {
+export function timePerCall(fn: () => unknown, n: number): number {
   const t0 = performance.now()
   for (let i = 0; i < n; i++) fn()
   return (performance.now() - t0) / n

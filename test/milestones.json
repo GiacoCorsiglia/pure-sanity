@@ -1,12 +1,11 @@
 {
-  "comment": "The gating list (docs/TESTING.md, 'During the rewrite'): the tests that fail the build. A file, or '<file> > <test> [> <subtest>\u2026]' for that test and everything under it. Each milestone PR extends it; deleted at M6, when every test gates again.",
+  "comment": "The gating list (docs/TESTING.md, 'During the rewrite'): the tests that fail the build. A file, or '<file> > <test> [> <subtest>…]' for that test and everything under it. Each milestone PR extends it; deleted at M6, when every test gates again.",
   "gate": [
     "test/meta/baselines.test.ts",
     "test/meta/coverage.test.ts",
     "test/meta/suite-files.test.ts",
     "test/differential/parse5-suite.test.ts",
     "test/conformance/tokenizer.test.ts",
-    "oracles/tree.test.ts > the browser parses generated markup as parseHtmlFragment does",
     "src/implementation/html/builder.test.ts",
     "src/implementation/names/table.test.ts",
     "test/conformance/css-parsing-tests.test.ts",
@@ -35,6 +34,12 @@
     "test/spec/extension-entries.test.ts",
     "test/spec/extensions.test.ts",
     "test/spec/specs.test.ts",
-    "test/spec/value-rules.test.ts"
+    "test/spec/value-rules.test.ts",
+    "oracles/tree.test.ts",
+    "oracles/css.test.ts",
+    "oracles/execution.test.ts",
+    "oracles/sanitizer-api.test.ts",
+    "src/implementation/html/posmap.test.ts",
+    "src/implementation/html/canon.test.ts"
   ]
 }

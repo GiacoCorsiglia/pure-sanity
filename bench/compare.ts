@@ -79,8 +79,9 @@ for (const config of ['shared', 'default'] as const) {
       const s = subject(row, config)
       const alloc = await allocation(s, cases.filter((c) => fits(row, c.html.length)).map((c) => c.name))
       const growth = await leak([s])
+      // 30 s per input: some libraries are super-linear on the adversarial ones.
       const peaks: Record<string, unknown> = {}
-      for (const c of large) peaks[c.name] = fits(row, c.make().length) ? await retained(s, c.name) : { error: 'skipped (input too large)' }
+      for (const c of large) peaks[c.name] = fits(row, c.make().length) ? await retained(s, c.name, 30_000) : { error: 'skipped (input too large)' }
       mem[row.name] = { alloc, leak: growth, peaks }
       memRows.push([
         row.name,

@@ -108,8 +108,8 @@ export async function leak(subjects: Subject[]): Promise<LeakResult | { error: s
   return r.results[0] ?? { error: r.errors.map((e) => e.message).join('; ') || 'no result' }
 }
 
-export async function retained(subject: Subject, name: string): Promise<RetainedResult | { error: string }> {
-  const r = await probe<RetainedResult>({ kind: 'retained', subject, case: name }, TIMEOUT_MS.retained)
+export async function retained(subject: Subject, name: string, timeoutMs = TIMEOUT_MS.retained): Promise<RetainedResult | { error: string }> {
+  const r = await probe<RetainedResult>({ kind: 'retained', subject, case: name }, timeoutMs)
   return r.results[0] ?? { error: r.errors.map((e) => e.message).join('; ') || 'no result' }
 }
 

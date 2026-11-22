@@ -10,21 +10,26 @@ import { ANS_XLINK, ANS_XML, ANS_XMLNS, isWellFormed, NS_HTML, type Tree } from 
 import { Out } from './out.ts'
 import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
-/** Writes an attribute's serialized name (§13.3). */
+/** Writes a space, an attribute's serialized name (§13.3) and `="`. */
 function attrName(out: Out, t: Tree, i: number): void {
   const local = t.attrLocalName(i)
   switch (t.attrNs(i)) {
     case ANS_XML:
-      out.str('xml:')
+      out.str(' xml:')
       break
     case ANS_XMLNS:
-      if (local !== 'xmlns') out.str('xmlns:')
+      out.str(local !== 'xmlns' ? ' xmlns:' : ' ')
       break
     case ANS_XLINK:
-      out.str('xlink:')
+      out.str(' xlink:')
       break
+    default:
+      out.wrapped(0x20, -1, local, 0x3d)
+      out.unit(0x22)
+      return
   }
-  out.str(local)
+  out.wrapped(-1, -1, local, 0x3d)
+  out.unit(0x22)
 }
 
 // The plain flag. An element is plain when its start tag, as the current
@@ -155,14 +160,10 @@ export class Serializer implements Sink {
   open(t: Tree, n: number, lf: boolean): void {
     if (this.plain) this.plainOpen(t, n, lf)
     const out = this.out
-    out.unit(0x3c)
-    out.str(t.localName(n))
+    out.wrapped(0x3c, -1, t.localName(n), -1)
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
       if (!emittedAttr(t, n, i)) continue
-      out.unit(0x20)
       attrName(out, t, i)
-      out.unit(0x3d)
-      out.unit(0x22)
       // A raw value is its own serialization (../html/canon.ts).
       if (t.attrRefs(i)) out.escapedText(t.input, t.refsFrom(i), t.refsTo(i), true)
       else if (t.attrRaw(i)) out.range(t.attrSrc(i), t.attrFrom(i), t.attrTo(i))
@@ -201,11 +202,7 @@ export class Serializer implements Sink {
     this.lfDropped = false
     if (this.plain) this.sTop--
     if (t.ns(n) === NS_HTML && isVoid(t.id(n))) return
-    const out = this.out
-    out.unit(0x3c)
-    out.unit(0x2f)
-    out.str(t.localName(n))
-    out.unit(0x3e)
+    this.out.wrapped(0x3c, 0x2f, t.localName(n), 0x3e)
   }
 
   end(): void {}

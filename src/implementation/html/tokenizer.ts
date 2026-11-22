@@ -184,7 +184,7 @@ export class Tokenizer {
     // A flood of attributes grew these; drop them.
     if (this.attrs.length > 4096 * ATTR_STRIDE) this.attrs = new Int32Array(16 * ATTR_STRIDE)
     if (this.seen.length > 65536) this.seen = new Int32Array(256)
-    this.attrValues.length = 0
+    if (this.attrValues.length !== 0) this.attrValues.length = 0
     this.attrValueCount = 0
   }
 

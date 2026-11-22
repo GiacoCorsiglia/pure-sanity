@@ -84,6 +84,25 @@ export class Out {
     this.range(s, 0, s.length)
   }
 
+  /** Units `a` and `b` (each skipped when -1), then `s`, then `z` (skipped when -1): a tag's or attribute's punctuation and name in one step. */
+  wrapped(a: number, b: number, s: string, z: number): void {
+    const k = s.length
+    if (k > BLOCK) {
+      if (a >= 0) this.unit(a)
+      if (b >= 0) this.unit(b)
+      this.str(s)
+      if (z >= 0) this.unit(z)
+      return
+    }
+    const buf = this.room(k + 3)
+    let l = this.len
+    if (a >= 0) buf[l++] = a
+    if (b >= 0) buf[l++] = b
+    for (let i = 0; i < k; i++) buf[l++] = s.charCodeAt(i)
+    if (z >= 0) buf[l++] = z
+    this.len = l
+  }
+
   range(s: string, from: number, to: number): void {
     for (let i = from; i < to; ) {
       const end = Math.min(to, i + BLOCK)

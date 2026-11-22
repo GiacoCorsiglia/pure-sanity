@@ -37,6 +37,10 @@ import {
 
 void CDATA_SECTION
 
+/** The list of active formatting elements is indexed by Noah's Ark class from this length, and scanned again at AF_SCAN or below. */
+const AF_INDEX = 24
+const AF_SCAN = 12
+
 // ---- Insertion modes ----
 
 const INITIAL = 0, BEFORE_HTML = 1, BEFORE_HEAD = 2, IN_HEAD = 3, IN_HEAD_NOSCRIPT = 4, AFTER_HEAD = 5, IN_BODY = 6
@@ -179,8 +183,12 @@ export class TreeBuilder {
   private afMarkerBelow = new Int32Array(32)
   private afLen = 0
   private afKeyTop = new Int32Array(1024).fill(-1)
-  /** Noah's Ark classes hashed (seeded) into buckets: the topmost list position per bucket (-1: none). */
+  /**
+   * Noah's Ark classes hashed (seeded) into buckets: the topmost list position per bucket (-1: none).
+   * Only while `afIndexed`: a short list is scanned instead, and its classes are not computed.
+   */
   private afBucket = new Int32Array(64).fill(-1)
+  private afIndexed = false
   private lastMarker = -1
   /** List position + 1 per node (0: not in the list). */
   private readonly afPos = new PosMap()
@@ -366,14 +374,15 @@ export class TreeBuilder {
       const n = this.afNode[i]!
       if (n === 0) continue
       this.afKeyTop[this.afKey[i]!] = -1
-      this.afBucket[mix(this.afClass[i]!) & (this.afBucket.length - 1)] = -1
       this.afPos.delete(n)
     }
+    // The buckets are cleared when an index is next built.
+    this.afIndexed = false
     this.stLen = 0
     this.afLen = 0
     this.chainTop.fill(-1)
     this.lastMarker = -1
-    this.tmodes.length = 0
+    if (this.tmodes.length !== 0) this.tmodes.length = 0
     this.pendCount = 0
     this.mode = INITIAL
     this.origMode = INITIAL
@@ -729,11 +738,10 @@ export class TreeBuilder {
     this.stKeyBelow[pos] = this.keyTop[key]!
     this.keyTop[key] = pos
     const o = pos * CHAINS
-    for (let c = 0; c < CHAINS; c++) {
-      if (mask & (1 << c)) {
-        this.stChainBelow[o + c] = this.chainTop[c]!
-        this.chainTop[c] = pos
-      }
+    for (let m = mask; m !== 0; m &= m - 1) {
+      const c = 31 - Math.clz32(m & -m)
+      this.stChainBelow[o + c] = this.chainTop[c]!
+      this.chainTop[c] = pos
     }
     this.stPos.set(n, pos + 1)
   }
@@ -743,7 +751,10 @@ export class TreeBuilder {
     const mask = this.stMask[pos]!
     this.keyTop[this.stKey[pos]!] = this.stKeyBelow[pos]!
     const o = pos * CHAINS
-    for (let c = 0; c < CHAINS; c++) if (mask & (1 << c)) this.chainTop[c] = this.stChainBelow[o + c]!
+    for (let m = mask; m !== 0; m &= m - 1) {
+      const c = 31 - Math.clz32(m & -m)
+      this.chainTop[c] = this.stChainBelow[o + c]!
+    }
     this.stPos.delete(this.stNode[pos]!)
   }
 
@@ -976,10 +987,12 @@ export class TreeBuilder {
     this.afKeyBelow[pos] = this.afKeyTop[key]!
     this.afKeyTop[key] = pos
     this.afClass[pos] = cls
-    if (pos >= this.afBucket.length) this.rehashClasses(pos)
-    const b = mix(cls) & (this.afBucket.length - 1)
-    this.afClassBelow[pos] = this.afBucket[b]!
-    this.afBucket[b] = pos
+    if (this.afIndexed) {
+      if (pos >= this.afBucket.length) this.rehashClasses(pos)
+      const b = mix(cls) & (this.afBucket.length - 1)
+      this.afClassBelow[pos] = this.afBucket[b]!
+      this.afBucket[b] = pos
+    }
     this.afPos.set(n, pos + 1)
   }
 
@@ -990,7 +1003,7 @@ export class TreeBuilder {
       return
     }
     this.afKeyTop[this.afKey[pos]!] = this.afKeyBelow[pos]!
-    this.afBucket[mix(this.afClass[pos]!) & (this.afBucket.length - 1)] = this.afClassBelow[pos]!
+    if (this.afIndexed) this.afBucket[mix(this.afClass[pos]!) & (this.afBucket.length - 1)] = this.afClassBelow[pos]!
     this.afPos.delete(n)
   }
 
@@ -1094,6 +1107,23 @@ export class TreeBuilder {
 
   /** Pushes onto the list of active formatting elements, with the Noah's Ark clause. */
   private pushFormatting(n: number): void {
+    // A short list is scanned; a long one is indexed by class. The two
+    // thresholds apart, an index is built at most once per AF_INDEX - AF_SCAN
+    // pushes, so building costs O(1) per push.
+    if (this.afIndexed ? this.afLen <= AF_SCAN : this.afLen < AF_INDEX) {
+      this.afIndexed = false
+      const key = this.tree.key(n)
+      let same = 0
+      for (let p = this.afLen - 1; p > this.lastMarker; p--) {
+        if (this.afKey[p] === key && this.sameElement(this.afNode[p]!, n) && ++same === 3) {
+          this.removeFromListAt(p)
+          break
+        }
+      }
+      this.afLink(this.afLen++, n, 0)
+      return
+    }
+    if (!this.afIndexed) this.indexClasses()
     const cls = this.classOf(n)
     let p = this.afBucket[mix(cls) & (this.afBucket.length - 1)]!
     let same = 0
@@ -1105,6 +1135,24 @@ export class TreeBuilder {
       p = this.afClassBelow[p]!
     }
     this.afLink(this.afLen++, n, cls)
+  }
+
+  /** Computes the classes of the list's elements and builds their buckets. */
+  private indexClasses(): void {
+    let len = this.afBucket.length
+    while (len <= this.afLen) len *= 2
+    if (len === this.afBucket.length) this.afBucket.fill(-1)
+    else this.afBucket = new Int32Array(len).fill(-1)
+    const mask = len - 1
+    for (let pos = 0; pos < this.afLen; pos++) {
+      const n = this.afNode[pos]!
+      if (n === 0) continue
+      const cls = (this.afClass[pos] = this.classOf(n))
+      const b = mix(cls) & mask
+      this.afClassBelow[pos] = this.afBucket[b]!
+      this.afBucket[b] = pos
+    }
+    this.afIndexed = true
   }
 
   /** Same tag name, namespace and (parsed) attributes. */

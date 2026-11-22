@@ -20,7 +20,7 @@ const isInterface = (f: string): boolean => rel(f).startsWith('src/interfaces/')
 // parser, imported by another path), the arena dump, and the object tree it
 // writes for debugging. Not a second parser, but outside the rule. Must be
 // empty when the rewrite lands.
-const PROOF_OF_CONCEPT = new Set(['src/implementation/css/index.ts', 'src/implementation/tree/dump.ts', 'src/implementation/dom.ts'])
+const PROOF_OF_CONCEPT = new Set<string>([])
 const wired = (f: string): boolean => index.has(f) || isInterface(f) || PROOF_OF_CONCEPT.has(rel(f))
 
 test('the proof-of-concept exemptions are still needed', () => {

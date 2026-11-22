@@ -168,14 +168,6 @@ export class Tokenizer {
     return d !== 0 ? this.attrValues[d - 1]! : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
   }
 
-  attrName(i: number): string {
-    return this.attrNames.names[this.attrs[i * ATTR_STRIDE]!]!
-  }
-
-  tagName(): string {
-    return this.tagNames.names[this.nameId]!
-  }
-
   // ---- Emitting ----
 
   private chars(start: number, end: number): number {

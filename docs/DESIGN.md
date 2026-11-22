@@ -405,9 +405,30 @@ inputs; below a size threshold it builds the string with `+=`, the
 fastest there. Verbatim slices of the input are copied range by range.
 The buffer is kept between calls up to 2 MB and dropped past it.
 
+What is emitted is decided once, by one walk over the sanitized tree
+(`serialize/walk.ts`) that both the serializer and the round-trip
+comparison consume: SPEC's dropping rules (namespaces, text-only
+elements, raw text that could end early, comments that wouldn't tokenize
+back, the select rule, depth) can't disagree between what is written and
+what is checked. The comparison walks the reparsed tree in step with the
+emitted one, matching text runs against the reparsed text nodes in
+place.
+
 The round-trip check is skipped when the serializer's "plain" flag
 (FINDINGS §7) proves it can't fail; otherwise the output is reparsed and
-compared range by range without building strings.
+compared range by range without building strings. The flag is computed
+while writing: the context parses as "in body", and every emitted element
+is HTML and a plain insertion there, from the "in body" start tag group
+and a few bits of state per open element (a `p` in button scope, an `li`
+or `dd`/`dt` the list steps would reach, an `a`, `nobr`, `button` or
+`form` ancestor, a heading parent, and a `pre`/`listing` whose next token
+would be a dropped LF). Block structure, lists, headings, links and
+formatting are plain; tables, selects, templates, raw text and foreign
+content are not. `serializer.test.ts` checks the flag's soundness on
+random and sanitizer-shaped trees.
+
+M5a builds the strings with `+=` in 4 KB chunks joined at the end; the
+`Uint16Array` sink above comes with M5b's speed gates.
 
 ## What this design does not fix
 

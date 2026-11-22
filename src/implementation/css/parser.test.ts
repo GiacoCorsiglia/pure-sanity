@@ -3,7 +3,7 @@
 // unicode-range descriptor, source ranges, hostile input).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseCssComponentValueList, parseCssDeclarationList } from '../css.observe.ts'
+import { parseCssComponentValueList, parseCssDeclarationList } from '../../parser.ts'
 import { DECLARATION, Parser } from './parser.ts'
 import { EOF, preprocess, Tokenizer } from './tokenizer.ts'
 

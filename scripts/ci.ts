@@ -3,6 +3,7 @@
 // Node and pnpm and calls `node scripts/ci.ts <job>`.
 //   node scripts/ci.ts check                 typecheck, build, test
 //   node scripts/ci.ts package-oldest-node   build, then the package tests on Node 22.12
+//   node scripts/ci.ts properties-nightly    the properties, random seed (printed), more runs
 import { spawnSync } from 'node:child_process'
 
 function run(cmd: string, ...args: string[]): void {
@@ -22,6 +23,14 @@ const JOBS: Record<string, () => void> = {
     // The oldest Node package.json supports, fetched by npx (the `node` package), so this runs the same locally.
     run('npx', '--yes', 'node@22.12.0', '--experimental-strip-types', '--no-warnings', '--test', 'test/package/package.test.ts')
   },
+}
+
+JOBS['properties-nightly'] = () => {
+  // One seed for the whole run, printed, so a failure reruns with FC_SEED=<it>.
+  process.env.FC_SEED ??= String((Math.random() * 2 ** 31) | 0)
+  console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS ?? 5000}`)
+  process.env.FC_RUNS ??= '5000'
+  run(process.execPath, '--test', 'test/properties/*.test.ts')
 }
 
 const job = process.argv[2]

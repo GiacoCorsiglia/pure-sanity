@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.loose.json",
     "test": "node scripts/test.ts",
     "bench": "node --experimental-strip-types --no-warnings bench/run.ts",
     "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts",

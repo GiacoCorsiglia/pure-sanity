@@ -43,7 +43,7 @@ export const TAGS = [
 export const ATTR_NAMES = [
   'href', 'src', 'xlink:href', 'onerror', 'onload', 'one', 'style', 'id', 'title', 'class', 'name', 'encoding', 'type',
   'definitionURL', 'xmlns', 'xmlns:xlink', 'action', 'formaction', 'srcset', 'ping', 'srcdoc', 'is', 'data-x', 'data-Y', 'for', 'shadowrootmode',
-  'attributeName', 'fill',
+  'attributeName', 'fill', 'onfoo', 'ONCLICK',
 ]
 
 const ATTR_VALUES = [
@@ -124,10 +124,12 @@ const elementEntry = fc.oneof(
 /**
  * Configs built from the WHATWG members plus `$urls`, in the shapes
  * ./config-model.ts models: element names in the HTML namespace and
- * attributes in the null namespace. Only valid configs (the constructor
- * doesn't throw) are generated.
+ * attributes in the null namespace, before the validity filter: some are
+ * invalid (test/meta/arbitraries.test.ts pins what share the constructor
+ * rejects, so an implementation that rejects valid configs can't quietly
+ * shrink what the properties see).
  */
-export const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc
+export const configCandidates: fc.Arbitrary<SanitizerConfig> = fc
   .record(
     {
       elements: fc.uniqueArray(elementEntry, { maxLength: 14, selector: (e) => (typeof e === 'string' ? e : e.name) }),
@@ -161,14 +163,16 @@ export const configArbitrary: fc.Arbitrary<SanitizerConfig> = fc
     }
     return out as SanitizerConfig
   })
-  .filter((c) => {
-    try {
-      new Sanitizer(c)
-      return true
-    } catch {
-      return false
-    }
-  })
+
+/** {@link configCandidates} that the constructor accepts. */
+export const configArbitrary: fc.Arbitrary<SanitizerConfig> = configCandidates.filter((c) => {
+  try {
+    new Sanitizer(c)
+    return true
+  } catch {
+    return false
+  }
+})
 
 // ---- CSS ----
 

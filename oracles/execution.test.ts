@@ -43,6 +43,8 @@ test('execution: no sanitized output runs script', async (t) => {
           counts[`${c} / ${mode}`] = n
         }
       }
+      // Printed on every run, so an engine's counts can be copied from a CI log into the recorded file.
+      console.log(`# ${engine} control: ${JSON.stringify(counts)}`)
       if (process.env.ORACLE_RECORD) {
         writeFileSync(CONTROLS, `${JSON.stringify({ ...recorded, [engine]: counts }, null, 2)}\n`)
       } else if (recorded[engine]) {

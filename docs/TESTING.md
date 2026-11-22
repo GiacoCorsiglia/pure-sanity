@@ -321,7 +321,7 @@ Bumping the pin stays a deliberate pull request.
 | Properties | `test/properties/` | SPEC's invariants over generated input |
 | Differential | `test/differential/` | The parsers against parse5 on generated input |
 | Package | `test/package/` | The built package |
-| Meta | `test/meta/` | The suite itself: wiring, coverage, baseline and skip formats |
+| Meta | `test/meta/` | The suite itself: wiring, coverage, baseline and skip formats, the config generator's rejection share |
 | Oracles | `oracles/` | Real browsers |
 
 All of them except the type tests and the oracles, plus the implementation

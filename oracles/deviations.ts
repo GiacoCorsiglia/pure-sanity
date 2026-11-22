@@ -104,6 +104,15 @@ export interface ApiInput {
 /** Where setHTML and sanitize may differ: SPEC's deviations, and the browser's own. */
 export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
   {
+    engines: ['chromium', 'firefox', 'webkit'],
+    reason: 'SPEC "Deviations" §2: sanitize removes every on* attribute but one (the on* rule); setHTML removes the handlers it knows, so it keeps an unknown onfoo',
+    probe: { html: '<b onfoo>x', config: {}, check: 'tree' },
+    spec: true,
+    maxShare: 0.2,
+    // An on* name other than one and the handlers every engine knows (onerror, onload, onclick).
+    matches: ({ html, check }) => check === 'tree' && /\s(?!one\b|onerror\b|onload\b|onclick\b)on[a-z]/i.test(html),
+  },
+  {
     engines: ['firefox'],
     reason: 'setHTML does not foster-parent: text or elements misplaced in a <table> end up after it, not before (innerHTML gets it right)',
     probe: { html: '<table>a', config: undefined, check: 'tree' },
@@ -147,7 +156,8 @@ export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
     probe: { html: '<noembed></svg>', config: {}, check: 'tree' },
     spec: true,
     maxShare: 0.1,
-    matches: ({ html, check }) => check === 'tree' && /<(style|xmp|iframe|noembed|noframes|plaintext)/i.test(html) && /<\/|<!--/.test(html),
+    // A </ or <!-- after the raw-text start tag (plaintext's text runs to the end).
+    matches: ({ html, check }) => check === 'tree' && /<(?:(?:style|xmp|iframe|noembed|noframes)\b[^]*?(?:<\/|<!--)|plaintext\b[^]*(?:<\/|<!--))/i.test(html),
   },
   {
     engines: ['chromium', 'firefox', 'webkit'],

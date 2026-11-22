@@ -462,7 +462,9 @@ internal export stripped, and that nothing else is published.
 ### Oracles
 
 Real browsers (Chromium, Firefox and WebKit, through Playwright) judge
-what Node can't. Every page is a no-quirks document, and each oracle
+what Node can't. Chromium runs as the full browser (Playwright's
+`chromium` channel), never the headless shell, which can be another
+version with other Sanitizer API behavior. Every page is a no-quirks document, and each oracle
 asserts `document.compatMode === 'CSS1Compat'` before it starts.
 
 - **Tree oracle**: the browser's parse

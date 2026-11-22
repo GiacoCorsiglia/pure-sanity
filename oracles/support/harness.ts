@@ -12,6 +12,16 @@ import { chromium, firefox, webkit, type Browser, type Page } from 'playwright'
 export type Engine = 'chromium' | 'firefox' | 'webkit'
 const LAUNCHERS = { chromium, firefox, webkit }
 
+/**
+ * Launches an engine. Chromium as the full browser (the `chromium`
+ * channel), not the headless shell: the two can be different versions
+ * with different Sanitizer API behavior, and CI's image and a local
+ * install must run the same one.
+ */
+export function launch(engine: Engine): Promise<Browser> {
+  return LAUNCHERS[engine].launch(engine === 'chromium' ? { channel: 'chromium' } : {})
+}
+
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** `ORACLE_BROWSERS` (comma-separated), default all three. */
@@ -108,7 +118,7 @@ export function useBrowsers(options: { pkg?: boolean } = {}): () => OraclePage[]
   const open: { engine: Engine; browser: Browser; page: Page; version: string }[] = []
   before(async () => {
     for (const engine of ENGINES) {
-      const browser = await LAUNCHERS[engine].launch()
+      const browser = await launch(engine)
       open.push({ engine, browser, page: await freshPage(browser, engine, options), version: browser.version() })
       console.log(`# ${engine} ${browser.version()}`)
     }

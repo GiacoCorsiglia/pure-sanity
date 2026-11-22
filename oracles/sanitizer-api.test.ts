@@ -40,6 +40,9 @@ test('setHTML and sanitize agree; the package recognizes the native Sanitizer', 
         page.evaluate(([h, c]) => {
           const div = document.createElement('div') as HTMLDivElement & SetHtml
           div.setHTML(h, c === null ? {} : { sanitizer: c as never })
+          // Adjacent text nodes (left where setHTML removed an element) are one text node in a serialization.
+          div.normalize()
+          for (const t of div.querySelectorAll('template')) t.content.normalize()
           return (window as unknown as W).__dump(div.childNodes)
         }, [html, config ?? null] as [string, SanitizerConfig | null])
       const ours = (html: string, config: SanitizerConfig | undefined): string => parseHtmlFragment(sanitize(html, { sanitizer: config }), 'body', { scripting: true })

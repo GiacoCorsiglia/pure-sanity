@@ -5,11 +5,10 @@
 //   pnpm oracle:probe --execution [--context td] '<img src=x onerror=__x(1)>'
 //       which `__x(…)` calls run, for the raw input and for sanitize()'s output, in each insertion mode
 import { parseArgs } from 'node:util'
-import { chromium, firefox, webkit } from 'playwright'
 import { sanitize, type SanitizeOptions } from '../src/index.ts'
 import { parseHtmlFragment } from '../src/parser.ts'
 import type { Context } from '../test/support/contexts.ts'
-import { freshPage, type Engine } from './support/harness.ts'
+import { freshPage, launch, type Engine } from './support/harness.ts'
 import { prepare, run } from './support/execution.ts'
 
 const { values, positionals } = parseArgs({
@@ -26,12 +25,11 @@ if (positionals.length !== 1) {
 }
 const html = positionals[0]!
 const context = values.context as Context
-const LAUNCHERS = { chromium, firefox, webkit }
 
 for (const name of values.browsers.split(',')) {
   const engine = name.trim() as Engine
-  if (!(engine in LAUNCHERS)) throw new Error(`--browsers: unknown browser ${JSON.stringify(name)}`)
-  const browser = await LAUNCHERS[engine].launch()
+  if (!['chromium', 'firefox', 'webkit'].includes(engine)) throw new Error(`--browsers: unknown browser ${JSON.stringify(name)}`)
+  const browser = await launch(engine)
   try {
     const page = await freshPage(browser, engine)
     console.log(`\n## ${engine} ${browser.version()}, context ${context}`)

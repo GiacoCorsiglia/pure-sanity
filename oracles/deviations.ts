@@ -12,6 +12,13 @@ export interface TreeInput {
 
 export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
   {
+    engines: ['firefox'],
+    reason: 'innerHTML on a <script> sets its text without input preprocessing: CR and CRLF stay (not LF), U+0000 stays (not U+FFFD)',
+    probe: { html: 'a\r\nb', context: 'script' },
+    maxShare: 0.05,
+    matches: ({ html, context }) => context === 'script' && /[\r\0]/.test(html),
+  },
+  {
     engines: ['firefox', 'webkit'],
     reason: 'no processing instructions yet: <?…> is a bogus comment, as before the spec added them',
     probe: { html: '<?pi x?>', context: 'body' },
@@ -26,8 +33,8 @@ export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
     matches: ({ html }) => html.includes('<\0'),
   },
   {
-    engines: ['chromium'],
-    reason: 'innerHTML on a <title> or <textarea> drops a U+0000 the RCDATA state should turn into U+FFFD (a <textarea> inside the fragment keeps the U+FFFD)',
+    engines: ['chromium', 'firefox', 'webkit'],
+    reason: 'innerHTML on a <title> or <textarea> drops a U+0000 (Chromium, WebKit) or keeps it (Firefox), where the RCDATA state turns it into U+FFFD (a <textarea> inside the fragment gets the U+FFFD)',
     probe: { html: 'a\0b', context: 'title' },
     maxShare: 0.05,
     matches: ({ html, context }) => (context === 'title' || context === 'textarea') && html.includes('\0'),
@@ -65,6 +72,20 @@ export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
 /** Over a filtered `style` value (our output). */
 export const CSS_DEVIATIONS: Deviation<string>[] = [
   {
+    engines: ['webkit'],
+    reason: 'a custom property whose value has a {}-block containing ! is invalid (CSS Syntax allows any tokens in a block)',
+    probe: '--x: {!important;};',
+    maxShare: 0.05,
+    matches: (out) => /\{[^}]*!/.test(out.replace(/^[^:]*:/, '')),
+  },
+  {
+    engines: ['webkit'],
+    reason: 'an escaped e after a number (1\\65 3) starts an exponent; the tokenizer checks the raw code points, so it starts a unit (a dimension 1 with unit e3)',
+    probe: '--x: 1\\65 3;',
+    maxShare: 0.05,
+    matches: (out) => /\d\\0*[46]5/i.test(out),
+  },
+  {
     engines: ['chromium'],
     reason: 'a custom function call (--f(…)) with a ; in its arguments makes the declaration invalid, a grammar check beyond CSS Syntax',
     probe: '--x: --f(1;2);',
@@ -84,6 +105,21 @@ export interface ApiInput {
 export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
   {
     engines: ['chromium', 'firefox', 'webkit'],
+    reason: 'SPEC "Deviations" §1: a <template> for attribute is never emitted; setHTML keeps it',
+    probe: { html: '<template for>', config: {}, check: 'tree' },
+    spec: true,
+    maxShare: 0.05,
+    matches: ({ html, check }) => check === 'tree' && /<template[^>]*\sfor/i.test(html),
+  },
+  {
+    engines: ['chromium'],
+    reason: 'replacing a <template> with its children inserts its contents; the sanitize core inserts its children, which are none',
+    probe: { html: '<template>x</template>', config: { replaceWithChildrenElements: ['template'] }, check: 'tree' },
+    maxShare: 0.05,
+    matches: ({ html, config, check }) => check === 'tree' && /<template/i.test(html) && (config?.replaceWithChildrenElements ?? []).some((e) => (typeof e === 'string' ? e : e.name) === 'template'),
+  },
+  {
+    engines: ['chromium', 'firefox', 'webkit'],
     reason: 'SPEC "Deviations" §2: processing instructions are never output (the processingInstructions keys have no effect); setHTML keeps them',
     probe: { html: '<?pi x?>', config: {}, check: 'tree' },
     spec: true,
@@ -91,7 +127,7 @@ export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
     matches: ({ html, check }) => check === 'tree' && html.includes('<?'),
   },
   {
-    engines: ['chromium'],
+    engines: ['chromium', 'firefox', 'webkit'],
     reason: 'SPEC "Deviations" §2 parses with scripting on (noscript content is raw text, kept only without <, & or CR); setHTML parses with scripting off',
     probe: { html: '<noscript>&#x0;', config: {}, check: 'tree' },
     spec: true,

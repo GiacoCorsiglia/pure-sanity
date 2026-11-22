@@ -308,10 +308,31 @@ element's children are inserted where it would have been, and the
 adoption agency redirects through it. Elements made from another (the
 adoption agency's and reconstruction's clones) inherit the decision.
 
+## The canonical config
+
+What a `Sanitizer` holds (`src/implementation/config/`): the WHATWG
+canonical config, with each list an `Items` map keyed by namespace and
+name, so the modifiers' and validity's membership tests are one lookup
+and a config of N entries is built, modified and validated in O(N).
+Insertion order is kept for the `$` extensions (whose order `get()`
+returns as given); `get()` sorts the spec lists. The `$` data (value
+rules, URL policies, attributes to set) is converted once, at the
+boundary, into frozen-shape canonical objects that are never changed in
+place: a modifier replaces an entry wholesale, so copies of a config
+share them. The built-in safe default is converted once, lazily, and
+each `new Sanitizer()` clones it.
+
+The modifiers follow the WHATWG algorithms as written. One consequence:
+`setDataAttributes(true)` empties the global `attributes` list of
+`data-*` entries but leaves them in an element's `removeAttributes`,
+which "valid" requires to be a subset of the global list, so that
+config's `get()` is one the constructor rejects. WPT and the proof of
+concept agree; `config.test.ts` pins it.
+
 ## The compiled-config interface
 
 What the tree builder's parser sanitizer and the serializer read. A
-`Sanitizer` compiles its canonical config once (M4) into this, and
+`Sanitizer` compiles its canonical config once (M5) into this, and
 caches it; a dictionary passed to `sanitize()` compiles on each call.
 
 ```ts

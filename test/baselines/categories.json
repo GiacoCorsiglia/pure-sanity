@@ -1,0 +1,22 @@
+{
+  "proof-of-concept bug": {
+    "section": null,
+    "justification": "None in SPEC: the proof of concept gets this wrong and will not be fixed (the rewrite plan). The rewrite must pass the case, and the category must be empty when it lands.",
+    "idPattern": null
+  },
+  "scripted parsing": {
+    "section": "SPEC \"Known test differences\"",
+    "justification": "The case runs a script during parsing (document.write, DOM edits). There is no browsing context: no script runs.",
+    "idPattern": "^scripted_[a-z0-9]+\\.dat#"
+  },
+  "suite predates the draft": {
+    "section": "SPEC \"Known test differences\"",
+    "justification": "The suite follows an older revision of the spec than SPEC pins (css-parsing-tests follows the 2021 CR of CSS Syntax 3); the entry's reason names the change.",
+    "idPattern": null
+  },
+  "unclassified": {
+    "section": null,
+    "justification": "Written by `node scripts/baseline.ts` for a new failure. Rejected by test/meta/baselines.test.ts until a category is assigned.",
+    "idPattern": null
+  }
+}

@@ -1,0 +1,174 @@
+{
+  "cases": {
+    "component_value_list.json#13": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"string\",\"\"],\" \",[\"string\",\"Lorem \\\"îpsum\\\"\"],\" \",[\"string\",\"ab\"],\" \",[\"error\",\"bad-string\"],\" \",[\"ident\",\"b\"],\" \",[\"string\",\"eof\"]]"
+    },
+    "component_value_list.json#14": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"string\",\"\"],\" \",[\"string\",\"Lorem 'îpsum'\"],\" \",[\"string\",\"ab\"],\" \",[\"error\",\"bad-string\"],\" \",[\"ident\",\"b\"],\" \",[\"string\",\"eof\"]]"
+    },
+    "component_value_list.json#15": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"string\",\"Lorem İpsu m\"],\" \",[\"string\",\"Ͷ76Ͷ76\"]]"
+    },
+    "component_value_list.json#16": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"function\",\"url\",\" \",[\"string\",\"\"]],\" \",[\"function\",\"url\",[\"string\",\"Lorem \\\"îpsum\\\"\"],\" \"],\" \",[\"function\",\"url\",[\"string\",\"ab\"],\" \"],\" \",[\"function\",\"url\",[\"error\",\"bad-string\"],\" \",[\"ident\",\"b\"]],\" \",[\"function\",\"url\",[\"string\",\"eof\"]]]"
+    },
+    "component_value_list.json#17": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"url\",\"\"]]"
+    },
+    "component_value_list.json#18": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"url\",\"\"]]"
+    },
+    "component_value_list.json#19": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"function\",\"url\",[\"string\",\"\"]],\" \",[\"function\",\"url\",[\"string\",\"Lorem 'îpsum'\"],\" \"],\" \",[\"function\",\"url\",[\"string\",\"ab\"],\" \"],\" \",[\"function\",\"url\",[\"error\",\"bad-string\"],\" \",[\"ident\",\"b\"]],\" \",[\"function\",\"url\",[\"string\",\"eof\"]]]"
+    },
+    "component_value_list.json#20": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"function\",\"url\",[\"string\",\"Lorem İpsu m\"]],\" \",[\"function\",\"url\",[\"string\",\"Ͷ76Ͷ76\"]]]"
+    },
+    "component_value_list.json#24": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"url\",\"\"],\" \",[\"url\",\"\"],\" \",[\"url\",\"Foô0!\"],\" \",[\"error\",\"bad-url\"],\" \",[\"url\",\"a b\"],\" \",[\"error\",\"bad-url\"],\" \",[\"url\",\"a(b\"],\" \",[\"error\",\"bad-url\"],\" \",[\"url\",\"a'b\"],\" \",[\"error\",\"bad-url\"],\" \",[\"url\",\"a\\\"b\"],\" \",[\"error\",\"bad-url\"],\" \",[\"error\",\"bad-url\"],\" \",[\"url\",\"a\\nb\"],\" \",[\"url\",\"a�\"]]"
+    },
+    "component_value_list.json#25": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"url\",\"�!#$%&*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢\"]]"
+    },
+    "component_value_list.json#38": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],[\"number\",\"+1\",1,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+10\",10,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+100\",100,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+1000\",1000,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+10000\",10000,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+100000\",100000,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+1000000\",1000000,\"integer\"]]"
+    },
+    "component_value_list.json#39": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],\"+\",\"?\",\" \",[\"ident\",\"u\"],[\"number\",\"+1\",1,\"integer\"],\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+10\",10,\"integer\"],\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+100\",100,\"integer\"],\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1000\",1000,\"integer\"],\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+10000\",10000,\"integer\"],\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+100000\",100000,\"integer\"],\"?\"]"
+    },
+    "component_value_list.json#40": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],\"+\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1\",1,\"integer\"],\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+10\",10,\"integer\"],\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+100\",100,\"integer\"],\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1000\",1000,\"integer\"],\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+10000\",10000,\"integer\"],\"?\",\"?\"]"
+    },
+    "component_value_list.json#41": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],\"+\",\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1\",1,\"integer\"],\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+10\",10,\"integer\"],\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+100\",100,\"integer\"],\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1000\",1000,\"integer\"],\"?\",\"?\",\"?\"]"
+    },
+    "component_value_list.json#42": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],\"+\",\"?\",\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1\",1,\"integer\"],\"?\",\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+10\",10,\"integer\"],\"?\",\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+100\",100,\"integer\"],\"?\",\"?\",\"?\",\"?\"]"
+    },
+    "component_value_list.json#43": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],\"+\",\"?\",\"?\",\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1\",1,\"integer\"],\"?\",\"?\",\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+10\",10,\"integer\"],\"?\",\"?\",\"?\",\"?\",\"?\"]"
+    },
+    "component_value_list.json#44": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],\"+\",\"?\",\"?\",\"?\",\"?\",\"?\",\"?\",\" \",[\"ident\",\"U\"],[\"number\",\"+1\",1,\"integer\"],\"?\",\"?\",\"?\",\"?\",\"?\",\"?\"]"
+    },
+    "component_value_list.json#45": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"u\"],[\"number\",\"+1\",1,\"integer\"],[\"number\",\"-2\",-2,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+100000\",100000,\"integer\"],[\"number\",\"-2\",-2,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+1000000\",1000000,\"integer\"],[\"number\",\"-2\",-2,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+10\",10,\"integer\"],[\"number\",\"-200000\",-200000,\"integer\"]]"
+    },
+    "component_value_list.json#46": {
+      "category": "suite predates the draft",
+      "reason": "<unicode-range-token> is only produced for the unicode-range descriptor now; elsewhere u+... is ident, number/delim tokens",
+      "output": "[[\"ident\",\"ù\"],[\"number\",\"+12\",12,\"integer\"],\" \",[\"ident\",\"Ü\"],[\"number\",\"+12\",12,\"integer\"],\" \",[\"ident\",\"u\"],\" \",[\"number\",\"+12\",12,\"integer\"],\" \",[\"ident\",\"U\"],\"+\",\" \",[\"number\",\"12\",12,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+12\",12,\"integer\"],\" \",\"-\",\" \",[\"number\",\"20\",20,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+1\",1,\"integer\"],\"?\",[\"number\",\"2\",2,\"integer\"],\" \",[\"ident\",\"U\"],[\"number\",\"+1\",1,\"integer\"],\"?\",[\"number\",\"-50\",-50,\"integer\"]]"
+    },
+    "component_value_list.json#47": {
+      "category": "suite predates the draft",
+      "reason": "the match tokens (~= |= ^= $= *= ||) were removed from the tokenizer; they are delim pairs now",
+      "output": "[\"~\",\"=\",\"|\",\"=\",\"^\",\"=\",\"$\",\"=\",\"*\",\"=\",\"|\",\"|\",\"<!--\",[\"ident\",\"----\"],\">\",\" \",\"|\",\"|\",\" \",\"~\",\"=\"]"
+    },
+    "component_value_list.json#48": {
+      "category": "suite predates the draft",
+      "reason": "the match tokens (~= |= ^= $= *= ||) were removed from the tokenizer; they are delim pairs now",
+      "output": "[[\"ident\",\"a\"],\":\",[\"function\",\"not\",[\"[]\",[\"ident\",\"href\"],\"^\",\"=\",[\"ident\",\"http:\"]],\",\",\" \",[\"[]\",[\"ident\",\"href\"],\" \",\"^\",\"=\",\" \",[\"string\",\"https:\"],\" \"]],\" \",[\"{}\",\" \",[\"ident\",\"color\"],\":\",\" \",[\"function\",\"rgba\",[\"percentage\",\"0\",0,\"integer\"],\",\",\" \",[\"percentage\",\"100\",100,\"integer\"],\",\",\" \",[\"percentage\",\"50\",50,\"integer\"]],\";\",\" \"]]"
+    },
+    "component_value_list.json#6": {
+      "category": "suite predates the draft",
+      "reason": "U+0080 and U+0081 are not non-ASCII ident code points any more (current definition: the HTML custom element name ranges), so they are delims",
+      "output": "[[\"ident\",\"-\"],\" \",[\"ident\",\"red0\"],\" \",[\"ident\",\"-red\"],\" \",[\"ident\",\"--red\"],\" \",[\"ident\",\"--red blue\"],\" \",[\"dimension\",\"0\",0,\"integer\",\"red\"],\" \",[\"dimension\",\"-0\",0,\"integer\",\"red\"],\" \",[\"ident\",\"�red\"],\" \",[\"ident\",\"_Red\"],\" \",\".\",[\"ident\",\"red\"],\" \",[\"ident\",\"rêd\"],\" \",[\"ident\",\"rêd\"],\" \",\"\",\"\",\"\"]"
+    },
+    "component_value_list.json#8": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"function\",\"rgba0\",[\"string\",\"a\"],\" \",[\"function\",\"rgba1\",[\"ident\",\"a\"],\" \",[\"ident\",\"b\"],\" \",[\"function\",\"rgba2\",[\"function\",\"rgba3\",[\"string\",\"b\"]]]]]]"
+    },
+    "declaration_list.json#3": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"declaration\",\"a\",[[\"ident\",\"b\"]],false]]"
+    },
+    "declaration_list.json#5": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"declaration\",\"a\",[[\"ident\",\"b\"]],false]]"
+    },
+    "declaration_list.json#8": {
+      "category": "proof-of-concept bug",
+      "reason": "the proof of concept's parser does not record the eof-in-* notes, dropped invalid constructs or at-rule blocks the suite format writes",
+      "output": "[[\"at-rule\",\"media\",[\" \",[\"ident\",\"print\"]],[[\"ident\",\"div\"],[\"{}\"]]]]"
+    },
+    "one_declaration.json#11": {
+      "category": "suite predates the draft",
+      "reason": "declaration values are whitespace-trimmed at both ends now (the suite keeps leading/trailing whitespace)",
+      "output": "[\"declaration\",\"foo\",[],false]"
+    },
+    "one_declaration.json#12": {
+      "category": "suite predates the draft",
+      "reason": "\"consume a declaration\" stops before the \";\" now, so \"parse a declaration\" sees leftover input: a syntax error",
+      "output": "[\"error\",\"invalid\"]"
+    },
+    "one_declaration.json#14": {
+      "category": "suite predates the draft",
+      "reason": "\"consume a declaration\" stops before the \";\" now, so \"parse a declaration\" sees leftover input: a syntax error",
+      "output": "[\"error\",\"invalid\"]"
+    },
+    "one_declaration.json#15": {
+      "category": "suite predates the draft",
+      "reason": "declaration values are whitespace-trimmed at both ends now (the suite keeps leading/trailing whitespace)",
+      "output": "[\"declaration\",\"foo\",[[\"number\",\"9000\",9000,\"integer\"]],true]"
+    },
+    "one_declaration.json#16": {
+      "category": "suite predates the draft",
+      "reason": "declaration values are whitespace-trimmed at both ends now (the suite keeps leading/trailing whitespace)",
+      "output": "[\"declaration\",\"foo\",[[\"number\",\"9000\",9000,\"integer\"]],true]"
+    },
+    "one_declaration.json#17": {
+      "category": "suite predates the draft",
+      "reason": "declaration values are whitespace-trimmed at both ends now (the suite keeps leading/trailing whitespace)",
+      "output": "[\"declaration\",\"foo\",[[\"number\",\"9000\",9000,\"integer\"],\" \",\"!\",[\"ident\",\"İmportant\"]],false]"
+    },
+    "one_declaration.json#18": {
+      "category": "suite predates the draft",
+      "reason": "declaration values are whitespace-trimmed at both ends now (the suite keeps leading/trailing whitespace)",
+      "output": "[\"declaration\",\"foo\",[[\"number\",\"9000\",9000,\"integer\"],\" \",\"!\",[\"ident\",\"important\"],\"!\"],false]"
+    },
+    "one_declaration.json#19": {
+      "category": "suite predates the draft",
+      "reason": "declaration values are whitespace-trimmed at both ends now (the suite keeps leading/trailing whitespace)",
+      "output": "[\"declaration\",\"foo\",[[\"number\",\"9000\",9000,\"integer\"],\" \",[\"ident\",\"important\"]],false]"
+    }
+  }
+}

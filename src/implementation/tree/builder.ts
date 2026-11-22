@@ -162,6 +162,8 @@ export interface ParseOptions {
   scripting?: boolean
   /** Parser sanitizer configuration (fragment parsing only; null = none). */
   sanitizer?: ParserSanitizer | null
+  /** Turns the node budget off (the parser interface, src/interfaces/parser.ts, has none). */
+  unbounded?: boolean
 }
 
 /** Sanitizer actions for an element name (spec: "get the sanitizer action for an element name"). */
@@ -406,7 +408,7 @@ export class TreeBuilder {
 
   private begin(html: string, opts: ParseOptions): void {
     this.tree.reset(html)
-    this.tree.limitNodes(nodeBudget(html.length))
+    this.tree.limitNodes(nodeBudget(opts.unbounded ? Infinity : html.length))
     this.tok.reset(html)
     this.scripting = opts.scripting ?? true
     this.san = opts.sanitizer ?? null

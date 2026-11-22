@@ -19,10 +19,13 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "node --test 'test/**/*.test.ts' 'src/implementation/**/*.test.ts'",
+    "test": "node scripts/test.ts",
     "bench": "node --experimental-strip-types --no-warnings bench/run.ts",
     "bench:memory": "node --experimental-strip-types --no-warnings bench/memory.ts",
-    "bench:complexity": "node --experimental-strip-types --no-warnings --expose-gc bench/complexity.ts"
+    "bench:complexity": "node --experimental-strip-types --no-warnings --expose-gc bench/complexity.ts",
+    "baseline": "node scripts/baseline.ts",
+    "suites:fetch": "node scripts/fetch-suites.ts",
+    "suites:update": "node scripts/fetch-suites.ts --update"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -241,7 +241,8 @@ sanitizer.
 ```sh
 pnpm install          # install from the lockfile
 pnpm typecheck        # tsc 7, no emit
-pnpm test             # node --test
+pnpm test             # fetch the pinned suites, then node --test
+pnpm baseline         # rewrite test/baselines/ from the current results
 pnpm build            # tsdown
 pnpm bench            # throughput vs. sanitize-html, DOMPurify, parse5
 pnpm bench:memory     # allocation per call, leaks, peak/retained memory, footprint
@@ -262,6 +263,8 @@ pnpm bench:complexity --check  # hostile inputs must scale linearly (CI)
 - [docs/BENCHMARKING.md](docs/BENCHMARKING.md) (normative for `bench/`):
   the speed, complexity, memory and bundle-size gates, and how they are
   measured.
+- [docs/REWRITE.md](docs/REWRITE.md): the plan for rewriting the
+  implementation, deleted when it lands.
 - [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md): decisions deferred on
   purpose, and the reasoning behind ones since resolved.
 - [docs/FINDINGS.md](docs/FINDINGS.md) (not normative): what the proof

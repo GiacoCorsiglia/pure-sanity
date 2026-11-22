@@ -149,30 +149,32 @@ An arena in one `Int32Array`, eight slots per node (32 bytes):
 
 | Slot | Meaning |
 |---|---|
-| 0 | header: kind (3 bits), namespace (2), flags (11), name id (16) |
+| 0 | header: kind (3 bits), namespace (2), flags (11), name id (16; an id past 0xfffe is kept in a per-parse map by node) |
 | 1–5 | parent, first child, last child, next sibling, previous sibling |
 | 6, 7 | data, by kind (below) |
 
 | Kind | slot 6 | slot 7 |
 |---|---|---|
 | element | first attribute record | attribute count |
-| text, comment | start | end (in the input, or in the side buffer when a flag says so) |
-| processing instruction, doctype | a side record (rare kinds) | |
+| text, comment | start | end (in the input), or, when a flag says so, an index into the string table |
+| processing instruction, doctype | index of the target or name in the string table (the data, or the public and system ids, follow it) | |
 | document, fragment | quirks mode | |
 
 - Attribute records are a second `Int32Array`, four slots each (16
-  bytes): `(attrNs << 16 | attrId)`, value start, value end, flags (value
-  in the side buffer; removed by the sanitizer). Records are immutable
+  bytes): the attribute id, value start (or a string table index), value
+  end, flags (the attribute namespace in bits 0–1; value in the string
+  table; removed by the sanitizer; the foreign-adjusted name above bit 8). Records are immutable
   once written, so elements recreated by the adoption agency and by
   reconstruction share their original's records (FINDINGS §7).
 - A template's contents are the fragment node allocated right after the
   template element, so no slot holds it.
 - An unknown name's string is in the per-parse name table, by id.
 - Text that is not one verbatim slice of the input (character references,
-  normalized newlines, runs merged from non-adjacent input) is in a side
-  buffer: one `Uint16Array` for decoded runs, appended to, never
-  rewritten. Merging a run into a text node whose data is verbatim and
-  ends where the run starts just extends the range.
+  runs merged from non-adjacent input) is a string in a per-parse string
+  table, since the tokenizer already decodes such runs to strings (M1);
+  CR and CRLF are normalized before tokenizing, so newlines are verbatim.
+  Merging a run into a text node whose data is verbatim and ends where
+  the run starts just extends the range.
 - 0 is the null node. Walks are iterative: 100k-deep input is normal.
 - The arena is sized from the input length up front (about one node per
   8 input code units, measured on the corpus at 0.1 nodes per character
@@ -204,7 +206,7 @@ order-maintenance version: R9 is not gated, and the array version is
 O(1) for every gated case.
 
 **Stack of open elements.** Parallel `Int32Array`s indexed by stack
-position: the node, its key (`namespace * NAMES + id`, with per-parse
+position: the node, its key (`id << 2 | namespace`, with per-parse
 ids for unknown names), and for each chain the position of the next
 entry below in that chain. Chains:
 
@@ -236,9 +238,10 @@ Ark. The class is interned per parse from an order-independent hash of
 the parsed attributes (names, namespaces and values, before
 sanitizing, as FINDINGS §1 says Noah's Ark compares), verified by
 comparing the records on a hash match. Noah's Ark then looks at most
-three entries back along the class chain (R6). Markers carry a
-generation number, so a chain entry below the last marker is
-recognized in O(1).
+three entries back along the class chain (R6). Classes live in
+buckets indexed by the seeded hash, so input can't choose collisions.
+The position of the last marker is kept (with a chain of earlier
+markers), so a chain entry below it is recognized in O(1).
 
 **`<html>` and `<body>` attributes** (D4) live in a growable record
 range of their own with an attribute-id stamp table, so merging is O(1)
@@ -252,6 +255,26 @@ appended last, recomputed after any other change (R7).
 
 **The node budget** (SPEC "Deviations" §3) is a bound on the arena's
 node count, checked at the single allocation point.
+
+**The parser sanitizer** is the interface the tree builder calls, so it
+doesn't depend on the compiled config's layout (M4 implements it over
+`CompiledConfig`):
+
+```ts
+interface ParserSanitizer {
+  element(t: Tree, n: number): number // KEEP, REMOVE or REPLACE, at creation
+  attribute(t: Tree, n: number, i: number): boolean // keep attribute record i, at creation
+  readonly comments: boolean
+  processingInstruction(target: string, data: string): boolean
+}
+```
+
+A removed or replaced element is still created and pushed, so the parse
+around it is the parse without the sanitizer (FINDINGS §1); only its
+insertion changes. A removed element's subtree goes nowhere; a replaced
+element's children are inserted where it would have been, and the
+adoption agency redirects through it. Elements made from another (the
+adoption agency's and reconstruction's clones) inherit the decision.
 
 ## The compiled-config interface
 

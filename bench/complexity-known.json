@@ -1,6 +1,6 @@
 {
   "</h2> (no heading) under N <div> / sanitize": {
-    "exponent": 2.0,
+    "exponent": 2,
     "reason": "has an element in scope (h1–h6) walks the whole stack"
   },
   "</x> under N <span> / sanitize": {
@@ -12,12 +12,8 @@
     "reason": "the Noah's Ark clause scans the whole list of active formatting elements on every push"
   },
   "</x> in SVG under N <g> / sanitize": {
-    "exponent": 2.0,
+    "exponent": 2,
     "reason": "foreign content's end tag loop walks the whole stack"
-  },
-  "N <option> in <select> / parseHtmlFragment": {
-    "exponent": 1.9,
-    "reason": "quadratic in the parser's DOM (sanitize is linear)"
   },
   "<p></p> under <p><button> and N <div> / sanitize": {
     "exponent": 2.01,
@@ -31,24 +27,16 @@
     "exponent": 2.38,
     "reason": "\"reset the insertion mode appropriately\" after </table> walks the whole stack"
   },
-  "N <option selected> in <select> / parseHtmlFragment": {
-    "exponent": 2.09,
-    "reason": "selectedness setting rescans every option and selectedcontent update walks the select's subtree on each insert/pop"
-  },
   "reconstruction: N <b c=i> reopened in N <div>s (inherent) / parseHtmlFragment": {
     "exponent": 2.6,
     "reason": "inherent to the spec (R10): each <div>x reconstructs all N formatting elements, so the tree has N² nodes (browsers too) and its dump N³ characters; the parser interface has no node budget"
-  },
-  "N <html a_i> (attribute merge) / parseHtmlFragment": {
-    "exponent": 2.59,
-    "reason": "each <html> start tag checks every attribute already on the root and copies the merged list to a new range"
   },
   "config: new Sanitizer with N elements and attributes, then first use / new Sanitizer + first use": {
     "exponent": 2.95,
     "reason": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.9–2.7"
   },
   "config: dictionary with N elements and attributes / sanitize (dictionary)": {
-    "exponent": 3.0,
+    "exponent": 3,
     "reason": "the config validity check intersects lists pairwise (every entry of one list against every entry of another); exponent ≈ 1.8–3.1"
   },
   "<option> under <select> and N <div> / sanitize": {

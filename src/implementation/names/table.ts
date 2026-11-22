@@ -19,7 +19,8 @@ export function hashString(s: string): number {
 
 /** A per-process random seed mixed into slots, so no input can choose collisions in the per-parse table. */
 const SEED = (Math.random() * 0x7fffffff) | 0
-const mix = (h: number): number => {
+/** `h` mixed with the per-process seed. */
+export const mix = (h: number): number => {
   h = Math.imul(h ^ SEED, 0x9e3779b1)
   return h ^ (h >>> 15)
 }
@@ -56,7 +57,11 @@ export class NameTable {
     for (let id = this.known; id < this.names.length; id++) this.remove(id)
     this.names.length = this.known
     // A table grown by a flood of names shrinks back.
-    if (this.slots.length > 4096 && this.slots.length > this.known * 16) this.rebuild(Math.max(64, this.known * 4))
+    if (this.slots.length > 4096 && this.slots.length > this.known * 16) {
+      let size = 64
+      while (size < this.known * 4) size *= 2
+      this.rebuild(size)
+    }
   }
 
   /**
@@ -76,9 +81,9 @@ export class NameTable {
       }
       i = (i + 1) & mask
     }
-    let name = ''
-    for (let k = start; k < end; k++) name += String.fromCharCode(nameUnit(input.charCodeAt(k)))
-    return this.add(name, h)
+    // A slice, not a string built a code unit at a time: a long name stays one flat string.
+    const raw = input.slice(start, end)
+    return this.add(fold ? raw.replace(/[A-Z\0]/g, (c) => String.fromCharCode(nameUnit(c.charCodeAt(0)))) : raw, h)
   }
 
   /** The id of `name` (already lowercased), interned if new. */
@@ -134,6 +139,7 @@ export class NameTable {
     }
   }
 
+  /** `size` must be a power of two: slots are `mix(h) & (size - 1)`. */
   private rebuild(size: number): void {
     this.mask = size - 1
     this.slots = new Int32Array(size).fill(-1)

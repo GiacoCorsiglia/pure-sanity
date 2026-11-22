@@ -30,7 +30,8 @@ function run(cmd: string, ...args: string[]): void {
 // Gates that only report during the rewrite (docs/BENCHMARKING.md, "The
 // rewrite"): every gate from M0, every gate but the parser complexity
 // cases from M2 (complexity:sanitize instead of complexity), none at M5b.
-const REPORT_ONLY: string[] = ['speed', 'complexity', 'memory', 'size']
+const SANITIZE_TARGETS = ['sanitize', 'sanitize (style rule)', 'sanitize (glob rule)', 'sanitize ($urls)', 'new Sanitizer + first use', 'sanitize (dictionary)']
+const REPORT_ONLY: string[] = ['speed', ...SANITIZE_TARGETS.map((t) => `complexity:${t}`), 'memory', 'size']
 
 /** Runs test files through scripts/test.ts (so test/milestones.json decides what gates), exiting on failure. */
 function tests(label: string, patterns: string[], node?: string[]): void {

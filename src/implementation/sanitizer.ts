@@ -1,5 +1,5 @@
-// The public API's implementation (declared in ../interfaces/public.ts; docs/ARCHITECTURE.md,
-// section 7), a clone of the browser's HTML Sanitizer API without a DOM: the
+// The public API's implementation (declared in ../interfaces/public.ts; docs/SPEC.md,
+// "API"), a clone of the browser's HTML Sanitizer API without a DOM: the
 // `Sanitizer` class (a configuration and the spec's methods on it),
 // sanitize() ≙ Element.setHTML and sanitizeUnsafe() ≙ Element.setHTMLUnsafe,
 // both taking the spec's `sanitizer` option ("get a sanitizer instance from

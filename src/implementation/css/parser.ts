@@ -301,7 +301,7 @@ export class CssParser {
       }
       if (this.valueIs(name, 'unicode-range')) {
         // "Consume the value of a unicode-range descriptor": retokenize the
-        // value's source text with unicode ranges allowed (see ARCHITECTURE.md).
+        // value's source text with unicode ranges allowed (see SPEC.md, "Deviations" §4).
         const srcStart = vs < valueEnd ? this.start[vs]! : 0
         const srcEnd = vs >= valueEnd ? 0 : valueEnd < n ? this.start[valueEnd]! : this.end
         const first = this.n
@@ -402,7 +402,7 @@ export class CssParser {
 
   /**
    * Drops the input and, when the buffers exceed `limitBytes` together,
-   * reallocates them at their initial sizes (ARCHITECTURE.md, "Memory",
+   * reallocates them at their initial sizes (docs/FINDINGS.md, "The memory budget";
    * policy 2).
    */
   releaseIfLarger(limitBytes: number): boolean {

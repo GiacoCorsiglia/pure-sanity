@@ -35,7 +35,7 @@ sanitize(input, { context: 'tr' })
 This document is **normative**: together with the specs it references, it
 determines everything the library does, so that the library could be
 reimplemented from it alone and behave the same. Performance requirements
-(`docs/BENCHMARKING.md`), implementation details (`docs/ARCHITECTURE.md`)
+(`docs/BENCHMARKING.md`), what the proof of concept learned (`docs/FINDINGS.md`)
 and how conformance is checked (`docs/TESTING.md`) are out of scope. The
 section "Ecosystem compatibility" is informative.
 

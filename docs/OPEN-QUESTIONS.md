@@ -21,8 +21,8 @@ Decided "not now", each revisitable without breaking anything.
 - **Modifier methods for top-level extensions** (`$urls`,
   `$safeOnAttributes`). Today: `new Sanitizer({ ...s.get(), $urls: … })`.
 - **The remaining super-linear complexity case** (`bench/complexity-known.json`):
-  the formatting-list scan, fixed by the hostile-input design in
-  docs/ARCHITECTURE.md §8, which the rewrite builds.
+  the formatting-list scan (R6 in docs/FINDINGS.md §5), which the
+  rewrite must make linear.
 
 ## Resolved
 
@@ -79,7 +79,7 @@ saw that URL; likewise via `background`, `list-style`, `mask`,
 `image-set("…")` string, a scheme-relative `url(//…)`, a custom property
 (`--x: attr(…)` + `border-image: var(--x)`) and `if(else: attr(…))`.
 Firefox 142 and WebKit 26 fetched nothing through `attr()`
-(docs/ARCHITECTURE.md, "attr() and URL policies").
+(docs/FINDINGS.md, "`attr()` defeats URL policies in Chromium").
 
 **Decision.** Wherever the CSS filter runs (a `style` rule, or `$urls` on
 style values and SVG presentation attributes), a declaration containing a

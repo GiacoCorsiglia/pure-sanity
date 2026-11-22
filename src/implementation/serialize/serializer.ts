@@ -18,7 +18,7 @@
 //
 // - sanitize: the spec's output with extra rules so that what we emit
 //   parses back, in a browser, to (a subset of) the tree we vetted. See
-//   docs/ARCHITECTURE.md, "Serializer":
+//   docs/SPEC.md, "Deviations" §1:
 //   - CR is escaped as &#13; in text and attribute values (a raw CR would
 //     reparse as LF);
 //   - an extra LF after <pre>, <textarea>, <listing> when the first child

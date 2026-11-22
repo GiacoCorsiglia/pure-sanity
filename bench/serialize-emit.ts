@@ -6,7 +6,7 @@
 //             in 8 Ki chunks at the end
 //   u16+td    the same buffer, decoded with TextDecoder('utf-16le')
 //   node --experimental-strip-types --no-warnings bench/serialize-emit.ts
-// Results are in docs/ARCHITECTURE.md ("Serializer").
+// Results are in docs/FINDINGS.md ("The output buffer").
 
 import { parseFragment } from '../src/implementation/parser.ts'
 import { ATTR_STRIDE, ATTR_VALUE_IN_BUF, NodeFlag, NodeKind, type Tree } from '../src/implementation/tree/arena.ts'

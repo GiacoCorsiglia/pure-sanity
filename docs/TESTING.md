@@ -400,6 +400,8 @@ these, each citing the SPEC text it checks:
 - **Round trip** (SPEC "Deviations" §1): for any config, the output `o` of
   `sanitize` or `sanitizeUnsafe` satisfies `sanitizeUnsafe(o) === o` in
   the same context: it parses back to a tree that serializes to itself.
+  The exception is `''` in the `html` context, the fallback output, which
+  reparses with an implied `<head>` and `<body>`.
 - **Within the config**: every element, attribute and comment in the
   output is one the config allows, by an independent model of the config
   in `test/support/`. The exceptions are attributes that `$setAttributes`

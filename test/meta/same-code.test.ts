@@ -30,26 +30,16 @@ import { parseDat, repoRoot, SuiteFiles } from '../support/suites.ts'
 // accessors that turn a token or a node into strings for the observers,
 // and the arena dump (the product reads its buffers directly). Not a second
 // parser, but outside the rule. Must be empty when the rewrite lands.
-const PROOF_OF_CONCEPT = new Set<string>([
-  'src/implementation/css/parser.ts:numberText',
-  'src/implementation/tokenizer/tokenizer.ts:attrValue',
-  'src/implementation/tokenizer/tokenizer.ts:name',
-  'src/implementation/tokenizer/tokenizer.ts:publicId',
-  'src/implementation/tokenizer/tokenizer.ts:systemId',
-  'src/implementation/tokenizer/tokenizer.ts:text',
-  'src/implementation/tree/arena.ts:attrLocalName',
-  'src/implementation/tree/arena.ts:attrNamespace',
-  'src/implementation/tree/arena.ts:attrRemoved',
-  'src/implementation/tree/arena.ts:localName',
-  'src/implementation/tree/dump.ts:(anonymous)',
-  'src/implementation/tree/dump.ts:attrLines',
-  'src/implementation/tree/dump.ts:dumpArena',
-  'src/implementation/tree/dump.ts:pushChildren',
-])
+const PROOF_OF_CONCEPT = new Set<string>([])
 
 const session = new Session()
 session.connect()
 await session.post('Profiler.enable')
+// One-time lazy initialization (the named character reference table, each
+// side's reused parser objects) runs before anything is measured, or it
+// counts for whichever side runs it first.
+sanitizeUnsafe('&notin;')
+parseHtmlFragment('&notin;', 'body', { scripting: true })
 await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: false })
 
 const parserSide = new Set<string>()

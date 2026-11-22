@@ -106,10 +106,11 @@ test('hostile sizes: 20000 elements and attributes construct, modify and get() i
     s.get()
     return performance.now() - t0
   }
-  time(2000)
-  const small = Math.max(time(2000), 1)
-  const large = time(20000)
-  // 10× the input: allow up to 40× the time (quadratic would be ~100×).
+  // Best of three on each side, so a busy machine (tests run in parallel) doesn't decide it.
+  const best = (n: number): number => Math.min(time(n), time(n), time(n))
+  best(2000)
+  const small = Math.max(best(2000), 1)
+  const large = best(20000)
   assert.ok(large < small * 40, `2000: ${small.toFixed(1)}ms, 20000: ${large.toFixed(1)}ms`)
 })
 

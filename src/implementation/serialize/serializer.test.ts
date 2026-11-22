@@ -1,0 +1,100 @@
+// Implementation tests for the serializer and the round-trip comparison
+// (docs/REWRITE.md, M5a): the "plain" flag is sound (a skipped reparse
+// would have matched), and the comparison catches what it must. The
+// serializer's rules themselves are spec tests (test/spec/deviations.test.ts).
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import fc from 'fast-check'
+import { fcParams, htmlArbitrary } from '../../../test/support/arbitraries.ts'
+import { CompiledConfig } from '../config/compile.ts'
+import { cloneConfig, configure, defaultConfig, removeUnsafe } from '../config/config.ts'
+import { TreeBuilder } from '../html/builder.ts'
+import { T } from '../html/tags.ts'
+import { NS_HTML } from '../html/tree.ts'
+import { Comparer } from './compare.ts'
+import { Serializer } from './serializer.ts'
+
+const a = new TreeBuilder()
+const b = new TreeBuilder()
+const serializer = new Serializer()
+const comparer = new Comparer()
+
+const safeDefault = cloneConfig(defaultConfig())
+removeUnsafe(safeDefault)
+const SANITIZERS = [
+  null,
+  new CompiledConfig(safeDefault, true),
+  // Trees no string produces: block, list and table parts moved out of their parents.
+  new CompiledConfig(configure({ replaceWithChildrenElements: ['ul', 'ol', 'dl', 'span', 'table', 'tr', 'td', 'tbody', 'object', 'button', 'a', 'nobr', 'form', 'h1', 'div'], removeElements: ['b', 'address'] }, true), false),
+  new CompiledConfig(configure({ replaceWithChildrenElements: ['p', 'li', 'dd', 'section', 'pre', 'center', 'select', 'option'] }, true), false),
+]
+
+/** Parses `html` with `san`, serializes it, and returns the output, its plain flag and whether its reparse matches. */
+function roundTrip(html: string, context: string, san: CompiledConfig | null): { out: string; plain: boolean; same: boolean } {
+  const ctx = { id: T[context.toUpperCase()]! }
+  try {
+    const t = a.parseFragment(html, NS_HTML, context, { scripting: true, sanitizer: san })
+    const { html: out, plain } = serializer.serialize(t, ctx)
+    const r = b.parseFragment(out, NS_HTML, context, { scripting: true })
+    return { out, plain, same: comparer.equal(t, ctx, r) }
+  } finally {
+    a.release()
+    b.release()
+  }
+}
+
+const TAGS = [
+  'p', 'div', 'li', 'ul', 'ol', 'dd', 'dt', 'dl', 'h1', 'h2', 'a', 'b', 'i', 'nobr', 'button', 'form', 'object', 'marquee', 'pre', 'listing',
+  'span', 'hr', 'br', 'img', 'input', 'address', 'section', 'x-y', 'font', 'param', 'blockquote', 'center', 'table', 'tr', 'td', 'select', 'option',
+]
+const blockArbitrary = fc
+  .array(
+    fc.oneof(
+      fc.constantFrom(...TAGS).map((t) => `<${t}>`),
+      fc.constantFrom(...TAGS).map((t) => `</${t}>`),
+      fc.constantFrom('x', '\n', '\nx', ' ', '<!--c-->', '&amp;'),
+    ),
+    { maxLength: 25 },
+  )
+  .map((ts) => ts.join(''))
+
+test('plain output always matches its reparse: skipping the check is sound', () => {
+  let plain = 0
+  fc.assert(
+    fc.property(fc.oneof(htmlArbitrary, blockArbitrary), fc.constantFrom('body', 'form', 'td', 'caption'), fc.constantFrom(...SANITIZERS), (html, context, san) => {
+      const r = roundTrip(html, context, san)
+      if (r.plain) {
+        plain++
+        assert.ok(r.same, `plain but the reparse differs: ${JSON.stringify(r.out)}`)
+      }
+    }),
+    fcParams(3000),
+  )
+  // The flag is useful, not just sound: most of these are plain.
+  assert.ok(plain > 1000, `only ${plain} plain`)
+})
+
+test('the comparison catches trees no string produces', () => {
+  // An a foster-parented out of a table nests in the outer a; written out, the second <a> closes the first.
+  assert.equal(roundTrip('<a><table><a>x', 'body', null).same, false)
+  // A cell the config moved out of its table: written as <td>, which the body ignores.
+  const noTable = new CompiledConfig(configure({ replaceWithChildrenElements: ['table', 'tbody', 'tr'] }, true), false)
+  assert.equal(roundTrip('<table><tr><td>x</td></tr></table>', 'body', noTable).same, false)
+  assert.equal(roundTrip('<p><table><td>x</td></table>', 'body', noTable).same, false)
+  // The adoption agency's output is an ordinary tree: it writes and reparses as itself.
+  assert.equal(roundTrip('<b><p>a</b>b', 'body', null).same, true)
+})
+
+test('plain is off where the reparse could differ', () => {
+  for (const [html, context] of [
+    ['<p>x</p>', 'table'],
+    ['<svg></svg>', 'body'],
+    ['<textarea>x</textarea>', 'body'],
+    ['<template>x</template>', 'body'],
+  ] as const) {
+    assert.equal(roundTrip(html, context, null).plain, false, `${html} in ${context}`)
+  }
+  for (const html of ['<p>a<b>b</b></p><ul><li>c<li>d</ul>', '<h1>t</h1><div><p>x</p></div>', '<a href=x>l</a><a>m</a>', '<pre>\n\nx</pre>']) {
+    assert.equal(roundTrip(html, 'body', null).plain, true, html)
+  }
+})

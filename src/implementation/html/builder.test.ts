@@ -6,8 +6,75 @@ import { describe, test } from 'node:test'
 import fc from 'fast-check'
 import { fcParams, htmlArbitrary } from '../../../test/support/arbitraries.ts'
 import { KEEP, type ParserSanitizer, REMOVE, REPLACE, TreeBuilder } from './builder.ts'
-import { dump } from './dump.ts'
-import { COMMENT, ELEMENT, NodeBudgetError, NS_HTML, TEXT, type Tree } from './tree.ts'
+import { TEMPLATE } from './tags.ts'
+import { COMMENT, DOCTYPE, ELEMENT, NodeBudgetError, NS_HTML, NS_MATH, NS_SVG, PI, TEXT, type Tree } from './tree.ts'
+
+// A copy of src/implementation/html.observe.ts's dump: code under src/ may not import *.observe.ts
+// modules (test/meta/wiring.test.ts), and contract code may not reach the arena.
+
+const ATTR_PREFIX = ['', 'xlink ', 'xml ', 'xmlns ']
+
+function attrLines(t: Tree, n: number, pad: string, out: string[]): void {
+  const attrs: [string, string][] = []
+  for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
+    if (t.attrFlags(i) & 8 /* A_REMOVED */) continue
+    attrs.push([ATTR_PREFIX[t.attrNs(i)] + t.attrLocalName(i), t.attrValue(i)])
+  }
+  attrs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  for (const [name, value] of attrs) out.push(`${pad}${name}="${value}"`)
+}
+
+/** The html5lib tree-construction dump (the `#document` format of the .dat tests) of `root`'s children (default: the tree's root). Iterative: any depth works. */
+function dump(t: Tree, root = t.root): string {
+  const lines: string[] = []
+  // [node, depth] pairs; a node's children are pushed in reverse so the first pops first.
+  const stack: number[] = []
+  const pushChildren = (parent: number, depth: number): void => {
+    const start = stack.length
+    for (let c = t.lastChild(parent); c !== 0; c = t.prev(c)) stack.push(c, depth)
+    void start
+  }
+  pushChildren(root, 0)
+  while (stack.length > 0) {
+    const depth = stack.pop()!
+    const n = stack.pop()!
+    const pad = `| ${'  '.repeat(depth)}`
+    switch (t.kind(n)) {
+      case DOCTYPE: {
+        const i = t.d0(n)
+        const name = t.strs[i] ?? ''
+        const pub = t.strs[i + 1]
+        const sys = t.strs[i + 2]
+        lines.push(pub || sys ? `${pad}<!DOCTYPE ${name} "${pub ?? ''}" "${sys ?? ''}">` : `${pad}<!DOCTYPE ${name}>`)
+        break
+      }
+      case COMMENT:
+        lines.push(`${pad}<!-- ${t.data(n)} -->`)
+        break
+      case PI:
+        lines.push(`${pad}<?${t.strs[t.d0(n)]} ${t.strs[t.d0(n) + 1]}?>`)
+        break
+      case TEXT:
+        lines.push(`${pad}"${t.data(n)}"`)
+        break
+      case ELEMENT: {
+        const ns = t.ns(n)
+        const prefix = ns === NS_SVG ? 'svg ' : ns === NS_MATH ? 'math ' : ''
+        lines.push(`${pad}<${prefix}${t.localName(n)}>`)
+        const attrPad = `| ${'  '.repeat(depth + 1)}`
+        attrLines(t, n, attrPad, lines)
+        // Children go on the stack first, so the template contents (pushed last) come out first.
+        pushChildren(n, depth + 1)
+        if (ns === NS_HTML && t.is(n, TEMPLATE)) {
+          pushChildren(t.contents(n), depth + 2)
+          lines.push(`${attrPad}content`)
+        }
+        break
+      }
+    }
+  }
+  return lines.join('\n')
+}
 
 const builder = new TreeBuilder()
 

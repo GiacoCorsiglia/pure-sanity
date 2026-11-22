@@ -145,11 +145,17 @@ would pass while `sanitize()` is wrong. Two checks rule that out:
   reaches a package dependency, and no module under `src/` uses dynamic
   `import()`.
 - **Same code.** A module reachable from both entries could still hold
-  a second parser that only the seam calls. So the parser suites and the
-  public-API suites run once more with Node's test coverage, and every
-  function under `src/implementation/` that the parser suites execute must
-  also be executed by the public-API suites (the `*.observe.ts` modules
-  aside).
+  a second parser that only the seam calls. So
+  `test/meta/same-code.test.ts` runs the parser suites' inputs twice under
+  V8's precise coverage, attributed per call: through the parser
+  functions, and through `sanitizeUnsafe()` and `sanitize()` placed where
+  the parser would read them (an RCDATA tokenizer input inside a
+  `<textarea>`, a CSS input as a `style` value). Every function under
+  `src/implementation/` that the first run executes must also be executed
+  by the second (the `*.observe.ts` modules aside). The first run is
+  limited to what the product itself does: fragments with scripting on,
+  and lists of component values and declarations, not documents,
+  scripting off, or a single value or declaration.
 - **Agreement.** `sanitizeUnsafe(x, { context })` with no sanitizer is the
   product's own parse and serialize. The *content* property (below)
   checks, over generated input, that reparsing that output through

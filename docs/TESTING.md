@@ -481,6 +481,14 @@ else may fail, and each entry pins:
   listed case whose output changes fails, so a baselined case can't drift
   to other output, unsafe or empty, unnoticed.
 
+During the rewrite ([`REWRITE.md`](REWRITE.md)), the baselines also hold the
+category **proof-of-concept bug**: a case the proof of concept gets wrong
+for a reason SPEC doesn't justify. Its bugs are not fixed, but its cases
+still run with their output pinned, so the rewrite has to make each one
+pass (and then remove its entry). Where a generated-input layer finds such
+a bug, the counterexample becomes a spec case in that category. The
+category must be empty when the rewrite lands.
+
 `pnpm baseline` rewrites the files from the current results. It keeps
 existing categories and gives new entries the category `unclassified`,
 which the meta tests reject until someone assigns one. Use it only for an

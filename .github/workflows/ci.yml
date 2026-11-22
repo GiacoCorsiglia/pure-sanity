@@ -1,13 +1,11 @@
-# Every PR and push to main: typecheck, build and tests (`check`), and the
-# benchmark gates (`gates`). docs/TESTING.md describes the full layout,
-# including the browser oracles and the nightly runs, which come back as the
-# new test suite is built; docs/BENCHMARKING.md describes the benchmark gates.
+# Thin on purpose: each job is `node scripts/ci.ts <job>`, which runs the
+# same way locally. docs/TESTING.md and docs/BENCHMARKING.md, "CI".
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [main] # PR branches are covered by pull_request
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -20,19 +18,22 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 60 # backstop only (docs/TESTING.md, "CI")
+    timeout-minutes: 60 # backstop only
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.0
           cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: .cache/suites
+          key: suites-${{ hashFiles('test/suites.json') }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm build
-      - run: pnpm test
+      - run: node scripts/ci.ts check
 
+  # The proof of concept's benchmark gates, until the benchmarks are rebuilt.
   gates:
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only

@@ -1,0 +1,28 @@
+{
+  "cases": {
+    "scripted_adoption01.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         id=\"A\"\n|         <script>\n|           \"document.getElementById(\"A\").id = \"B\"\"\n|     <b>\n|       id=\"A\"\n|       \"TEXT\""
+    },
+    "scripted_ark.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <script>\n|               \"document.getElementsByTagName(\"font\")[2].setAttribute(\"size\", \"5\");\"\n|             <font>\n|               size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             \"X\""
+    },
+    "scripted_foster01.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     <b>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <script>\n|             \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\""
+    },
+    "scripted_foster01.dat#1 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     \"FOSTERTEXT\"\n|     <table>\n|       <tbody>\n|         <tr>\n|           <script>\n|             \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\""
+    },
+    "scripted_webkit01.dat#0 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"2\")\"\n|     \"3\""
+    },
+    "scripted_webkit01.dat#1 scripting on": {
+      "category": "scripted parsing",
+      "output": "| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"<script>document.write('2')</scr\"+ \"ipt><script>document.write('3')</scr\" + \"ipt>\")\"\n|     \"4\""
+    }
+  }
+}

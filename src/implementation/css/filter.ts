@@ -8,6 +8,7 @@
 import { DECLARATION, Parser, V_HASH_ID, type Values } from './parser.ts'
 import * as T from './tokenizer.ts'
 import { keyedStart, keyedStep } from '../names/table.ts'
+import { free, KEPT, text, units } from '../units.ts'
 
 /** What a declaration needs to pass besides the filter. */
 export interface CssRule {
@@ -157,16 +158,29 @@ function named(s: string, from: number, to: number, word: string): boolean {
 
 /** The serialization's units (reused; dropped past 64K units): one string is built, at the end. */
 class Buf {
-  b = new Uint16Array(1024)
+  b: Uint16Array = units(0, 0)
   n = 0
+  /** Whether `b` is the shared buffer (../units.ts). */
+  private shared = true
+
+  /** Starts an output, in the shared buffer when it is free. */
+  begin(): void {
+    this.n = 0
+    this.shared = free()
+    this.b = this.shared ? units(0, 0) : new Uint16Array(1024)
+  }
 
   room(k: number): Uint16Array {
     if (this.n + k > this.b.length) {
       let size = this.b.length * 2
       while (size < this.n + k) size *= 2
-      const g = new Uint16Array(size)
-      g.set(this.b.subarray(0, this.n))
-      this.b = g
+      if (this.shared && size <= KEPT) this.b = units(size, this.n)
+      else {
+        const g = new Uint16Array(size)
+        g.set(this.b.subarray(0, this.n))
+        this.b = g
+        this.shared = false
+      }
     }
     return this.b
   }
@@ -197,20 +211,18 @@ class Buf {
 
   /** The units from `from` on, as a string. They are well-formed: the tokenizer's preprocessing replaced lone surrogates. */
   text(from: number): string {
-    if (decoder !== null) return decoder.decode(this.b.subarray(from, this.n))
-    let out = ''
-    for (let i = from; i < this.n; i += 8192) out += String.fromCharCode.apply(null, this.b.subarray(i, Math.min(this.n, i + 8192)) as unknown as number[])
-    return out
+    return text(this.b, from, this.n, true)
   }
 
+  /** Lets go of a buffer of its own. */
   release(): void {
     this.n = 0
-    if (this.b.length > 1 << 16) this.b = new Uint16Array(1024)
+    if (!this.shared) this.b = units(0, 0)
+    this.shared = true
   }
 }
 
 const w = new Buf()
-const decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le') : null
 
 /** One code unit of an identifier `s[from, to)` at `i`, serialized (CSSOM, with SPEC's additions); `positional`: the rules for its start apply. */
 function identChar(s: string, from: number, to: number, i: number, positional: boolean): void {
@@ -287,8 +299,8 @@ const digit = (c: number): boolean => c >= 0x30 && c <= 0x39
 function unit(s: string, from: number, to: number): void {
   const c0 = s.charCodeAt(from)
   if ((c0 | 0x20) === 0x65) {
-    const c1 = s.charCodeAt(from + 1)
-    if (digit(c1) || ((c1 === 0x2b || c1 === 0x2d) && digit(s.charCodeAt(from + 2)))) {
+    const c1 = from + 1 < to ? s.charCodeAt(from + 1) : -1
+    if (digit(c1) || ((c1 === 0x2b || c1 === 0x2d) && from + 2 < to && digit(s.charCodeAt(from + 2)))) {
       w.hex(c0)
       for (let i = from + 1; i < to; i++) identChar(s, from, to, i, false)
       return
@@ -506,7 +518,7 @@ let fRule: CssRule | null = null
 
 /** A `style` value filtered under `rule`: the kept declarations, canonical, or null when none is kept. */
 export function filterStyle(input: string, rule: CssRule): string | null {
-  w.n = 0
+  w.begin()
   fRule = rule
   try {
     parser.parseDeclarationList(input, declaration)
@@ -616,7 +628,7 @@ export function filterPresentation(input: string, url: (u: string) => boolean): 
   const v = parser.values
   try {
     if (!passes(v, 0, v.count, false, url)) return null
-    w.n = 0
+    w.begin()
     canonical(v, 0, v.count)
     const from = sameAt(input)
     return from >= 0 ? input.slice(from, from + w.n) : w.text(0)

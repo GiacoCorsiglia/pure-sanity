@@ -80,9 +80,10 @@ export const A_STR = 4
 /** The value is its range of the input with canonical references in it (./canon.ts). */
 export const A_RAW = 16
 /**
- * The value is its range of the input with character references in it, not
- * all canonical (./canon.ts, decodeAttr); it becomes a string (A_STR) when
- * first read, so attrSrc/attrFrom/attrTo never see it.
+ * The value is its range of the input, a quoted value that is not
+ * canonical, read through its character references, U+0000 and CR
+ * (./canon.ts, decodeAttr); it becomes a string (A_STR) when first read,
+ * so attrSrc/attrFrom/attrTo never see it.
  */
 export const A_REFS = 32
 /** Removed by the parser sanitizer; the record stays, since Noah's Ark compares parsed attributes. */
@@ -515,6 +516,13 @@ export class Tree {
     const f = this.attrs[o + 3]!
     if ((f & A_STR) !== 0) return this.strs[this.attrs[o + 1]!]!
     return (f & A_RAW) !== 0 ? decodeRaw(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!) : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
+  }
+
+  /** The value, decoded, for a rule that reads it as CSS: an A_REFS range is decoded and preprocessed (../css), and is not kept. */
+  cssValue(i: number): string {
+    if (!this.attrRefs(i)) return this.attrValue(i)
+    const o = i * ATTR_STRIDE
+    return decodeAttr(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!, true)
   }
 
   /** Whether the value is an A_REFS range not yet read as a string: its range is input[refsFrom, refsTo) (./canon.ts, decodeAttr). */

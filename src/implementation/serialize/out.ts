@@ -1,5 +1,5 @@
 // The serializer's output buffer (docs/DESIGN.md, "Output"): UTF-16 code
-// units in a reused Uint16Array of at most LIMIT units; when it fills, its
+// units in the reused buffer of ../units.ts, of at most LIMIT units; when it fills, its
 // units become a piece of the output string and it starts again, so what
 // is kept between calls stays bounded and a large output is never copied
 // while it grows. Pieces are large: an output the round-trip check reparses
@@ -9,16 +9,17 @@
 // of a pair); otherwise String.fromCharCode over chunks.
 
 import { matchReference, type RefMatch } from '../html/entities.ts'
+import { acquire, KEPT, release, text, units } from '../units.ts'
 
-const LIMIT = 1 << 18 // 512 KB
+const LIMIT = KEPT
 /** Units read per step by the writers, so a step's worst case (6 units each) fits in LIMIT. */
 const BLOCK = 8192
-const CHUNK = 8192
-const decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le') : null
 
 export class Out {
-  buf = new Uint16Array(4096)
+  buf: Uint16Array = units(0, 0)
   len = 0
+  /** Whether `buf` is the shared buffer, held until `release`. */
+  private held = false
   /** The output before `buf`. */
   private pieces = ''
   private wellFormed = true
@@ -28,6 +29,14 @@ export class Out {
     this.len = 0
     this.pieces = ''
     this.wellFormed = wellFormed
+    this.held = acquire()
+    this.buf = this.held ? units(0, 0) : new Uint16Array(4096)
+  }
+
+  /** Gives the shared buffer back (after `result`, or when serializing failed). */
+  release(): void {
+    if (this.held) release()
+    this.held = false
   }
 
   /** Room for `n` (at most LIMIT) more units; returns the buffer (which may have moved, and `len` changed). */
@@ -40,8 +49,13 @@ export class Out {
     }
     let size = this.buf.length * 2
     while (size < this.len + n) size *= 2
-    const b = new Uint16Array(Math.min(size, LIMIT))
-    b.set(this.buf.subarray(0, this.len))
+    size = Math.min(size, LIMIT)
+    let b: Uint16Array
+    if (this.held) b = units(size, this.len)
+    else {
+      b = new Uint16Array(size)
+      b.set(this.buf.subarray(0, this.len))
+    }
     this.buf = b
     return b
   }
@@ -58,11 +72,7 @@ export class Out {
   }
 
   private decode(len: number): string {
-    if (len === 0) return ''
-    if (this.wellFormed && decoder !== null) return decoder.decode(this.buf.subarray(0, len))
-    let s = ''
-    for (let i = 0; i < len; i += CHUNK) s += String.fromCharCode.apply(null, this.buf.subarray(i, Math.min(len, i + CHUNK)) as unknown as number[])
-    return s
+    return text(this.buf, 0, len, this.wellFormed)
   }
 
   unit(c: number): void {
@@ -111,9 +121,16 @@ export class Out {
     let seg = from
     for (let i = from; i < to; ) {
       const c = s.charCodeAt(i)
-      if (c === 0x0d && !attr) {
+      if (c === 0) {
+        // Only in an A_REFS value (raw text has none).
+        this.escaped(s, seg, i, attr)
+        this.unit(0xfffd)
+        seg = ++i
+        continue
+      }
+      if (c === 0x0d) {
         // CR and CRLF are LF.
-        this.escaped(s, seg, i, false)
+        this.escaped(s, seg, i, attr)
         this.unit(0x0a)
         i += i + 1 < to && s.charCodeAt(i + 1) === 0x0a ? 2 : 1
         seg = i

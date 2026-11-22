@@ -635,68 +635,37 @@ export class Tokenizer {
           const quote = c
           p++
           vStart = p
-          let seg = p
           const close = s.indexOf(quote === 0x22 ? '"' : "'", p)
           if (close < 0) return this.eof()
-          // Verbatim unless an "&" or U+0000 comes before the quote.
+          // Verbatim unless an "&", U+0000 or CR comes before the quote.
           if (this.amp(p) > close && this.nul0(p) > close && this.crAt(p) > close) p = close
           for (;;) {
             c = s.charCodeAt(p)
             if (c === quote) break
+            let ref = false
             if (c === 0x26) {
               matchReference(s, p, true, this.ref)
               if (this.ref.end >= 0) {
-                if (canon) {
-                  const k = canonicalRef(s, p, true)
-                  if (k !== 0 && k === this.ref.end - p) {
-                    raw = true
-                    p += k
-                    continue
-                  }
-                  canon = false
-                  if (this.nul0(p) > close && this.crAt(p) > close) {
-                    refs = true
-                    p = close
-                    break
-                  }
-                  if (raw) {
-                    decoded = decodeRaw(s, seg, p)
-                    seg = p
-                  }
+                const k = canonicalRef(s, p, true)
+                if (k !== 0 && k === this.ref.end - p) {
+                  raw = true
+                  p += k
+                  continue
                 }
-                decoded = (decoded ?? '') + s.slice(seg, p) + this.ref.value
-                p = seg = this.ref.end
-                continue
+                ref = true
               }
             }
-            if (canon && (c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22)) {
+            if (ref || c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22) {
+              // Not canonical: the value needs no string, it is read through its
+              // references when used (REFS_VALUE), with U+0000 and CR as decodeAttr reads them.
               canon = false
-              if (c !== 0 && c !== 0x0d && this.nul0(p) > close && this.crAt(p) > close) {
-                // The rest needs no string: read through its references when used.
-                refs = raw || this.amp(p) < close
-                p = close
-                break
-              }
-              if (raw) {
-                decoded = decodeRaw(s, seg, p)
-                seg = p
-              }
-            }
-            if (c === 0) {
-              decoded = (decoded ?? '') + s.slice(seg, p) + '�'
-              seg = ++p
-              continue
-            }
-            if (c === 0x0d) {
-              decoded = (decoded ?? '') + s.slice(seg, p) + '\n'
-              if (s.charCodeAt(++p) === 0x0a) p++
-              seg = p
-              continue
+              refs = true
+              p = close
+              break
             }
             p++
           }
           vEnd = p
-          if (decoded !== null) decoded += s.slice(seg, p)
           p++
           // After attribute value (quoted).
           if (p >= len) return this.eof()

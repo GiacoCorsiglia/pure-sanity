@@ -299,9 +299,10 @@ const DEFAULT_POLICY = urlPolicy({})
  * A compiled `$value` rule: the value to keep, or null to remove the
  * attribute. `inPlace`, where a rule has one, reads a value in place,
  * `s[from, to)` (not a raw range): 1 kept as it is, 0 removed, -1 when
- * only the string can tell.
+ * only the string can tell. `css`: the rule reads the value as CSS, so it
+ * may be given preprocessed (CSS Syntax §3.3).
  */
-export type ValueCheck = ((kind: number, value: string) => string | null) & { inPlace?: (s: string, from: number, to: number) => number }
+export type ValueCheck = ((kind: number, value: string) => string | null) & { inPlace?: (s: string, from: number, to: number) => number; css?: true }
 
 /** Compiles a `$value` rule; `urls` is the config's `$urls` (compiled), if any. */
 export function valueCheck(r: ValueRuleC, urls: UrlCheck | null): ValueCheck {
@@ -326,7 +327,7 @@ export function valueCheck(r: ValueRuleC, urls: UrlCheck | null): ValueCheck {
         url: r.urls !== undefined ? urlPolicy(r.urls) : urls ?? DEFAULT_POLICY,
         important: r.important ?? true,
       }
-      return (_k, v) => filterStyle(v, rule)
+      return Object.assign((_k: number, v: string) => filterStyle(v, rule), { css: true as const })
     }
   }
 }

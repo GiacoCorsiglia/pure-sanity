@@ -165,7 +165,9 @@ export class CompiledConfig implements ParserSanitizer {
       const r = p.rule.inPlace(t.attrSrc(i), t.attrFrom(i), t.attrTo(i))
       if (r >= 0) return r === 1
     }
-    const value = t.attrValue(i)
+    // A CSS rule's input, decoded and preprocessed in one pass: the attribute then takes the rule's output.
+    const css = p.rule !== null && p.rule.css === true && t.attrRefs(i)
+    const value = css ? t.cssValue(i) : t.attrValue(i)
     if (p.spec !== V_NONE && !this.specAllows(p.spec, value)) return false
     if (p.rule === null && p.urls === K_OTHER) return true
     // The extensions: the rule, then $urls on its output, then the spec's checks again.
@@ -173,7 +175,7 @@ export class CompiledConfig implements ParserSanitizer {
     if (p.rule !== null) out = p.rule(p.kind, out)
     if (out !== null && p.urls !== K_OTHER) out = underPolicy(p.urls, out, this.urls!)
     if (out === null) return false
-    if (out !== value) {
+    if (out !== value || css) {
       if (p.spec !== V_NONE && !this.specAllows(p.spec, out)) return false
       t.setAttrValue(i, out)
     }

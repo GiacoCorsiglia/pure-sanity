@@ -72,8 +72,12 @@ export class Serializer implements Sink {
     this.sTop = 0
     this.state[0] = 0
     this.lfDropped = false
-    this.walker.walk(t, ctx, this)
-    return this.out.result()
+    try {
+      this.walker.walk(t, ctx, this)
+      return this.out.result()
+    } finally {
+      this.out.release()
+    }
   }
 
   /** Updates the plain flag for an element opened as the current node's child, and pushes its state. */

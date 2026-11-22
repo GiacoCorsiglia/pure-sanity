@@ -15,6 +15,7 @@
 // and it has no "<", ">", U+00A0 or '"' (which the serializer escapes).
 // It has no CR.
 
+import { flatBuilder, text } from '../units.ts'
 import { matchReference, type RefMatch } from './entities.ts'
 
 /** The length of the canonical reference at `s[p]` ("&"), or 0: 5 `&amp;`, 4 `&lt;` `&gt;`, 6 `&nbsp;` (and `&quot;` when `attr`). */
@@ -51,9 +52,28 @@ export function refLength(s: string, p: number): number {
 
 /** The decoding of raw value `s[from, to)`. */
 export function decodeRaw(s: string, from: number, to: number): string {
+  const first = s.indexOf('&', from)
+  if (first < 0 || first >= to) return s.slice(from, to)
+  const b = flatBuilder(to - from)
+  if (b !== null) {
+    let n = 0
+    let wf = true
+    for (let i = from; i < to; ) {
+      const c = s.charCodeAt(i)
+      if (c === 0x26) {
+        b[n++] = refUnit(s, i)
+        i += refLength(s, i)
+        continue
+      }
+      if ((c & 0xf800) === 0xd800) wf = pairAt(s, i, from, to, wf)
+      b[n++] = c
+      i++
+    }
+    return text(b, 0, n, wf)
+  }
   let out = ''
   let seg = from
-  for (let i = from; i < to; ) {
+  for (let i = first; i < to; ) {
     if (s.charCodeAt(i) !== 0x26) {
       i++
       continue
@@ -65,27 +85,100 @@ export function decodeRaw(s: string, from: number, to: number): string {
   return out + s.slice(seg, to)
 }
 
+/** `wf`, and false unless the surrogate at `s[i]` is half of a pair in `s[from, to)`. */
+function pairAt(s: string, i: number, from: number, to: number, wf: boolean): boolean {
+  const c = s.charCodeAt(i)
+  if (c <= 0xdbff) return wf && i + 1 < to && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+  return wf && i > from && (s.charCodeAt(i - 1) & 0xfc00) === 0xd800
+}
+
 const ref: RefMatch = { end: 0, value: '', code: -1 }
 
 /**
- * The decoding of attribute value `s[from, to)`, with no U+0000 or CR, read
- * through its character references as the tokenizer read them (in an
- * attribute value, matchReference reads only what follows, and stops before
- * the quote or the whitespace or ">" that ended the value).
+ * The decoding of attribute value `s[from, to)`, read through its
+ * character references as the tokenizer read them (in an attribute value,
+ * matchReference reads only what follows, and stops before the quote or the
+ * whitespace or ">" that ended the value), with U+0000 as U+FFFD and CR or
+ * CRLF as LF. With `css`, the result may also be preprocessed as CSS is
+ * (CSS Syntax §3.3), which the CSS tokenizer then need not do again.
  */
-export function decodeAttr(s: string, from: number, to: number): string {
-  let out = ''
-  let seg = from
-  for (let i = s.indexOf('&', from); i >= 0 && i < to; i = s.indexOf('&', i)) {
-    matchReference(s, i, true, ref)
-    if (ref.end < 0) {
+export function decodeAttr(s: string, from: number, to: number, css = false): string {
+  const b = flatBuilder(to - from)
+  if (b === null) return decodeAttrJoined(s, from, to)
+  // A reference's decoding is never longer than the reference.
+  let n = 0
+  let wf = true
+  for (let i = from; i < to; ) {
+    const c = s.charCodeAt(i)
+    if (c === 0x26) {
+      matchReference(s, i, true, ref)
+      if (ref.end >= 0) {
+        const v = ref.value
+        for (let k = 0; k < v.length; k++) b[n++] = v.charCodeAt(k)
+        i = ref.end
+        continue
+      }
+    } else if (c === 0) {
+      b[n++] = 0xfffd
       i++
       continue
-    }
-    out += s.slice(seg, i) + ref.value
-    i = seg = ref.end
+    } else if (c === 0x0d) {
+      b[n++] = 0x0a
+      i += i + 1 < to && s.charCodeAt(i + 1) === 0x0a ? 2 : 1
+      continue
+    } else if ((c & 0xf800) === 0xd800) wf = pairAt(s, i, from, to, wf)
+    b[n++] = c
+    i++
   }
-  return out + s.slice(seg, to)
+  if (!css) return text(b, 0, n, wf)
+  return text(b, 0, cssPreprocessed(b, n), true)
+}
+
+/** Preprocesses `b[0, n)` as CSS (CR, CRLF and FF as LF, U+0000 and lone surrogates as U+FFFD) in place; returns its new length. */
+function cssPreprocessed(b: Uint16Array, n: number): number {
+  let m = 0
+  for (let k = 0; k < n; k++) {
+    let u = b[k]!
+    if (u === 0x0d) {
+      u = 0x0a
+      if (k + 1 < n && b[k + 1] === 0x0a) k++
+    } else if (u === 0x0c) u = 0x0a
+    else if (u === 0) u = 0xfffd
+    else if ((u & 0xf800) === 0xd800) {
+      if (u <= 0xdbff && k + 1 < n && (b[k + 1]! & 0xfc00) === 0xdc00) {
+        b[m++] = u
+        u = b[++k]!
+      } else u = 0xfffd
+    }
+    b[m++] = u
+  }
+  return m
+}
+
+/** decodeAttr by concatenation. */
+function decodeAttrJoined(s: string, from: number, to: number): string {
+  let out = ''
+  let seg = from
+  for (let i = from; i < to; ) {
+    const c = s.charCodeAt(i)
+    if (c === 0x26) {
+      matchReference(s, i, true, ref)
+      if (ref.end < 0) {
+        i++
+        continue
+      }
+      out += s.slice(seg, i) + ref.value
+      i = seg = ref.end
+    } else if (c === 0) {
+      out += s.slice(seg, i) + '\ufffd'
+      seg = ++i
+    } else if (c === 0x0d) {
+      out += s.slice(seg, i) + '\n'
+      i += i + 1 < to && s.charCodeAt(i + 1) === 0x0a ? 2 : 1
+      seg = i
+    } else i++
+  }
+  return seg === from ? s.slice(from, to) : out + s.slice(seg, to)
 }
 
 /** The decoding of raw text `s[from, to)`. */
@@ -122,6 +215,10 @@ export function decodeText(s: string, from: number, to: number): string {
  * as schemeIs reads a raw range: a reference's "&" stands for such a unit.
  */
 export function refsInert(s: string, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) {
+    const c = s.charCodeAt(i)
+    if (c === 0 || c === 0x0d) return false
+  }
   for (let i = s.indexOf('&', from); i >= 0 && i < to; i = s.indexOf('&', i + 1)) {
     matchReference(s, i, true, ref, true)
     if (ref.end < 0) continue
@@ -194,9 +291,14 @@ export class TextCursor {
     if (this.pendAt < this.pend.length) return this.pend.charCodeAt(this.pendAt++)
     const s = this.s
     const c = s.charCodeAt(this.i)
-    if (this.raw && c === 0x0d && !this.attr) {
+    if (this.raw && c === 0x0d) {
       this.i += this.i + 1 < this.end && s.charCodeAt(this.i + 1) === 0x0a ? 2 : 1
       return 0x0a
+    }
+    if (this.raw && c === 0) {
+      // Only in an A_REFS value (raw text has none).
+      this.i++
+      return 0xfffd
     }
     if (this.raw && c === 0x26) {
       const r = this.ref

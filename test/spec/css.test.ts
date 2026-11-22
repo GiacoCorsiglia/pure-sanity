@@ -101,6 +101,8 @@ describe('Deviations from the specs > 4. CSS', () => {
 
   test('canonical value: the escapes invariant 1 needs', () => {
     assertStable(css('width: 1\\65 3', ['width']) ?? '', 'width: 1\\65 3;')
+    // A unit `e` followed by `+5`: the unit alone decides its escape; the comment keeps the tokens apart.
+    assertStable(css('--x: 2e2e+5', ['--x']) ?? '', '--x: 2e2e/**/+5;')
     assertStable(css('--x: --', ['--x']) ?? '', '--x: -\\-;')
     assertStable(css('--x: (<!)', ['--x']) ?? '', '--x: (</**/!);')
     assertStable(css('--x: a\\ b', ['--x']) ?? '', '--x: a\\20 b;')

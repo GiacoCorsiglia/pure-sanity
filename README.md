@@ -9,8 +9,9 @@ guaranteed to parse back to the tree it vetted.
 
 **Status:** the specification ([docs/SPEC.md](docs/SPEC.md), with the
 public interface in [src/interfaces/public.ts](src/interfaces/public.ts))
-is settled. The test suite is being rewritten from it
-([docs/TESTING.md](docs/TESTING.md)), and everything under
+is settled. The test suite and the benchmarks are being rewritten from
+it ([docs/TESTING.md](docs/TESTING.md),
+[docs/BENCHMARKING.md](docs/BENCHMARKING.md)), and everything under
 `src/implementation/` is a proof of concept that will be rewritten after
 that. Not yet published to npm.
 
@@ -249,15 +250,23 @@ pnpm bench --check          # public API speed vs. bench/speed-baseline.json (CI
 pnpm bench:complexity --check  # hostile inputs must scale linearly (CI)
 ```
 
-## Testing
+## Documents
 
-Parser conformance comes first, and real browsers are the final judge.
-How conformance is checked (the external suites, pinned rather than
-vendored; spec, type and property tests; parse5 differentials; browser
-oracles in Chromium, Firefox and WebKit; baselines; CI):
-[docs/TESTING.md](docs/TESTING.md). The memory, speed and complexity
-gates, and how speed and memory are measured: [docs/BENCHMARKING.md](docs/BENCHMARKING.md). Design and findings of the proof
-of concept: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- [docs/SPEC.md](docs/SPEC.md) (normative): what the library does, with
+  the declarations in [src/interfaces/](src/interfaces/).
+- [docs/TESTING.md](docs/TESTING.md) (normative for `test/`): how
+  conformance is checked. Parser conformance comes first, and real
+  browsers are the final judge: the external suites, pinned rather than
+  vendored; spec, type and property tests; parse5 differentials; browser
+  oracles in Chromium, Firefox and WebKit; baselines; CI.
+- [docs/BENCHMARKING.md](docs/BENCHMARKING.md) (normative for `bench/`):
+  the speed, complexity, memory and bundle-size gates, and how they are
+  measured.
+- [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md): decisions deferred on
+  purpose, and the reasoning behind ones since resolved.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (not normative): design,
+  findings and numbers of the proof of concept, and the hostile-input
+  design the rewrite builds.
 
 ## Not yet built
 

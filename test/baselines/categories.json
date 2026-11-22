@@ -14,6 +14,11 @@
     "justification": "A rule for a browser we don't know makes the output differ from what the test expects; the entry's reason names the rule.",
     "idPattern": null
   },
+  "parse5 gap": {
+    "section": null,
+    "justification": "Only in the parse5 baselines (docs/TESTING.md, \"Differential\"): parse5 lags the spec revision SPEC pins, and our parser passes the case. The entry's reason names the change parse5 doesn't have; generated inputs that hit it are left out by test/differential/parse5-gaps.ts.",
+    "idPattern": null
+  },
   "proof-of-concept bug": {
     "section": null,
     "justification": "None in SPEC: the proof of concept gets this wrong and will not be fixed (the rewrite plan). The rewrite must pass the case, and the category must be empty when it lands.",

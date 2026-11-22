@@ -29,7 +29,8 @@ const contexts = new Map<string, Context>(CONTEXT_NAMES.map((n) => [n, { id: T[n
 /** The verified output for `html` in context `name` (a CONTEXT_NAMES entry), filtered by `san` (null: none). */
 export function run(html: string, name: string, san: ParserSanitizer | null): string {
   main ??= new TreeBuilder()
-  check ??= new TreeBuilder()
+  // The reparse keeps less between calls: the memory budget covers both (docs/FINDINGS.md §6).
+  check ??= new TreeBuilder(1 << 18)
   const ctx = contexts.get(name)!
   let input = html
   try {

@@ -30,6 +30,34 @@ export function urlScheme(value: string): string | null {
   return null
 }
 
+/**
+ * Whether the scheme of `s[from, to)`, as urlScheme finds it, is `name`
+ * (lowercase), without building it. A raw range (../html/canon.ts) gives
+ * the same answer as its decoding: a reference stands for "&", "<", ">",
+ * U+00A0 or '"', none of which is stripped, removed, or part of a scheme or
+ * ends one with ":".
+ */
+export function schemeIs(s: string, from: number, to: number, name: string): boolean {
+  let a = from
+  let e = to
+  while (a < e && s.charCodeAt(a) <= 0x20) a++
+  while (e > a && s.charCodeAt(e - 1) <= 0x20) e--
+  let k = 0
+  for (let i = a; i < e; i++) {
+    const c = s.charCodeAt(i)
+    if (c === 0x09 || c === 0x0a || c === 0x0d) continue
+    const lower = c | 0x20
+    if (lower >= 0x61 && lower <= 0x7a) {
+      if (k >= name.length || name.charCodeAt(k) !== lower) return false
+      k++
+    } else if (k > 0 && ((c >= 0x30 && c <= 0x39) || c === 0x2b || c === 0x2d || c === 0x2e)) {
+      if (k >= name.length || name.charCodeAt(k) !== c) return false
+      k++
+    } else return c === 0x3a && k === name.length && k > 0
+  }
+  return false
+}
+
 // ---- Patterns ----
 
 /** A pattern matcher: exact, or a glob whose unescaped `*` match any run (SPEC "Patterns"). Linear-ish: indexOf per piece. */

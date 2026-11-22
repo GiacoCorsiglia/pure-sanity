@@ -13,7 +13,7 @@ import type { Attr, Config, Elem } from './config.ts'
 import { namesHref } from './config.ts'
 import { onRuleRemoves } from './extensions.ts'
 import { NS_HTML, NS_MATHML, NS_SVG, NS_XLINK } from './tables.ts'
-import { K_OTHER, underPolicy, urlKind, urlPolicy, urlScheme, valueCheck, type ValueCheck } from './values.ts'
+import { K_OTHER, schemeIs, underPolicy, urlKind, urlPolicy, urlScheme, valueCheck, type ValueCheck } from './values.ts'
 
 export { urlScheme }
 
@@ -28,7 +28,7 @@ const ATTR_NS = [null, NS_XLINK, NS_XML, NS_XMLNS]
  * that starts with javascript: as the parser reads it. A URL the parser
  * accepts has the scheme it finds, so the scheme alone decides.
  */
-export const isJavascript = (value: string): boolean => urlScheme(value) === 'javascript'
+export const isJavascript = (value: string): boolean => schemeIs(value, 0, value.length, 'javascript')
 
 // The spec's value checks an attribute is subject to, by names.
 const V_NONE = 0
@@ -142,7 +142,11 @@ export class CompiledConfig implements ParserSanitizer {
       }
     }
     if (!p.allowed) return false
-    if (p.spec === V_NONE && p.rule === null && p.urls === K_OTHER) return true
+    if (p.rule === null && p.urls === K_OTHER) {
+      if (p.spec === V_NONE) return true
+      // The navigating check reads the value in place.
+      if (p.spec === V_NAVIGATING) return !schemeIs(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), 'javascript')
+    }
     const value = t.attrValue(i)
     if (p.spec !== V_NONE && !this.specAllows(p.spec, value)) return false
     if (p.rule === null && p.urls === K_OTHER) return true

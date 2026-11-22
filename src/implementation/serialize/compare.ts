@@ -6,6 +6,7 @@
 // of `<selectedcontent>` are ignored. Strings are compared where they are,
 // never built beyond the text runs.
 
+import { refLength, refUnit, TextCursor } from '../html/canon.ts'
 import { KNOWN_TAGS, SELECTEDCONTENT, TEMPLATE } from '../html/tags.ts'
 import { COMMENT, ELEMENT, NS_HTML, TEXT, type Tree } from '../html/tree.ts'
 import { type Context, emittedAttr, type Sink, Walker } from './walk.ts'
@@ -21,17 +22,36 @@ function same(a: string, af: number, at: number, b: string, bf: number, bt: numb
   return true
 }
 
+/** Whether `a[af, at)` and `b[bf, bt)` decode to the same units, each read through its references when raw (../html/canon.ts). */
+function sameDecoded(a: string, af: number, at: number, aRaw: boolean, b: string, bf: number, bt: number, bRaw: boolean): boolean {
+  let i = af
+  let j = bf
+  while (i < at && j < bt) {
+    let x = a.charCodeAt(i)
+    if (aRaw && x === 0x26) {
+      x = refUnit(a, i)
+      i += refLength(a, i)
+    } else i++
+    let y = b.charCodeAt(j)
+    if (bRaw && y === 0x26) {
+      y = refUnit(b, j)
+      j += refLength(b, j)
+    } else j++
+    if (x !== y) return false
+  }
+  return i === at && j === bt
+}
+
 export class Comparer implements Sink {
   private readonly walker = new Walker()
   private r!: Tree
   // Per open level: the reparsed node and its next child to match.
   private fNode: number[] = []
   private fNext: number[] = []
-  // The reparsed text node the emitted text is being matched against (0: none), its string and the range left.
+  // The reparsed text node the emitted text is being matched against (0: none), and what is left of it.
   private tm = 0
-  private tSrc = ''
-  private tAt = 0
-  private tEnd = 0
+  private readonly b = new TextCursor()
+  private readonly a = new TextCursor()
 
   /** Whether `r`'s root children equal `t`'s emitted tree in `ctx`. */
   equal(t: Tree, ctx: Context, r: Tree): boolean {
@@ -41,7 +61,7 @@ export class Comparer implements Sink {
     this.fNode.push(r.root)
     this.fNext.push(r.firstChild(r.root))
     this.tm = 0
-    this.tAt = this.tEnd = 0
+    this.b.set('', 0, 0, false)
     try {
       this.walker.walk(t, ctx, this)
       this.flushText()
@@ -50,7 +70,8 @@ export class Comparer implements Sink {
       if (e === MISMATCH) return false
       throw e
     } finally {
-      this.tSrc = ''
+      this.a.release()
+      this.b.release()
     }
   }
 
@@ -69,7 +90,7 @@ export class Comparer implements Sink {
   /** Ends a run of emitted text: it must have ended exactly at the end of a reparsed text node. */
   private flushText(): void {
     if (this.tm === 0) return
-    if (this.tAt !== this.tEnd) throw MISMATCH
+    if (!this.b.done()) throw MISMATCH
     this.fNext[this.fNext.length - 1] = this.r.next(this.tm)
     this.tm = 0
   }
@@ -89,7 +110,9 @@ export class Comparer implements Sink {
       if (!emittedAttr(t, n, i)) continue
       while (j < je && !emittedAttr(r, m, j)) j++
       if (j === je || t.attrNs(i) !== r.attrNs(j) || t.attrLocalName(i) !== r.attrLocalName(j)) throw MISMATCH
-      if (!same(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), r.attrSrc(j), r.attrFrom(j), r.attrTo(j))) throw MISMATCH
+      if (t.attrRaw(i) || r.attrRaw(j)) {
+        if (!sameDecoded(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), t.attrRaw(i), r.attrSrc(j), r.attrFrom(j), r.attrTo(j), r.attrRaw(j))) throw MISMATCH
+      } else if (!same(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), r.attrSrc(j), r.attrFrom(j), r.attrTo(j))) throw MISMATCH
       j++
     }
     while (j < je && !emittedAttr(r, m, j)) j++
@@ -100,26 +123,28 @@ export class Comparer implements Sink {
     this.fNext.push(html && a === SELECTEDCONTENT ? IGNORE : html && a === TEMPLATE ? r.firstChild(r.contents(m)) : r.firstChild(m))
   }
 
-  /** Matches emitted text against the reparsed text nodes, which may split it differently. */
+  /** Matches emitted text against the reparsed text nodes, which may split it differently; raw text (../html/canon.ts) is read decoded. */
   text(t: Tree, n: number, _raw: boolean): void {
-    const src = t.dataSrc(n)
-    let i = t.dataFrom(n)
-    const to = t.dataTo(n)
+    const a = this.a
+    const b = this.b
+    a.set(t.dataSrc(n), t.dataFrom(n), t.dataTo(n), t.dataRaw(n))
     const r = this.r
-    while (i < to) {
-      if (this.tAt === this.tEnd) {
+    while (!a.done()) {
+      if (b.done()) {
         const m = this.tm === 0 ? this.next() : r.next(this.tm)
         if (m === 0 || r.kind(m) !== TEXT) throw MISMATCH
         this.tm = m
-        this.tSrc = r.dataSrc(m)
-        this.tAt = r.dataFrom(m)
-        this.tEnd = r.dataTo(m)
+        b.set(r.dataSrc(m), r.dataFrom(m), r.dataTo(m), r.dataRaw(m))
         continue
       }
-      const k = Math.min(to - i, this.tEnd - this.tAt)
-      if (!same(src, i, i + k, this.tSrc, this.tAt, this.tAt + k)) throw MISMATCH
-      i += k
-      this.tAt += k
+      if (a.plain() && b.plain()) {
+        const k = Math.min(a.to - a.at, b.to - b.at)
+        if (!same(a.src, a.at, a.at + k, b.src, b.at, b.at + k)) throw MISMATCH
+        a.skip(k)
+        b.skip(k)
+        continue
+      }
+      if (a.next() !== b.next()) throw MISMATCH
     }
   }
 

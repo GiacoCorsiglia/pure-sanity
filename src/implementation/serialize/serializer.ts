@@ -4,10 +4,11 @@
 // It also computes the "plain" flag (docs/FINDINGS.md §7): output whose
 // reparse can't differ, so the round-trip check can skip it.
 
+import { decodeText } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
 import { ANS_XLINK, ANS_XML, ANS_XMLNS, isWellFormed, NS_HTML, type Tree } from '../html/tree.ts'
 import { Out } from './out.ts'
-import { type Context, emittedAttr, isVoid, type Sink, Walker } from './walk.ts'
+import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
 /** Writes an attribute's serialized name (§13.3). */
 function attrName(out: Out, t: Tree, i: number): void {
@@ -140,7 +141,9 @@ export class Serializer implements Sink {
       attrName(out, t, i)
       out.unit(0x3d)
       out.unit(0x22)
-      out.escaped(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), true)
+      // A raw value is its own serialization (../html/canon.ts).
+      if (t.attrRaw(i)) out.range(t.attrSrc(i), t.attrFrom(i), t.attrTo(i))
+      else out.escaped(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), true)
       out.unit(0x22)
     }
     out.unit(0x3e)
@@ -152,10 +155,14 @@ export class Serializer implements Sink {
     const from = t.dataFrom(n)
     const to = t.dataTo(n)
     if (this.lfDropped) {
-      if (from < to && src.charCodeAt(from) === 0x0a) this.plain = false
+      if (firstUnit(t, n) === 0x0a) this.plain = false
       this.lfDropped = false
     }
-    if (raw) this.out.range(src, from, to)
+    if (t.dataRaw(n)) {
+      // Raw text (../html/canon.ts) is read through its references.
+      if (raw) this.out.str(decodeText(src, from, to))
+      else this.out.escapedText(src, from, to)
+    } else if (raw) this.out.range(src, from, to)
     else this.out.escaped(src, from, to, false)
   }
 

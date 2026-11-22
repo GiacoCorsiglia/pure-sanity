@@ -7,6 +7,7 @@
 // (void elements, `<selectedcontent>`, `<command>`, the end of output at
 // `<plaintext>`). Iterative: any depth works.
 
+import { decodeText, TextCursor } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
 import { A_REMOVED, ANS_NONE, COMMENT, ELEMENT, NS_HTML, NS_MATH, NS_SVG, TEXT, type Tree } from '../html/tree.ts'
 
@@ -112,6 +113,20 @@ function nsFits(t: Tree, n: number, mode: number): boolean {
   return t.ns(n) === want
 }
 
+const first = new TextCursor()
+
+/** Text node `n`'s first unit, decoded, or -1 when it is empty. */
+export function firstUnit(t: Tree, n: number): number {
+  const from = t.dataFrom(n)
+  if (from >= t.dataTo(n)) return -1
+  const s = t.dataSrc(n)
+  if (!t.dataRaw(n) || s.charCodeAt(from) !== 0x26) return s.charCodeAt(from)
+  first.set(s, from, t.dataTo(n), true)
+  const u = first.next()
+  first.release()
+  return u
+}
+
 /** Whether `s[from, to)` contains `needle` (scanning only the range, so many ranges in one input stay linear). */
 function has(s: string, from: number, to: number, needle: string): boolean {
   const c0 = needle.charCodeAt(0)
@@ -194,14 +209,18 @@ export class Walker {
       if (kind === TEXT) {
         if (content === C_RAW) {
           if (!rawContext || top !== 0) {
-            const src = t.dataSrc(n)
-            const from = t.dataFrom(n)
-            const to = t.dataTo(n)
+            // (Raw text, ../html/canon.ts, is read decoded: it is rare here.)
+            const src = t.dataRaw(n) ? decodeText(t.dataSrc(n), t.dataFrom(n), t.dataTo(n)) : t.dataSrc(n)
+            const from = t.dataRaw(n) ? 0 : t.dataFrom(n)
+            const to = t.dataRaw(n) ? src.length : t.dataTo(n)
             if (has(src, from, to, '</') || has(src, from, to, '<!--')) continue
           }
           sink.text(t, n, true)
         } else if (content === C_NOSCRIPT) {
-          if (hasUnit(t.dataSrc(n), t.dataFrom(n), t.dataTo(n), 0x3c, 0x26, 0x0d)) continue
+          if (t.dataRaw(n)) {
+            const d = decodeText(t.dataSrc(n), t.dataFrom(n), t.dataTo(n))
+            if (hasUnit(d, 0, d.length, 0x3c, 0x26, 0x0d)) continue
+          } else if (hasUnit(t.dataSrc(n), t.dataFrom(n), t.dataTo(n), 0x3c, 0x26, 0x0d)) continue
           sink.text(t, n, true)
         } else sink.text(t, n, false)
         continue
@@ -220,7 +239,7 @@ export class Walker {
       let lf = false
       if (html && (id === G.PRE || id === G.TEXTAREA || id === G.LISTING) && depth < MAX_DEPTH) {
         const c = t.firstChild(n)
-        lf = c !== 0 && t.kind(c) === TEXT && t.dataFrom(c) < t.dataTo(c) && t.dataSrc(c).charCodeAt(t.dataFrom(c)) === 0x0a
+        lf = c !== 0 && t.kind(c) === TEXT && firstUnit(t, c) === 0x0a
       }
       sink.open(t, n, lf)
       if (html && (isVoid(id) || id === G.SELECTEDCONTENT || isCommand(t, n))) {

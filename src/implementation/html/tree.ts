@@ -18,6 +18,7 @@
 // unknown names gets there).
 
 import type { NameTable } from '../names/table.ts'
+import { decodeRaw } from './canon.ts'
 
 const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/
 const native = (String.prototype as { isWellFormed?: () => boolean }).isWellFormed
@@ -68,12 +69,16 @@ export const F_SAN_REPLACE = 32
 /** Flags a clone (adoption agency, reconstruction) keeps. */
 /** Removed quietly (detach(n, true)) with its subtree, by the tree builder. */
 export const F_GONE = 64
+/** Text: the data is its range of the input with character references in it, read through them (raw text, ./canon.ts). */
+export const F_RAW = 128
 export const F_CLONED = F_HTML_IP | F_SELECTED | F_SAN_REMOVE | F_SAN_REPLACE
 
 // ---- Attribute record flags (slot 3) ----
 
 /** The value is `strs[slot 1]`. */
 export const A_STR = 4
+/** The value is its range of the input with canonical references in it (./canon.ts). */
+export const A_RAW = 16
 /** Removed by the parser sanitizer; the record stays, since Noah's Ark compares parsed attributes. */
 export const A_REMOVED = 8
 /** Bits 8+: the adjusted name (ADJUSTED_ATTRS index + 1), for foreign elements. */
@@ -160,9 +165,13 @@ export class Tree {
   readonly tagNames: NameTable
   readonly attrNames: NameTable
 
-  constructor(tagNames: NameTable, attrNames: NameTable) {
+  /** The most node slots (Int32s) kept between parses (docs/FINDINGS.md §6, "The memory budget"). */
+  private readonly keepNodes: number
+
+  constructor(tagNames: NameTable, attrNames: NameTable, keepNodes = 1 << 19) {
     this.tagNames = tagNames
     this.attrNames = attrNames
+    this.keepNodes = keepNodes
     this.nodes = new Int32Array(256 * NODE_STRIDE)
     this.attrs = new Int32Array(64 * ATTR_STRIDE)
     for (const name of SVG_ADJUSTED_TAGS) {
@@ -176,14 +185,14 @@ export class Tree {
   reset(input: string, budgetLength: number): void {
     this.input = input
     this.setIllFormed = false
-    // About one node per 8 input code units, from the corpus.
-    const want = Math.min((input.length >> 3) + 64, 1 << 20) * NODE_STRIDE
-    if (this.nodes.length < want || this.nodes.length > Math.max(want * 4, 1 << 17)) this.nodes = new Int32Array(Math.max(want, 256 * NODE_STRIDE))
+    // About one node per 10 input code units in rich text, fewer in documents: start from that (within what is kept), and grow by doubling.
+    const want = Math.min(((input.length / 10) | 0) + 64, this.keepNodes / NODE_STRIDE) * NODE_STRIDE
+    if (this.nodes.length < want) this.nodes = new Int32Array(want)
     if (this.attrs.length > 1 << 16) this.attrs = new Int32Array(64 * ATTR_STRIDE)
+    if (this.over.length > 1 << 14) this.over = new Int32Array(64)
     this.nodes.fill(0, 0, NODE_STRIDE)
     this.count = 1
     this.attrCount = 0
-    this.strs.length = 0
     this.strCount = 0
     this.root = 0
     this.moves = 0
@@ -194,9 +203,12 @@ export class Tree {
   /** Drops what the last parse grew past the kept sizes, and the input. */
   release(): void {
     this.input = ''
-    this.strs.length = 0
-    if (this.nodes.length > 1 << 17) this.nodes = new Int32Array(256 * NODE_STRIDE)
+    // Drop the strings (they may be slices of the input) but keep the array, up to a size.
+    if (this.strs.length > 4096) this.strs.length = 0
+    else this.strs.fill(null, 0, this.strCount)
+    if (this.nodes.length > this.keepNodes) this.nodes = new Int32Array(256 * NODE_STRIDE)
     if (this.attrs.length > 1 << 16) this.attrs = new Int32Array(64 * ATTR_STRIDE)
+    if (this.over.length > 1 << 14) this.over = new Int32Array(64)
     this.bigIds.clear()
   }
 
@@ -239,9 +251,17 @@ export class Tree {
       g.set(this.attrs)
       this.attrs = g
     }
+    if (first + n > this.over.length) {
+      const g = new Int32Array(this.attrs.length / ATTR_STRIDE)
+      g.set(this.over.subarray(0, first))
+      this.over = g
+    } else this.over.fill(0, first, first + n)
     this.attrCount = first + n
     return first
   }
+
+  /** Per attribute record: the strs index + 1 of the value the sanitizer set (setAttrValue), or 0. */
+  over = new Int32Array(64)
 
   /** Whether a value set after parsing (setAttrValue, setAttr) has a lone surrogate: the tree's strings are otherwise from the input. */
   setIllFormed = false
@@ -414,16 +434,21 @@ export class Tree {
   }
 
   attrSrc(i: number): string {
+    const ov = this.over[i]!
+    if (ov !== 0) return this.strs[ov - 1]!
     const o = i * ATTR_STRIDE
     return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]! : this.input
   }
 
   attrFrom(i: number): number {
+    if (this.over[i] !== 0) return 0
     const o = i * ATTR_STRIDE
     return (this.attrs[o + 3]! & A_STR) !== 0 ? 0 : this.attrs[o + 1]!
   }
 
   attrTo(i: number): number {
+    const ov = this.over[i]!
+    if (ov !== 0) return this.strs[ov - 1]!.length
     const o = i * ATTR_STRIDE
     return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]!.length : this.attrs[o + 2]!
   }
@@ -455,10 +480,30 @@ export class Tree {
     return this.attrs[i * ATTR_STRIDE + 3]!
   }
 
+  /** The value, decoded (as the sanitizer left it). */
   attrValue(i: number): string {
-    const o = i * ATTR_STRIDE
-    return (this.attrs[o + 3]! & A_STR) !== 0 ? this.strs[this.attrs[o + 1]!]! : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
+    const ov = this.over[i]!
+    return ov !== 0 ? this.strs[ov - 1]! : this.parsedValue(i)
   }
+
+  /** The value as parsed, decoded (what Noah's Ark compares). */
+  parsedValue(i: number): string {
+    const o = i * ATTR_STRIDE
+    const f = this.attrs[o + 3]!
+    if ((f & A_STR) !== 0) return this.strs[this.attrs[o + 1]!]!
+    return (f & A_RAW) !== 0 ? decodeRaw(this.input, this.attrs[o + 1]!, this.attrs[o + 2]!) : this.input.slice(this.attrs[o + 1]!, this.attrs[o + 2]!)
+  }
+
+  /** Whether attrSrc/attrFrom/attrTo are a raw range, read through its references. */
+  attrRaw(i: number): boolean {
+    return this.over[i] === 0 && (this.attrs[i * ATTR_STRIDE + 3]! & A_RAW) !== 0
+  }
+
+  /** Whether dataSrc/dataFrom/dataTo are a raw range, read through its references. */
+  dataRaw(n: number): boolean {
+    return (this.nodes[n * NODE_STRIDE]! & (F_RAW << 5)) !== 0
+  }
+
 
   /** The attribute's namespace (ANS_*). */
   attrNs(i: number): number {
@@ -475,13 +520,10 @@ export class Tree {
     return adj !== 0 ? ADJUSTED_ATTRS[adj - 1]![3] : ''
   }
 
-  /** Replaces attribute record `i`'s value. */
+  /** Replaces attribute record `i`'s value (the parsed one stays, for Noah's Ark). */
   setAttrValue(i: number, value: string): void {
     if (!this.setIllFormed && !isWellFormed(value)) this.setIllFormed = true
-    const o = i * ATTR_STRIDE
-    this.attrs[o + 1] = this.str(value)
-    this.attrs[o + 2] = 0
-    this.attrs[o + 3]! |= A_STR
+    this.over[i] = this.str(value) + 1
   }
 
   /** Room for `k` more attribute records on element `n` (its records move); returns the first new one. */
@@ -490,6 +532,7 @@ export class Tree {
     const len = this.attrLength(n)
     const first = this.allocAttrs(len + k)
     this.attrs.copyWithin(first * ATTR_STRIDE, start * ATTR_STRIDE, (start + len) * ATTR_STRIDE)
+    this.over.copyWithin(first, start, start + len)
     this.setData(n, first, len + k)
     return first + len
   }
@@ -497,6 +540,7 @@ export class Tree {
   /** Sets attribute record `i`: name id `id` (the lowercase name), its foreign adjustment flags `adj` (as the parser sets them), and `value`. */
   setAttr(i: number, id: number, adj: number, value: string): void {
     if (!this.setIllFormed && !isWellFormed(value)) this.setIllFormed = true
+    this.over[i] = 0
     const o = i * ATTR_STRIDE
     this.attrs[o] = id
     this.attrs[o + 1] = this.str(value)

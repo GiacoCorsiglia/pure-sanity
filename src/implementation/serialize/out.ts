@@ -4,6 +4,8 @@
 // surrogates, so only then); otherwise String.fromCharCode over chunks.
 // The buffer is kept between calls up to MAX_KEPT units and dropped past it.
 
+import { matchReference, type RefMatch } from '../html/entities.ts'
+
 const MAX_KEPT = 1 << 20 // 2 MB
 const CHUNK = 8192
 const decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le') : null
@@ -72,6 +74,35 @@ export class Out {
     }
     this.len = l
   }
+
+  /** Raw text `s[from, to)` (../html/canon.ts) decoded and escaped as text. */
+  escapedText(s: string, from: number, to: number): void {
+    const r = this.ref
+    let seg = from
+    for (let i = from; i < to; ) {
+      if (s.charCodeAt(i) !== 0x26) {
+        i++
+        continue
+      }
+      matchReference(s, i, false, r, true)
+      if (r.end < 0) {
+        i++
+        continue
+      }
+      this.escaped(s, seg, i, false)
+      if (r.code < 0) this.escaped(r.value, 0, r.value.length, false)
+      else if (r.code > 0xffff) {
+        const v = r.code - 0x10000
+        this.unit(0xd800 + (v >> 10))
+        this.unit(0xdc00 + (v & 0x3ff))
+      } else if (r.code === 0x26 || r.code === 0x3c || r.code === 0x3e || r.code === 0xa0 || r.code === 0x0d) this.escaped(String.fromCharCode(r.code), 0, 1, false)
+      else this.unit(r.code)
+      i = seg = r.end
+    }
+    this.escaped(s, seg, to, false)
+  }
+
+  private readonly ref: RefMatch = { end: 0, value: '', code: -1 }
 
   /** The output as a string; `wellFormed`: no lone surrogates were written. */
   result(wellFormed: boolean): string {

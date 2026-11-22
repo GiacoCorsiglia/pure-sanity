@@ -41,6 +41,23 @@ export function keyedHash(s: string, start = 0, end = s.length): number {
   return h
 }
 
+/** keyedHash of the decoding of raw range `s[start, end)` (../html/canon.ts), without building it. */
+export function keyedHashRaw(s: string, start: number, end: number, unitAt: (s: string, p: number) => number, lengthAt: (s: string, p: number) => number): number {
+  let n = 0
+  for (let i = start; i < end; n++) i += s.charCodeAt(i) === 0x26 ? lengthAt(s, i) : 1
+  let h = KEY ^ n
+  for (let i = start; i < end; ) {
+    let c = s.charCodeAt(i)
+    if (c === 0x26) {
+      c = unitAt(s, i)
+      i += lengthAt(s, i)
+    } else i++
+    h = Math.imul(h ^ c, 0x5bd1e995)
+    h ^= h >>> 15
+  }
+  return h
+}
+
 /**
  * Names to ids: the known names in a fixed open-addressing table, looked up
  * by the tokenizer's running hash; names interned since the last reset() in

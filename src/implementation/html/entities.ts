@@ -72,7 +72,10 @@ function child(node: number, c: number): number {
 export interface RefMatch {
   /** The position after the reference's last code unit, or -1 when nothing decodes (the "&" is literal). */
   end: number
+  /** The decoded characters; for a numeric reference matched with `noString`, '' (and `code` says it). */
   value: string
+  /** A numeric reference's code point; -1 for a named one. */
+  code: number
 }
 
 const C1: Record<number, number> = {
@@ -91,7 +94,8 @@ const isHex = (c: number): boolean => (c >= 0x30 && c <= 0x39) || ((c | 0x20) >=
  * the "&" and whatever follows are ordinary characters for the caller to
  * reconsume.
  */
-export function matchReference(input: string, p: number, inAttribute: boolean, out: RefMatch): void {
+export function matchReference(input: string, p: number, inAttribute: boolean, out: RefMatch, noString = false): void {
+  out.code = -1
   const len = input.length
   let q = p + 1
   const c = q < len ? input.charCodeAt(q) : -1
@@ -122,7 +126,8 @@ export function matchReference(input: string, p: number, inAttribute: boolean, o
     if (n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) n = 0xfffd
     else if (n >= 0x80 && n <= 0x9f && C1[n] !== undefined) n = C1[n]!
     out.end = q
-    out.value = String.fromCodePoint(n)
+    out.code = n
+    out.value = noString ? '' : String.fromCodePoint(n)
     return
   }
   if (!isAlnum(c)) {

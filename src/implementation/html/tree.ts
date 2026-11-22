@@ -60,6 +60,8 @@ export const F_SAN_REMOVE = 16
 /** The parser sanitizer replaces the element with its children (insertions into it are redirected). */
 export const F_SAN_REPLACE = 32
 /** Flags a clone (adoption agency, reconstruction) keeps. */
+/** Removed quietly (detach(n, true)) with its subtree, by the tree builder. */
+export const F_GONE = 64
 export const F_CLONED = F_HTML_IP | F_SELECTED | F_SAN_REMOVE | F_SAN_REPLACE
 
 // ---- Attribute record flags (slot 3) ----
@@ -194,7 +196,8 @@ export class Tree {
     if (n > this.limit) throw new NodeBudgetError(this.limit)
     const o = n * NODE_STRIDE
     if (o + NODE_STRIDE > this.nodes.length) {
-      const g = new Int32Array(this.nodes.length * 2)
+      // Doubling, but never past the budget: a parse near its limit doesn't hold twice the arena it can use.
+      const g = new Int32Array(Math.max(o + NODE_STRIDE, Math.min(this.nodes.length * 2, (this.limit + 1) * NODE_STRIDE)))
       g.set(this.nodes)
       this.nodes = g
     }
@@ -335,13 +338,16 @@ export class Tree {
     this.insertBefore(parent, node, 0)
   }
 
-  /** Removes `node` from its parent, if it has one. */
-  detach(node: number): void {
+  /**
+   * Removes `node` from its parent, if it has one. `quiet`: the caller knows
+   * the removal changes nothing that `moves` guards, so it is not counted.
+   */
+  detach(node: number, quiet = false): void {
     const a = this.nodes
     const o = node * NODE_STRIDE
     const parent = a[o + 1]!
     if (parent === 0) return
-    this.moves++
+    if (!quiet) this.moves++
     const prev = a[o + 5]!
     const next = a[o + 4]!
     if (prev !== 0) a[prev * NODE_STRIDE + 4] = next
@@ -351,12 +357,12 @@ export class Tree {
     a[o + 1] = a[o + 4] = a[o + 5] = 0
   }
 
-  /** Moves all of `from`'s children to the end of `to`, in order. */
-  moveChildren(from: number, to: number): void {
+  /** Moves all of `from`'s children to the end of `to`, in order (`quiet`: as for detach()). */
+  moveChildren(from: number, to: number, quiet = false): void {
     const a = this.nodes
     const first = a[from * NODE_STRIDE + 2]!
     if (first === 0) return
-    this.moves++
+    if (!quiet) this.moves++
     const last = a[from * NODE_STRIDE + 3]!
     for (let c = first; c !== 0; c = a[c * NODE_STRIDE + 4]!) a[c * NODE_STRIDE + 1] = to
     const toLast = a[to * NODE_STRIDE + 3]!

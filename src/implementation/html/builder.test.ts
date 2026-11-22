@@ -213,3 +213,21 @@ describe('node budget', () => {
     builder.release()
   })
 })
+
+// The select steps' ancestry memo, the quiet adoption-agency moves and the
+// resumed marker searches (docs/DESIGN.md, D5 and "Content patching") are
+// shortcuts: these trees are the ones the full walks gave.
+const SHORTCUTS: [string, string][] = [
+  ["<select><button><selectedcontent></selectedcontent></button><option selected><a><p>x</a>y<option>z",
+    "| <select>\n|   <button>\n|     <selectedcontent>\n|       <a>\n|       <p>\n|         <a>\n|           \"x\"\n|         \"y\"\n|   <option>\n|     selected=\"\"\n|     <a>\n|     <p>\n|       <a>\n|         \"x\"\n|       \"y\"\n|   <option>\n|     \"z\""],
+  ["<p>x</p><template for=a></template><?marker name=\"a\"><template for=a>t</template>",
+    "| <p>\n|   \"x\"\n| <template>\n|   for=\"a\"\n|   content\n| \"t\"\n| <template>\n|   for=\"a\"\n|   content"],
+  ["<div><?start name=\"a\">o<?end></div><template for=a>q</template><template for=a>r</template><div><?marker name=\"a\"></div><template for=a>s</template>",
+    "| <div>\n|   \"q\"\n| <template>\n|   for=\"a\"\n|   content\n| <template>\n|   for=\"a\"\n|   content\n|     \"r\"\n| <div>\n|   \"s\"\n| <template>\n|   for=\"a\"\n|   content"],
+  ["<select><div><option>a</div><div><option selected>b<b><p>c</b></option><option>d",
+    "| <select>\n|   <div>\n|     <option>\n|       \"a\"\n|   <div>\n|     <option>\n|       selected=\"\"\n|       \"b\"\n|       <b>\n|       <p>\n|         <b>\n|           \"c\"\n|     <option>\n|       \"d\""],
+]
+
+test('select and content-patching shortcuts give the trees the full walks give', () => {
+  for (const [html, tree] of SHORTCUTS) assert.equal(parse(html), tree, html)
+})

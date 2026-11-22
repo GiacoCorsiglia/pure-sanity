@@ -357,7 +357,7 @@ export class Tokenizer {
     let e = s.indexOf('>', p)
     this.pos = e < 0 ? this.len : e + 1
     if (e < 0) e = this.len
-    this.commentData(p, e, s.indexOf('\0', p) >= 0 && s.indexOf('\0', p) < e)
+    this.commentData(p, e, this.nul0(p) < e)
     this.state = DATA
     return (this.type = COMMENT)
   }
@@ -836,8 +836,8 @@ export class Tokenizer {
     this.piTarget = target
     this.start = k
     this.end = end
-    const nul = s.indexOf('\0', k)
-    this.text = nul >= 0 && nul < end ? s.slice(k, end).replace(/\0/g, '�') : null
+    const nul = this.nul0(k)
+    this.text = nul < end ? s.slice(k, end).replace(/\0/g, '�') : null
     this.pos = gt + 1
     this.state = DATA
     return (this.type = PI)

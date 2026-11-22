@@ -24,12 +24,12 @@
 //   code runs.
 
 import { ATTR_STRIDE as TOK_STRIDE, CDATA_SECTION, CHARS, COMMENT, DOCTYPE, END_TAG, EOF, PI, PLAINTEXT, RAWTEXT, RCDATA, SCRIPT_DATA, START_TAG, Tokenizer } from './tokenizer.ts'
-import { hashString, mix } from '../names/table.ts'
+import { keyedHash, mix } from '../names/table.ts'
 import { pseudoAttribute } from './pseudo-attrs.ts'
 import * as G from './tags.ts'
 import {
   A_ADJ_SHIFT, A_REMOVED, A_STR, ADJ_FOREIGN_FIRST, ADJ_SVG_FIRST, ADJUSTED_ATTRS, ATTR_STRIDE, COMMENT as K_COMMENT, DOCTYPE as K_DOCTYPE,
-  DOCUMENT, ELEMENT, F_CLONED, F_HTML_IP, F_SAN_REMOVE, F_SAN_REPLACE, F_SC_DISABLED, F_SELECTED, F_STR, FRAGMENT, NODE_STRIDE, NS_HTML,
+  DOCUMENT, ELEMENT, F_CLONED, F_GONE, F_HTML_IP, F_SAN_REMOVE, F_SAN_REPLACE, F_SC_DISABLED, F_SELECTED, F_STR, FRAGMENT, NODE_STRIDE, NS_HTML,
   NS_MATH, NS_SVG, PI as K_PI, TEXT, Tree,
 } from './tree.ts'
 
@@ -115,6 +115,20 @@ const QUIRKS_PUBLIC_PREFIXES = [
 /** Foreign attribute adjustments by token name: ADJUSTED_ATTRS index + 1. */
 const ADJ_BY_NAME = new Map(ADJUSTED_ATTRS.map((a, i) => [a[0], i + 1]))
 
+// ancestry() bits.
+/** Nothing follows on the path up to the nearest select (exclusive). */
+const A_LAST = 1
+/** The root is the document. */
+const A_CONNECTED = 2
+/** An option or selectedcontent on the path. */
+const A_OPTION_OR_SC = 4
+/** An option or selectedcontent on the path below the nearest select. */
+const A_OPTION_OR_SC_NEAR = 8
+/** The number of selects on the path (at most 2), shifted. */
+const A_SELECTS_SHIFT = 4
+/** A memo entry with nothing in it. */
+const A_UNKNOWN = 0xff
+
 /** Per-select state for the selectedness setting algorithm (docs/DESIGN.md, D5). */
 interface SelectState {
   /** tree.moves when the state was last computed: any later move invalidates it. */
@@ -125,6 +139,9 @@ interface SelectState {
   displaySize: number
   /** selectedcontent elements inserted under it (0: no update has anything to do). */
   selectedcontents: number
+  /** Its enabled selectedcontent descendants in tree order, when computed at scMoves (null: not yet). */
+  scList: number[] | null
+  scMoves: number
 }
 
 export class TreeBuilder {
@@ -183,8 +200,34 @@ export class TreeBuilder {
   private redirect = new Map<number, [number, number]>()
   /** Content patching: template → [insertion target, start marker, end marker (0: none)]. */
   private patches = new Map<number, [number, number, number]>()
+  /** Marker and start processing instructions inserted, by name. */
+  private markerCount = new Map<string, number>()
+  /**
+   * Where the last search for a name's markers under a scope stopped: scope →
+   * name → [the last node it looked at, the name's markerCount then, tree.moves then].
+   */
+  private markerScan = new Map<number, Map<string, [number, number, number]>>()
   private selects = new Map<number, SelectState>()
   private optionSelect = new Map<number, number>()
+  /**
+   * Ancestry facts for the <select> steps, memoized per stack position
+   * (ancestry()): entries [0, ancValid) are current. Any change to the stack
+   * at a position, a move of an open element, or an append after one, drops
+   * the entries from that position up.
+   */
+  private ancValid = 0
+  private ancR0 = new Int32Array(64)
+  private ancR1 = new Int32Array(64)
+  private ancSel = new Int32Array(64)
+  private ancBits = new Uint8Array(64)
+  private ancPath: number[] = []
+  // ancestry()'s results.
+  private qR0 = 0
+  private qSel = 0
+  private qBits = 0
+  /** Selectedcontent → the clone roots its last update appended (in order). */
+  private scClones = new Map<number, number[]>()
+  private cloneSawOption = false
   /** html and body attribute merging (D4): the element's attribute ids, and its record capacity. */
   private mergeSets = new Map<number, Set<number>>()
   private mergeCap = new Map<number, number>()
@@ -248,6 +291,7 @@ export class TreeBuilder {
     this.tok.reset('')
     if (this.stNode.length > 4096) this.allocStack(64)
     if (this.afNode.length > 4096) this.allocList(32)
+    if (this.afBucket.length > 4096) this.afBucket = new Int32Array(64).fill(-1)
     if (this.keyTop.length > 1 << 16) this.keyTop = new Int32Array(1024).fill(-1)
     if (this.afKeyTop.length > 1 << 16) this.afKeyTop = new Int32Array(1024).fill(-1)
     if (this.stPos.length > 1 << 16) this.stPos = new Int32Array(256)
@@ -258,8 +302,12 @@ export class TreeBuilder {
   private clearMaps(): void {
     if (this.redirect.size) this.redirect.clear()
     if (this.patches.size) this.patches.clear()
+    if (this.markerCount.size) this.markerCount.clear()
+    if (this.markerScan.size) this.markerScan.clear()
     if (this.selects.size) this.selects.clear()
     if (this.optionSelect.size) this.optionSelect.clear()
+    if (this.scClones.size) this.scClones.clear()
+    this.ancValid = 0
     if (this.mergeSets.size) this.mergeSets.clear()
     if (this.mergeCap.size) this.mergeCap.clear()
   }
@@ -642,6 +690,7 @@ export class TreeBuilder {
     const t = this.tree
     const key = t.key(n)
     const mask = this.chainMask(key & 3, key >>> 2)
+    if (pos < this.ancValid) this.ancValid = pos
     this.stNode[pos] = n
     this.stKey[pos] = key
     this.stMask[pos] = mask
@@ -660,6 +709,7 @@ export class TreeBuilder {
   }
 
   private unlink(pos: number): void {
+    if (pos < this.ancValid) this.ancValid = pos
     const mask = this.stMask[pos]!
     this.keyTop[this.stKey[pos]!] = this.stKeyBelow[pos]!
     const o = pos * CHAINS
@@ -969,8 +1019,8 @@ export class TreeBuilder {
     const at = t.attrs
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
       const o = i * ATTR_STRIDE
-      const v = (at[o + 3]! & A_STR) !== 0 ? hashString(t.strs[at[o + 1]!]!) : hashRange(t.input, at[o + 1]!, at[o + 2]!)
-      h = (h + Math.imul(at[o]! * 4 + (at[o + 3]! & 3) + 1, 0x9e3779b1) * (v | 1)) | 0
+      const v = (at[o + 3]! & A_STR) !== 0 ? keyedHash(t.strs[at[o + 1]!]!) : keyedHash(t.input, at[o + 1]!, at[o + 2]!)
+      h = (h + Math.imul(Math.imul(at[o]! * 4 + (at[o + 3]! & 3) + 1, 0x9e3779b1), v | 1)) | 0
     }
     return h
   }
@@ -998,17 +1048,18 @@ export class TreeBuilder {
     if (t.attrLength(y) !== n) return false
     if (xs === ys || n === 0) return true
     const at = t.attrs
-    const used = new Uint8Array(n)
-    outer: for (let i = xs; i < xs + n; i++) {
+    // An element's attributes have distinct names, so each of x's matches at most one of y's.
+    for (let i = xs; i < xs + n; i++) {
       const ri = i * ATTR_STRIDE
+      let found = false
       for (let j = 0; j < n; j++) {
         const rj = (ys + j) * ATTR_STRIDE
-        if (used[j] || at[ri] !== at[rj] || (at[ri + 3]! & 3) !== (at[rj + 3]! & 3)) continue
+        if (at[ri] !== at[rj] || (at[ri + 3]! & 3) !== (at[rj + 3]! & 3)) continue
         if (t.attrValue(i) !== t.attrValue(ys + j)) return false
-        used[j] = 1
-        continue outer
+        found = true
+        break
       }
-      return false
+      if (!found) return false
     }
     return true
   }
@@ -1053,6 +1104,7 @@ export class TreeBuilder {
 
   /** Replaces the stack entry at `pos` with `n` (same key). */
   private replaceInStack(pos: number, n: number): void {
+    if (pos < this.ancValid) this.ancValid = pos
     this.stPos[this.stNode[pos]!] = 0
     this.stNode[pos] = n
     if (n >= this.stPos.length) this.stPos = grow(this.stPos, Math.max(n + 1, this.tree.count), 0)
@@ -1091,6 +1143,9 @@ export class TreeBuilder {
       }
       const fb = this.stNode[fbAt]!
       const common = this.stNode[feAt - 1]!
+      // Everything that moves is at or above the formatting element.
+      if (feAt < this.ancValid) this.ancValid = feAt
+      const quiet = this.san === null && this.quietAdoption(fb, common, fbAt - feAt)
       let bookmark = fi
       let bookmarkMoved = false
       let nodeAt = fbAt
@@ -1134,7 +1189,7 @@ export class TreeBuilder {
         }
         if ((f & (F_SAN_REMOVE | F_SAN_REPLACE)) === 0) {
           if (lastNode !== 0) {
-            t.detach(lastNode)
+            t.detach(lastNode, quiet)
             t.appendChild(node, lastNode)
           }
           lastNode = node
@@ -1148,7 +1203,7 @@ export class TreeBuilder {
       const ref = this.insRef
       for (const r of pending) this.redirect.set(r, [target, ref])
       if (lastNode !== 0) {
-        t.detach(lastNode)
+        t.detach(lastNode, quiet)
         let ok = true
         if (san !== null) {
           ok = t.kind(target) !== DOCUMENT && (ref === 0 || t.parent(ref) === target)
@@ -1162,7 +1217,8 @@ export class TreeBuilder {
         this.adjustedAt(fb)
         this.redirect.set(ne, [this.insParent, this.insRef])
       } else {
-        t.moveChildren(fb, ne)
+        // fb's children keep their order, gaining only a formatting element ancestor.
+        t.moveChildren(fb, ne, this.san === null)
         if ((nf & F_SAN_REMOVE) === 0) {
           this.adjustedAt(fb)
           t.insertBefore(this.insParent, ne, this.insRef)
@@ -1360,11 +1416,53 @@ export class TreeBuilder {
     return c
   }
 
+  /**
+   * Whether the adoption agency's move of the furthest block `fb` to the end
+   * of `common` can't change any select's list of options or their order: the
+   * path from fb up to common is the end of common's subtree (so tree order is
+   * kept) and has no select, optgroup, datalist, hr or option (so membership
+   * is kept). The tree.moves check is then skipped (docs/DESIGN.md, D5).
+   */
+  private quietAdoption(fb: number, common: number, steps: number): boolean {
+    const t = this.tree
+    // The insertion location is then common itself, after its last child.
+    if (t.kind(common) !== ELEMENT || t.ns(common) !== NS_HTML) return false
+    const cid = t.id(common)
+    if (cid === G.TABLE || cid === G.TBODY || cid === G.TFOOT || cid === G.THEAD || cid === G.TR || cid === G.TEMPLATE) return false
+    let p = fb
+    for (let i = 0; i <= steps + 1; i++) {
+      if (t.next(p) !== 0) return false
+      const up = t.parent(p)
+      if (up === common) return true
+      if (up === 0) return false
+      p = up
+      // A marker search under p (preparePatching()) can't resume past fb any more.
+      if (this.markerScan.size) this.markerScan.delete(p)
+      if (t.kind(p) === ELEMENT && t.ns(p) === NS_HTML) {
+        const id = t.id(p)
+        if (id === G.SELECT || id === G.OPTGROUP || id === G.DATALIST || id === G.HR || id === G.OPTION) return false
+      }
+    }
+    return false
+  }
+
+  /** Inserts a new node `n` into `parent` before `ref` (0: at the end). */
+  private attach(parent: number, n: number, ref: number): void {
+    const t = this.tree
+    if (ref === 0) {
+      // An open element that stops being its parent's last child invalidates ancestry().
+      const last = t.lastChild(parent)
+      const pos = last !== 0 ? this.stackPos(last) : -1
+      if (pos >= 0 && pos < this.ancValid) this.ancValid = pos
+    }
+    t.insertBefore(parent, n, ref)
+  }
+
   /** Inserts element `n` at the appropriate place and pushes it. */
   private insertElement(n: number): void {
     this.place(0)
     if (this.san === null || this.sanitizedInsert(n)) {
-      this.tree.insertBefore(this.insParent, n, this.insRef)
+      this.attach(this.insParent, n, this.insRef)
       this.inserted(n)
     }
     this.push(n)
@@ -1407,7 +1505,7 @@ export class TreeBuilder {
       t.setData(n, t.str(s === 0 && e === this.src.length ? this.src : this.src.slice(s, e)), 0)
       t.setFlag(n, F_STR)
     }
-    t.insertBefore(parent, n, ref)
+    this.attach(parent, n, ref)
   }
 
   /** Appends src[s, e) to text node `n`. */
@@ -1445,8 +1543,8 @@ export class TreeBuilder {
     const t = this.tree
     if (parent === 0) {
       this.place(0)
-      t.insertBefore(this.insParent, n, this.insRef)
-    } else t.appendChild(parent === this.htmlEl && this.fragment ? t.root : parent, n)
+      this.attach(this.insParent, n, this.insRef)
+    } else this.attach(parent === this.htmlEl && this.fragment ? t.root : parent, n, 0)
   }
 
   private insertPI(parent: number): void {
@@ -1460,6 +1558,10 @@ export class TreeBuilder {
     t.str(data)
     t.setData(n, i, 0)
     this.insertAt(parent, n)
+    if (target === 'marker' || target === 'start') {
+      const name = pseudoAttribute(data, 'name')
+      if (name !== null) this.markerCount.set(name, (this.markerCount.get(name) ?? 0) + 1)
+    }
   }
 
   private insertDoctype(): void {
@@ -1470,7 +1572,7 @@ export class TreeBuilder {
     t.str(tok.publicId)
     t.str(tok.systemId)
     t.setData(n, i, 0)
-    t.appendChild(t.root, n)
+    this.attach(t.root, n, 0)
   }
 
   // ---- Customizable <select> behavior the parser triggers ----
@@ -1481,21 +1583,27 @@ export class TreeBuilder {
     if (this.san !== null || t.ns(n) !== NS_HTML) return
     const id = t.id(n)
     if (id === G.OPTION) {
-      const sel = this.nearestSelect(n)
+      this.ancestry(t.parent(n))
+      const sel = this.qR0
       const old = this.optionSelect.get(n) ?? 0
       if (sel !== 0) this.optionSelect.set(n, sel)
       else if (old !== 0) this.optionSelect.delete(n)
       if (old !== sel) {
         if (old !== 0) this.selectedness(old, 0)
-        if (sel !== 0) this.selectedness(sel, n)
+        if (sel !== 0) this.selectedness(sel, n, t.next(n) === 0 && (this.qBits & A_LAST) !== 0)
       }
-      if (sel !== 0 && (t.flags(n) & F_SELECTED) !== 0 && this.isConnected(n)) this.updateSelectedcontents(sel)
+      if (sel !== 0 && (t.flags(n) & F_SELECTED) !== 0 && (this.qBits & A_CONNECTED) !== 0) this.updateSelectedcontents(sel)
     } else if (id === G.SELECTEDCONTENT) {
-      const sel = this.selectedcontentSelect(n)
+      this.ancestry(t.parent(n))
+      const b = this.qBits
+      const sel = b & A_OPTION_OR_SC_NEAR ? 0 : this.qSel
+      if ((b & A_OPTION_OR_SC) !== 0 || b >>> A_SELECTS_SHIFT >= 2) t.setFlag(n, F_SC_DISABLED)
+      else t.clearFlag(n, F_SC_DISABLED)
       if (sel !== 0) {
         const s = this.selectState(sel)
         s.selectedcontents++
-        if ((t.flags(n) & F_SC_DISABLED) === 0 && !s.multiple && this.isConnected(n)) this.updateSelectedcontent(sel, n)
+        s.scList = null
+        if ((t.flags(n) & F_SC_DISABLED) === 0 && !s.multiple && (b & A_CONNECTED) !== 0) this.updateSelectedcontent(sel, n)
       }
     }
   }
@@ -1506,34 +1614,84 @@ export class TreeBuilder {
     if (sel !== 0 && (this.tree.flags(n) & F_SELECTED) !== 0) this.updateSelectedcontents(sel)
   }
 
-  private isConnected(n: number): boolean {
+  /**
+   * Ancestry facts about `x` and its ancestors, into qR0 (the select an
+   * option child of x belongs to: the nearest ancestor select, through at
+   * most one optgroup and no datalist, hr or option), qSel (the nearest
+   * select) and qBits (A_*). Open elements' facts are memoized by stack
+   * position, so walks stop at the first open ancestor with a current entry.
+   */
+  private ancestry(x: number): void {
     const t = this.tree
-    while (t.parent(n) !== 0) n = t.parent(n)
-    return t.kind(n) === DOCUMENT
-  }
-
-  /** The option's select: the nearest ancestor select, through at most one optgroup and no datalist, hr or option. */
-  private nearestSelect(n: number): number {
-    const t = this.tree
-    let optgroup = false
-    for (let p = t.parent(n); p !== 0; p = t.parent(p)) {
-      if (t.kind(p) !== ELEMENT || t.ns(p) !== NS_HTML) continue
-      const id = t.id(p)
-      if (id === G.DATALIST || id === G.HR || id === G.OPTION) return 0
-      if (id === G.OPTGROUP) {
-        if (optgroup) return 0
-        optgroup = true
+    const path = this.ancPath
+    path.length = 0
+    let r0 = 0
+    let r1 = 0
+    let sel = 0
+    let bits = A_LAST
+    let a = x
+    for (; a !== 0; a = t.parent(a)) {
+      const pos = this.stackPos(a)
+      if (pos >= 0 && pos < this.ancValid && this.ancBits[pos] !== A_UNKNOWN) {
+        r0 = this.ancR0[pos]!
+        r1 = this.ancR1[pos]!
+        sel = this.ancSel[pos]!
+        bits = this.ancBits[pos]!
+        break
       }
-      if (id === G.SELECT) return p
+      path.push(a)
     }
-    return 0
+    if (a === 0 && path.length > 0 && t.kind(path[path.length - 1]!) === DOCUMENT) bits |= A_CONNECTED
+    for (let i = path.length - 1; i >= 0; i--) {
+      const p = path[i]!
+      if (t.kind(p) === ELEMENT && t.ns(p) === NS_HTML) {
+        const id = t.id(p)
+        if (id === G.SELECT) {
+          r0 = r1 = sel = p
+          const n = bits >>> A_SELECTS_SHIFT
+          bits = (bits & ~(3 << A_SELECTS_SHIFT | A_OPTION_OR_SC_NEAR)) | (Math.min(n + 1, 2) << A_SELECTS_SHIFT) | A_LAST
+        } else {
+          if (id === G.DATALIST || id === G.HR || id === G.OPTION) r0 = r1 = 0
+          else if (id === G.OPTGROUP) {
+            r0 = r1
+            r1 = 0
+          }
+          if (id === G.OPTION || id === G.SELECTEDCONTENT) bits |= A_OPTION_OR_SC | A_OPTION_OR_SC_NEAR
+          if (t.next(p) !== 0) bits &= ~A_LAST
+        }
+      } else if (t.next(p) !== 0) bits &= ~A_LAST
+      const pos = this.stackPos(p)
+      if (pos >= 0 && (pos >= this.ancValid || this.ancBits[pos] === A_UNKNOWN)) {
+        if (pos >= this.ancR0.length) {
+          const len = Math.max(pos + 1, this.ancR0.length * 2)
+          this.ancR0 = grow(this.ancR0, len, 0)
+          this.ancR1 = grow(this.ancR1, len, 0)
+          this.ancSel = grow(this.ancSel, len, 0)
+          const b = new Uint8Array(len)
+          b.set(this.ancBits)
+          this.ancBits = b
+        }
+        this.ancR0[pos] = r0
+        this.ancR1[pos] = r1
+        this.ancSel[pos] = sel
+        // Positions skipped (open elements that aren't ancestors) stay unknown.
+        if (pos >= this.ancValid) {
+          this.ancBits.fill(A_UNKNOWN, this.ancValid, pos)
+          this.ancValid = pos + 1
+        }
+        this.ancBits[pos] = bits
+      }
+    }
+    this.qR0 = r0
+    this.qSel = sel
+    this.qBits = bits
   }
 
   private selectState(sel: number): SelectState {
     let s = this.selects.get(sel)
     if (s === undefined) {
       const multiple = this.tree.findAttr(sel, this.attrId('multiple')) >= 0
-      s = { moves: -1, selected: 0, multiple, displaySize: this.displaySize(sel, multiple), selectedcontents: 0 }
+      s = { moves: -1, selected: 0, multiple, displaySize: this.displaySize(sel, multiple), selectedcontents: 0, scList: null, scMoves: -1 }
       this.selects.set(sel, s)
     }
     return s
@@ -1547,7 +1705,7 @@ export class TreeBuilder {
   private nextInTree(n: number, root: number, skip: boolean): number {
     const t = this.tree
     if (!skip && t.firstChild(n) !== 0) return t.firstChild(n)
-    while (n !== root) {
+    while (n !== root && n !== 0) {
       if (t.next(n) !== 0) return t.next(n)
       n = t.parent(n)
     }
@@ -1589,14 +1747,14 @@ export class TreeBuilder {
   /**
    * The selectedness setting algorithm for `sel`. `added`: an option just
    * inserted into it (0: anything else). When `added` is the last option in
-   * tree order and nothing moved since the last run, only it can change the
-   * answer (docs/DESIGN.md, D5).
+   * tree order (`last`) and nothing moved since the last run, only it can
+   * change the answer (docs/DESIGN.md, D5).
    */
-  private selectedness(sel: number, added: number): void {
+  private selectedness(sel: number, added: number, last = false): void {
     const t = this.tree
     const s = this.selectState(sel)
     if (s.multiple) return
-    if (added !== 0 && s.moves === t.moves && this.isLastInSelect(added, sel)) {
+    if (added !== 0 && last && s.moves === t.moves) {
       if (t.flags(added) & F_SELECTED) {
         if (s.selected !== 0 && s.selected !== added) t.clearFlag(s.selected, F_SELECTED)
         s.selected = added
@@ -1624,13 +1782,6 @@ export class TreeBuilder {
     s.moves = t.moves
   }
 
-  /** Whether nothing follows `opt` in tree order inside `sel`. */
-  private isLastInSelect(opt: number, sel: number): boolean {
-    const t = this.tree
-    for (let n = opt; n !== sel; n = t.parent(n)) if (t.next(n) !== 0 || n === 0) return false
-    return true
-  }
-
   private displaySize(sel: number, multiple: boolean): number {
     const i = this.tree.findAttr(sel, this.attrId('size'))
     if (i >= 0) {
@@ -1655,9 +1806,16 @@ export class TreeBuilder {
     const s = this.selectState(sel)
     if (s.multiple || s.selectedcontents === 0) return
     const t = this.tree
-    for (let n = t.firstChild(sel); n !== 0; n = this.nextInTree(n, sel, false)) {
-      if (t.is(n, G.SELECTEDCONTENT) && (t.flags(n) & F_SC_DISABLED) === 0) this.updateSelectedcontent(sel, n)
+    let list = s.scList
+    if (list === null || s.scMoves !== t.moves) {
+      list = []
+      for (let n = t.firstChild(sel); n !== 0; n = this.nextInTree(n, sel, false)) {
+        if (t.is(n, G.SELECTEDCONTENT) && (t.flags(n) & F_SC_DISABLED) === 0) list.push(n)
+      }
+      s.scList = list
+      s.scMoves = t.moves
     }
+    for (const sc of list) this.updateSelectedcontent(sel, sc)
   }
 
   private updateSelectedcontent(sel: number, sc: number): void {
@@ -1665,9 +1823,34 @@ export class TreeBuilder {
     if (t.flags(sc) & F_SC_DISABLED) return
     const s = this.selectState(sel)
     const opt = s.moves === t.moves ? s.selected : this.findOption(sel, (o) => (t.flags(o) & F_SELECTED) !== 0)
-    while (t.firstChild(sc) !== 0) t.detach(t.firstChild(sc))
-    if (opt === 0) return
-    for (let c = t.firstChild(opt); c !== 0; c = t.next(c)) t.appendChild(sc, this.cloneSubtree(c))
+    // Clearing only the clones the last update appended, none of them holding
+    // an option, moves nothing anything else depends on: it is done quietly.
+    const prev = this.scClones.get(sc)
+    let quiet = prev === undefined ? t.firstChild(sc) === 0 : prev[0] !== -1
+    if (quiet && prev !== undefined) {
+      let c = t.firstChild(sc)
+      for (let i = 0; i < prev.length && quiet; i++, c = t.next(c)) if (c !== prev[i]) quiet = false
+      if (c !== 0) quiet = false
+    }
+    if (!quiet) {
+      const pos = this.stackPos(sc)
+      const from = pos >= 0 ? pos + 1 : 0
+      if (from < this.ancValid) this.ancValid = from
+    }
+    while (t.firstChild(sc) !== 0) {
+      if (quiet) this.removeQuietly(t.firstChild(sc))
+      else t.detach(t.firstChild(sc))
+    }
+    // The clone roots; a leading -1 marks clones that hold an option.
+    const roots: number[] = []
+    this.cloneSawOption = false
+    if (opt !== 0) for (let c = t.firstChild(opt); c !== 0; c = t.next(c)) {
+      const r = this.cloneSubtree(c)
+      t.appendChild(sc, r)
+      roots.push(r)
+    }
+    if (this.cloneSawOption) roots.unshift(-1)
+    this.scClones.set(sc, roots)
   }
 
   /** A deep clone of `n` (iterative: option content can be deep). */
@@ -1676,6 +1859,7 @@ export class TreeBuilder {
     const copy = (m: number): number => {
       const k = t.kind(m)
       const c = t.alloc(k, t.ns(m), k === ELEMENT ? t.id(m) : 0)
+      if (k === ELEMENT && t.ns(m) === NS_HTML && t.id(m) === G.OPTION) this.cloneSawOption = true
       t.setFlag(c, t.flags(m))
       t.setData(c, t.d0(m), t.d1(m))
       if (k === TEXT && (t.flags(m) & F_STR) !== 0) t.setData(c, t.str(t.strs[t.d0(m)]!), 0)
@@ -1697,30 +1881,6 @@ export class TreeBuilder {
       }
     }
     return root
-  }
-
-  /** Recomputes selectedcontent `sc`'s disabledness; returns its nearest select ancestor (or 0). */
-  private selectedcontentSelect(sc: number): number {
-    const t = this.tree
-    let nearest = 0
-    t.clearFlag(sc, F_SC_DISABLED)
-    for (let p = t.parent(sc); p !== 0; p = t.parent(p)) {
-      if (t.kind(p) !== ELEMENT || t.ns(p) !== NS_HTML) continue
-      const id = t.id(p)
-      if (id === G.SELECT) {
-        if (nearest === 0) {
-          nearest = p
-          continue
-        }
-        t.setFlag(sc, F_SC_DISABLED)
-        break
-      }
-      if (id === G.OPTION || id === G.SELECTEDCONTENT) {
-        t.setFlag(sc, F_SC_DISABLED)
-        break
-      }
-    }
-    return nearest
   }
 
   // ---- Insertion modes ----
@@ -1769,7 +1929,7 @@ export class TreeBuilder {
     const id = this.tok.nameId
     if (k === START_TAG && id === G.HTML) {
       const n = this.createElement(NS_HTML)
-      t.appendChild(t.root, n)
+      this.attach(t.root, n, 0)
       this.htmlEl = n
       this.push(n)
       this.mode = BEFORE_HEAD
@@ -1783,7 +1943,7 @@ export class TreeBuilder {
   private beforeHtmlAnythingElse(): void {
     const t = this.tree
     const n = this.createHtmlElementNamed(G.HTML)
-    t.appendChild(t.root, n)
+    this.attach(t.root, n, 0)
     this.htmlEl = n
     this.push(n)
     this.mode = BEFORE_HEAD
@@ -1891,7 +2051,7 @@ export class TreeBuilder {
       if (i >= 0) this.preparePatching(parent, n, t.attrValue(i))
     }
     if (ref !== 0 && t.parent(ref) !== parent) ref = 0
-    t.insertBefore(parent, n, ref)
+    this.attach(parent, n, ref)
   }
 
   /**
@@ -1903,9 +2063,20 @@ export class TreeBuilder {
     if (name === '') return
     const t = this.tree
     if (!this.fragment && t.is(scope, G.BODY) && t.parent(scope) === this.htmlEl) scope = this.htmlEl
+    const count = this.markerCount.get(name) ?? 0
+    if (count === 0) return
+    // A search resumes after the last node the previous one looked at, when
+    // no marker of that name was inserted and nothing moved since: every node
+    // before it was looked at then (docs/DESIGN.md, "Content patching").
+    let scans = this.markerScan.get(scope)
+    if (scans === undefined) this.markerScan.set(scope, (scans = new Map()))
+    const scan = scans.get(name)
+    let n = t.firstChild(scope)
+    if (scan !== undefined && scan[1] === count && scan[2] === t.moves && (t.flags(scan[0]) & F_GONE) === 0) n = this.nextInTree(scan[0], scope, false)
     let start = 0
     let end = 0
-    for (let n = t.firstChild(scope); n !== 0; n = this.nextInTree(n, scope, false)) {
+    let last = 0
+    for (; n !== 0; last = n, n = this.nextInTree(n, scope, false)) {
       if (t.kind(n) !== K_PI || pseudoAttribute(this.piData(n), 'name') !== name) continue
       const target = this.piTarget(n)
       if (target === 'marker') {
@@ -1930,14 +2101,41 @@ export class TreeBuilder {
         break
       }
     }
+    if (last !== 0) scans.set(name, [last, count, t.moves])
     if (start === 0) return
     this.patches.set(template, [t.parent(start), start, end])
     if (start === end) return
+    this.ancValid = 0
     for (let n = t.next(start); n !== 0 && n !== end; ) {
       const next = t.next(n)
-      t.detach(n)
+      if (this.inert(n)) this.removeQuietly(n)
+      else t.detach(n)
       n = next
     }
+  }
+
+  /**
+   * Whether removing `n` changes nothing tree.moves guards or the stack
+   * relies on: no open element, and no element the select steps look at.
+   */
+  private inert(n: number): boolean {
+    const t = this.tree
+    for (let m = n; m !== 0; m = this.nextInTree(m, n, false)) {
+      if (t.kind(m) !== ELEMENT) continue
+      if (this.onStack(m)) return false
+      if (t.ns(m) === NS_HTML) {
+        const id = t.id(m)
+        if (id === G.SELECT || id === G.OPTION || id === G.OPTGROUP || id === G.DATALIST || id === G.HR || id === G.SELECTEDCONTENT) return false
+      }
+    }
+    return true
+  }
+
+  /** Detaches `n` without counting a move (see inert()), marking its subtree F_GONE. */
+  private removeQuietly(n: number): void {
+    const t = this.tree
+    for (let m = n; m !== 0; m = this.nextInTree(m, n, false)) t.setFlag(m, F_GONE)
+    t.detach(n, true)
   }
 
   private piTarget(n: number): string {
@@ -1956,8 +2154,9 @@ export class TreeBuilder {
       const n = this.stNode[this.topHtml(G.TEMPLATE)]!
       const patch = this.patches.get(n)
       if (patch !== undefined) {
-        t.detach(patch[1])
-        if (patch[2] !== 0) t.detach(patch[2])
+        // Leaf processing instructions: removing them moves nothing tree.moves guards.
+        this.removeQuietly(patch[1])
+        if (patch[2] !== 0) this.removeQuietly(patch[2])
         this.patches.delete(n)
       }
     }
@@ -2091,6 +2290,7 @@ export class TreeBuilder {
       case G.B_FRAMESET:
         if (this.stLen < 2 || !t.is(this.stNode[1]!, G.BODY) || !this.framesetOk) return false
         t.detach(this.stNode[1]!)
+        this.ancValid = 0
         while (this.stLen > 1) this.pop()
         this.insertHtmlElement()
         this.mode = IN_FRAMESET
@@ -3102,8 +3302,3 @@ function grow(a: Int32Array<ArrayBuffer>, n: number, fill: number): Int32Array<A
   return g
 }
 
-function hashRange(s: string, start: number, end: number): number {
-  let h = 0
-  for (let i = start; i < end; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0
-  return h
-}

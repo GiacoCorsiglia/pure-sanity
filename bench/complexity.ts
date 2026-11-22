@@ -136,6 +136,8 @@ export const CASES: { name: string; n: number; maxN?: number; quadraticOutput?: 
   { name: 'char refs in one attribute', n: 50_000, make: (n) => `<a title="${rep('&amp;&notin;&notit;&#x41;&lt', n)}">x</a>`, targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'unmatched ampersands', n: 200_000, make: (n) => rep('&a', n), targets: ['sanitize'] },
   { name: 'long named-reference prefix', n: 50_000, make: (n) => rep('&CounterClockwiseContourIntegra', n), targets: ['sanitize'] },
+  { name: 'N bogus comments', n: 50_000, make: (n) => rep('<!x>', n), targets: ['sanitize', 'parseHtmlFragment'] },
+  { name: 'N processing instructions', n: 50_000, make: (n) => rep('<?x y>', n), targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'N bare "<"', n: 200_000, make: (n) => rep('< ', n), targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'long tag name', n: 200_000, make: (n) => '<' + rep('a', n) + '>x', targets: ['sanitize'] },
   { name: 'long unquoted attribute value', n: 200_000, make: (n) => '<a href=' + rep('x', n) + '>x', targets: ['sanitize'] },
@@ -149,7 +151,16 @@ export const CASES: { name: string; n: number; maxN?: number; quadraticOutput?: 
   // elements, so the tree has N² nodes (and its dump N³ characters). The
   // parser interface has no node budget, so it stays super-linear (hence maxN).
   { name: 'reconstruction: N <b c=i> reopened in N <div>s (inherent)', n: 100, maxN: 400, quadraticOutput: true, make: (n) => reconstruction(n), targets: ['parseHtmlFragment'] },
+  // Deep cases go through sanitize() only: the parser interface's dump of a
+  // tree N deep is N² characters.
   { name: '<option> under <select> and N <div>', n: 1_000, make: (n) => '<select>' + rep('<div>', n) + rep('<option>x', n), targets: ['sanitize'] },
+  { name: 'N <option selected> with a <selectedcontent>', n: 1_000, make: (n) => '<select><button><selectedcontent></selectedcontent></button>' + rep('<option selected>x', n), targets: ['parseHtmlFragment'] },
+  { name: 'N <option selected> with a <selectedcontent>, under N <div>', n: 1_000, make: (n) => '<select><button><selectedcontent></selectedcontent></button>' + rep('<div>', n) + rep('<option selected>x', n), targets: ['sanitize'] },
+  { name: 'N misnested <a> in <option>s', n: 1_000, make: (n) => '<select>' + rep('<option><a><p></a>x', n), targets: ['parseHtmlFragment'] },
+  { name: 'N misnested <a> in <option>s under N <div>', n: 1_000, make: (n) => '<select>' + rep('<div>', n) + rep('<option><a><p></a>', n), targets: ['sanitize'] },
+  { name: 'N <template for> and no marker', n: 4_000, make: (n) => rep('<p>x</p>', n) + rep('<template for=a></template>', n), targets: ['parseHtmlFragment'] },
+  { name: 'N <template for> and N markers after N <p>', n: 4_000, make: (n) => rep('<p>x</p>', n) + rep('<?start name=a><b>y</b><?end>', n) + rep('<template for=a></template>', n), targets: ['parseHtmlFragment'] },
+  { name: 'N distinct tag names', n: 2_000, make: (n) => Array.from({ length: n }, (_, i) => `<x${i.toString(36)}>`).join(''), targets: ['parseHtmlFragment'] },
   { name: 'N <html a_i> (attribute merge)', n: 1_000, make: (n) => Array.from({ length: n }, (_, i) => `<html a${i}=x>`).join(''), targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'N dropped elements (script/style)', n: 10_000, make: (n) => rep('<script>a</script><style>b</style>t', n), targets: ['sanitize'] },
   // CSS in a style attribute under a style rule.

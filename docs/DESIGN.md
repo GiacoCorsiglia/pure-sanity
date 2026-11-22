@@ -19,7 +19,7 @@ From BENCHMARKING.md's gates and REWRITE.md's M0 row:
 | Budget | Limit | Where it bites |
 |---|---|---|
 | Bytes per tree node | ≤ 48 | The arena layout |
-| Allocation per call | ≤ 2 × output + 4 KB | No per-node or per-token objects; strings only for output |
+| Allocation per call | ≤ 2 × output + 4 KB (2.5 × for a two-byte output) | No per-node or per-token objects; strings only for output |
 | Retained after a call | ≤ 6 MB + 256 KB | Buffers kept ≤ 4 MB (parser) + 2 MB (serializer), shrunk after a large input |
 | Complexity | linear except R10 | The stack and formatting list answer every scope question without walking |
 | Per-stage time | ≤ the proof of concept's | The tag's stage benchmarks, below |

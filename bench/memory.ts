@@ -17,8 +17,12 @@ import { bytes, finish, gateOptions, KB, MB, ms, ROOT, table, writeResults } fro
 export const LIMITS = {
   /** The calibrators and the leak control must read back within this fraction (16 bytes absolute for zero). */
   calibrationTolerance: 0.05,
-  /** Bytes allocated per call ≤ 2 × output length + 4 KB. */
-  allocation: (outputLength: number) => 2 * outputLength + 4 * KB,
+  /**
+   * Bytes allocated per call ≤ 2 × output length + 4 KB, or 2.5 × when the
+   * output is two-byte (a code unit above U+00FF): V8 stores it at 2 bytes a
+   * unit, so the string alone takes the 2× (decided on PR #30).
+   */
+  allocation: (outputLength: number, twoByte = false) => (twoByte ? 2.5 : 2) * outputLength + 4 * KB,
   /** Heap growth after a full GC, JIT code excluded, from the leak run's ¼ checkpoint to its end. */
   leakBytes: 256 * KB,
   /** Heap retained after a large or adversarial call and a full GC, and after the import and first call: 6 MB + 256 KB. */
@@ -165,7 +169,7 @@ if (import.meta.main) {
         if (gated) failures.push({ what: `allocation ${target} / ${r.case}: ${r.error}` })
         return [r.case, '', '', r.error, '', 'FAIL']
       }
-      const limit = LIMITS.allocation(r.outputLength ?? 0)
+      const limit = LIMITS.allocation(r.outputLength ?? 0, r.twoByte)
       const verdict = gated ? judge(`allocation ${target} / ${r.case}`, r.bytesPerCall, limit, `${bytes(r.bytesPerCall)} per call, limit ${bytes(limit)}`) : r.bytesPerCall > limit ? 'over' : 'ok'
       return [r.case, String(r.inputLength), String(r.outputLength), allocCell(r), bytes(limit), verdict]
     })))

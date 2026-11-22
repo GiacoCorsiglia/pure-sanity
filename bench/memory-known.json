@@ -1,14 +1,1 @@
-{
-  "allocation sanitize default / document: github-readme": {
-    "bytes": 128653,
-    "reason": "allocation follows the input (2.0×) rather than the output where much of the markup is dropped"
-  },
-  "allocation sanitize default / document: comments": {
-    "bytes": 51437,
-    "reason": "allocation follows the input (0.65×) rather than the output where much of the markup is dropped"
-  },
-  "allocation sanitize extensions / document: comments": {
-    "bytes": 173276,
-    "reason": "the extensions' value rules ($value, $urls, $setAttributes) allocate per attribute and per dropped element, about 2–5× the output, and in proportion to the input when most of it is dropped"
-  }
-}
+{}

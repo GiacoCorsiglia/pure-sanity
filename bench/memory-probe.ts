@@ -33,6 +33,8 @@ export interface AllocResult {
   case: string
   inputLength: number
   outputLength: number | null
+  /** Whether the output has a code unit above U+00FF (a two-byte string). */
+  twoByte: boolean
   /** Median bytes allocated per call over GC-free windows, or the GC-corrected estimate when no window was GC-free. */
   bytesPerCall: number
   /** True when bytesPerCall comes from GC-free windows. */
@@ -198,7 +200,7 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!
 
 // Allocation per call: N calls between two heap readings. A window with a GC
 // is discarded and N halved; the result is the median of 3 GC-free windows ÷ N.
-async function measureAlloc(fn: (s: string) => unknown, input: string): Promise<Omit<AllocResult, 'case' | 'inputLength' | 'outputLength'>> {
+async function measureAlloc(fn: (s: string) => unknown, input: string): Promise<Omit<AllocResult, 'case' | 'inputLength' | 'outputLength' | 'twoByte'>> {
   const msPerCall = warmUp(fn, input)
   await settle()
   const pilotN = Math.max(1, Math.min(1000, Math.floor(50 / Math.max(msPerCall, 1e-6))))
@@ -375,7 +377,8 @@ process.once('message', async (task: Task) => {
           try {
             const input = flatten(findInput(name))
             const r = await measureAlloc(fn, input)
-            await send({ type: 'result', data: { case: name, inputLength: input.length, outputLength: outputLength(fn(input)), ...r } satisfies AllocResult })
+            const out = fn(input)
+            await send({ type: 'result', data: { case: name, inputLength: input.length, outputLength: outputLength(out), twoByte: typeof out === 'string' && /[^\u0000-\u00ff]/.test(out), ...r } satisfies AllocResult })
           } catch (e) {
             await send({ type: 'error', case: name, message: String(e) })
           }

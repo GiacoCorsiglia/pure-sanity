@@ -642,20 +642,17 @@ export class Tokenizer {
           for (;;) {
             c = s.charCodeAt(p)
             if (c === quote) break
-            let ref = false
             if (c === 0x26) {
-              matchReference(s, p, true, this.ref)
-              if (this.ref.end >= 0) {
-                const k = canonicalRef(s, p, true)
-                if (k !== 0 && k === this.ref.end - p) {
-                  raw = true
-                  p += k
-                  continue
-                }
-                ref = true
+              // A canonical reference is one matchReference reads whole (its
+              // name ends in ";"); any other "&" makes the value REFS_VALUE.
+              const k = canonicalRef(s, p, true)
+              if (k !== 0) {
+                raw = true
+                p += k
+                continue
               }
             }
-            if (ref || c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22) {
+            if (c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22) {
               // Not canonical: the value needs no string, it is read through its
               // references when used (REFS_VALUE), with U+0000 and CR as decodeAttr reads them.
               canon = false
@@ -684,15 +681,15 @@ export class Tokenizer {
             c = s.charCodeAt(p)
             if (isWs(c) || c === 0x3e) break
             if (c === 0x26) {
+              const k = canon ? canonicalRef(s, p, true) : 0
+              if (k !== 0) {
+                raw = true
+                p += k
+                continue
+              }
               matchReference(s, p, true, this.ref)
               if (this.ref.end >= 0) {
                 if (canon) {
-                  const k = canonicalRef(s, p, true)
-                  if (k !== 0 && k === this.ref.end - p) {
-                    raw = true
-                    p += k
-                    continue
-                  }
                   canon = false
                   if (raw) {
                     decoded = decodeRaw(s, seg, p)

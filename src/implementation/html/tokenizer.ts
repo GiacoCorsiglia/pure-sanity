@@ -61,6 +61,12 @@ function asciiCaseless(s: string, p: number, word: string): boolean {
 const isAlpha = (c: number): boolean => (c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a
 const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0c || c === 0x0d
 
+/** Units below 0x3f a quoted value's scan stops at: its quote, and those that make it not canonical (or may start a reference). */
+const VALUE_STOP_DQ = new Uint8Array(0x3f)
+for (const c of [0x26, 0, 0x0d, 0x3c, 0x3e, 0x22]) VALUE_STOP_DQ[c] = 1
+const VALUE_STOP_SQ = VALUE_STOP_DQ.slice()
+VALUE_STOP_SQ[0x27] = 1
+
 export class Tokenizer {
   /**
    * The input, not preprocessed: a CR, or a CRLF, is an LF wherever it is
@@ -639,8 +645,9 @@ export class Tokenizer {
           if (close < 0) return this.eof()
           // Verbatim unless an "&", U+0000 or CR comes before the quote.
           if (this.amp(p) > close && this.nul0(p) > close && this.crAt(p) > close) p = close
+          const stop = quote === 0x22 ? VALUE_STOP_DQ : VALUE_STOP_SQ
           for (;;) {
-            c = s.charCodeAt(p)
+            while ((c = s.charCodeAt(p)) > 0x3e ? c !== 0xa0 : stop[c] === 0) p++
             if (c === quote) break
             if (c === 0x26) {
               // A canonical reference is one matchReference reads whole (its

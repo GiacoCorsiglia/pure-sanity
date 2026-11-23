@@ -99,3 +99,20 @@ test('plain is off where the reparse could differ', () => {
     assert.equal(roundTrip(html, 'body', null).plain, true, html)
   }
 })
+
+test('an output that starts as its whole input is copied when more follows', async () => {
+  const { Out } = await import('./out.ts')
+  const o = new Out()
+  for (const [first, more, want] of [['abc', 'x<', 'abcx&lt;'], ['a\ud800', '', 'a\ud800'], ['a&b', 'c', 'a&amp;bc']] as const) {
+    o.reset(false)
+    o.escaped(first, 0, first.length, false)
+    if (more !== '') o.escaped(more, 0, more.length, false)
+    assert.equal(o.result(), want)
+    o.release()
+  }
+  o.reset(true)
+  o.escaped('abc', 0, 3, false)
+  o.unit(0x3c)
+  assert.equal(o.result(), 'abc<')
+  o.release()
+})

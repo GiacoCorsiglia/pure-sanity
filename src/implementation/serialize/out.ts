@@ -6,7 +6,8 @@
 // is read flat, so a rope of small pieces would be copied again. With
 // well-formed content TextDecoder('utf-16le') makes each piece (it replaces
 // lone surrogates, so only then; a piece never ends between the two halves
-// of a pair); otherwise String.fromCharCode over chunks.
+// of a pair); otherwise String.fromCharCode over chunks. An output that is
+// its whole input unchanged (plain text) is that string, never copied.
 
 import { matchReference, type RefMatch } from '../html/entities.ts'
 import { acquire, KEPT, release, text, units } from '../units.ts'
@@ -23,12 +24,18 @@ export class Out {
   /** The output before `buf`. */
   private pieces = ''
   private wellFormed = true
+  /** An output that so far is all of this string (written by `escaped` with nothing to escape), not yet copied to `buf`. */
+  private whole: string | null = null
+  /** `buf` while `whole` is set (`buf` is then empty, so every write goes through `room`). */
+  private saved: Uint16Array = EMPTY
 
   /** Starts an output; `wellFormed`: no lone surrogates will be written. */
   reset(wellFormed: boolean): void {
     this.len = 0
     this.pieces = ''
     this.wellFormed = wellFormed
+    this.whole = null
+    this.saved = EMPTY
     this.held = acquire()
     this.buf = this.held ? units(0, 0) : new Uint16Array(4096)
   }
@@ -41,6 +48,7 @@ export class Out {
 
   /** Room for `n` (at most LIMIT) more units; returns the buffer (which may have moved, and `len` changed). */
   room(n: number): Uint16Array {
+    if (this.whole !== null) this.unwhole()
     const want = this.len + n
     if (want <= this.buf.length) return this.buf
     if (want > LIMIT) {
@@ -58,6 +66,15 @@ export class Out {
     }
     this.buf = b
     return b
+  }
+
+  /** Copies `whole` to the buffer. */
+  private unwhole(): void {
+    const s = this.whole!
+    this.whole = null
+    this.buf = this.saved
+    this.saved = EMPTY
+    this.range(s, 0, s.length)
   }
 
   /** Moves the buffer's units to `pieces`, but a high surrogate at its end. */
@@ -115,6 +132,13 @@ export class Out {
 
   /** `s[from, to)` escaped as §13.3 escapes text (`attr` false) or an attribute value, with CR as `&#13;`. */
   escaped(s: string, from: number, to: number, attr: boolean): void {
+    if (from === 0 && to === s.length && this.len === 0 && this.pieces === '' && this.whole === null && to > 0 && !needsEscape(s, attr)) {
+      // The output may be the input as it is (plain text): kept as the string, copied only if more follows.
+      this.whole = s
+      this.saved = this.buf
+      this.buf = EMPTY
+      return
+    }
     for (let i = from; i < to; ) {
       const end = Math.min(to, i + BLOCK)
       // Worst case, every unit becomes `&nbsp;`.
@@ -181,12 +205,30 @@ export class Out {
 
   /** The output as a string. */
   result(): string {
+    if (this.whole !== null) {
+      const w = this.whole
+      this.whole = null
+      this.buf = this.saved
+      this.saved = EMPTY
+      return w
+    }
     this.flush()
     const s = this.len === 0 ? this.pieces : this.pieces + this.decode(this.len)
     this.pieces = ''
     this.len = 0
     return s
   }
+}
+
+const EMPTY = new Uint16Array(0)
+
+/** Whether `escaped` would change any unit of `s`. */
+function needsEscape(s: string, attr: boolean): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c > 0x3e ? c === 0xa0 : c === 0x26 || c === 0x3c || c === 0x3e || c === 0x0d || (c === 0x22 && attr)) return true
+  }
+  return false
 }
 
 function put4(b: Uint16Array, l: number, a: number, c: number, d: number, e: number): number {

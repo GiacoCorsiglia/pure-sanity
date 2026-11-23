@@ -127,14 +127,12 @@ export function firstUnit(t: Tree, n: number): number {
   return u
 }
 
-/** Whether `s[from, to)` contains `needle` (scanning only the range, so many ranges in one input stay linear). */
-function has(s: string, from: number, to: number, needle: string): boolean {
-  const c0 = needle.charCodeAt(0)
-  const last = to - needle.length
-  outer: for (let i = from; i <= last; i++) {
-    if (s.charCodeAt(i) !== c0) continue
-    for (let j = 1; j < needle.length; j++) if (s.charCodeAt(i + j) !== needle.charCodeAt(j)) continue outer
-    return true
+/** Whether `s[from, to)` contains `</` or `<!--` (one scan of the range only, so many ranges in one input stay linear). */
+function hasEndOrComment(s: string, from: number, to: number): boolean {
+  for (let i = from; i < to - 1; i++) {
+    if (s.charCodeAt(i) !== 0x3c) continue
+    const c = s.charCodeAt(i + 1)
+    if (c === 0x2f || (c === 0x21 && i + 3 < to && s.charCodeAt(i + 2) === 0x2d && s.charCodeAt(i + 3) === 0x2d)) return true
   }
   return false
 }
@@ -151,7 +149,13 @@ function hasUnit(s: string, from: number, to: number, a: number, b: number, c: n
 /** Whether a comment's data, `s[from, to)`, tokenizes back as one comment with that data. */
 function commentFits(s: string, from: number, to: number): boolean {
   if (from < to && (s.charCodeAt(from) === 0x3e || (s.charCodeAt(from) === 0x2d && from + 1 < to && s.charCodeAt(from + 1) === 0x3e))) return false
-  return !has(s, from, to, '-->') && !has(s, from, to, '--!>')
+  // No `-->` or `--!>`, in one scan.
+  for (let i = from; i < to - 2; i++) {
+    if (s.charCodeAt(i) !== 0x2d || s.charCodeAt(i + 1) !== 0x2d) continue
+    const c = s.charCodeAt(i + 2)
+    if (c === 0x3e || (c === 0x21 && i + 3 < to && s.charCodeAt(i + 3) === 0x3e)) return false
+  }
+  return true
 }
 
 /** Walks reuse their frame arrays. */
@@ -213,7 +217,7 @@ export class Walker {
             const src = t.dataRaw(n) ? decodeText(t.dataSrc(n), t.dataFrom(n), t.dataTo(n)) : t.dataSrc(n)
             const from = t.dataRaw(n) ? 0 : t.dataFrom(n)
             const to = t.dataRaw(n) ? src.length : t.dataTo(n)
-            if (has(src, from, to, '</') || has(src, from, to, '<!--')) continue
+            if (hasEndOrComment(src, from, to)) continue
           }
           sink.text(t, n, true)
         } else if (content === C_NOSCRIPT) {

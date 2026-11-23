@@ -139,15 +139,22 @@ export class Out {
       this.buf = EMPTY
       return
     }
+    const special = attr ? SPECIAL_ATTR : SPECIAL_TEXT
     for (let i = from; i < to; ) {
       const end = Math.min(to, i + BLOCK)
       // Worst case, every unit becomes `&nbsp;`.
       const b = this.room(6 * (end - i))
       let l = this.len
-      for (; i < end; i++) {
-        const c = s.charCodeAt(i)
-        if (c > 0x3e ? c !== 0xa0 : c !== 0x26 && c !== 0x3c && c !== 0x3e && c !== 0x0d && (c !== 0x22 || !attr)) b[l++] = c
-        else if (c === 0x26) l = put(b, l, 0x26, 0x61, 0x6d, 0x70, 0x3b) // &amp;
+      for (;;) {
+        // The units with nothing to escape, then one to escape.
+        let c = 0
+        while (i < end && ((c = s.charCodeAt(i)) > 0x3e ? c !== 0xa0 : special[c] === 0)) {
+          b[l++] = c
+          i++
+        }
+        if (i === end) break
+        i++
+        if (c === 0x26) l = put(b, l, 0x26, 0x61, 0x6d, 0x70, 0x3b) // &amp;
         else if (c === 0xa0) l = put6(b, l, 0x26, 0x6e, 0x62, 0x73, 0x70, 0x3b) // &nbsp;
         else if (c === 0x3c) l = put4(b, l, 0x26, 0x6c, 0x74, 0x3b) // &lt;
         else if (c === 0x3e) l = put4(b, l, 0x26, 0x67, 0x74, 0x3b) // &gt;
@@ -222,11 +229,17 @@ export class Out {
 
 const EMPTY = new Uint16Array(0)
 
+/** For units below 0x3f: 1 when `escaped` escapes it in text, or in an attribute value. */
+const SPECIAL_TEXT = new Uint8Array(0x3f)
+SPECIAL_TEXT[0x26] = SPECIAL_TEXT[0x3c] = SPECIAL_TEXT[0x3e] = SPECIAL_TEXT[0x0d] = 1
+const SPECIAL_ATTR = SPECIAL_TEXT.slice()
+SPECIAL_ATTR[0x22] = 1
+
 /** Whether `escaped` would change any unit of `s`. */
 function needsEscape(s: string, attr: boolean): boolean {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i)
-    if (c > 0x3e ? c === 0xa0 : c === 0x26 || c === 0x3c || c === 0x3e || c === 0x0d || (c === 0x22 && attr)) return true
+    if (c > 0x3e ? c === 0xa0 : (attr ? SPECIAL_ATTR : SPECIAL_TEXT)[c] === 1) return true
   }
   return false
 }

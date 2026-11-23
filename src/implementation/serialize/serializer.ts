@@ -6,7 +6,7 @@
 
 import { decodeText } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
-import { A_RAW, A_REFS, A_STR, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, type Tree } from '../html/tree.ts'
+import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, type Tree } from '../html/tree.ts'
 import { Out } from './out.ts'
 import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
@@ -177,18 +177,21 @@ export class Serializer implements Sink {
   }
 
   private record(e: number): void {
-    if (this.logFull) return
-    let log = this.logBuf
-    if (this.logLen === log.length) {
-      if (log.length >= LOG_MAX) {
-        this.logFull = true
-        return
-      }
-      log = new Int32Array(log.length * 2)
-      log.set(this.logBuf)
-      this.logBuf = log
+    if (this.logLen === this.logBuf.length && !this.growLog()) return
+    this.logBuf[this.logLen++] = e
+  }
+
+  /** Room for one more log entry, or false when the log is full (then it stays full). */
+  private growLog(): boolean {
+    if (this.logFull) return false
+    if (this.logBuf.length >= LOG_MAX) {
+      this.logFull = true
+      return false
     }
-    log[this.logLen++] = e
+    const log = new Int32Array(this.logBuf.length * 2)
+    log.set(this.logBuf)
+    this.logBuf = log
+    return true
   }
 
   open(t: Tree, n: number, lf: boolean): void {
@@ -197,9 +200,14 @@ export class Serializer implements Sink {
     const out = this.out
     out.wrapped(0x3c, -1, t.localName(n), -1)
     const attrs = t.attrs
+    const template = t.is(n, G.TEMPLATE)
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
-      if (!emittedAttr(t, n, i)) continue
-      attrName(out, t, i)
+      const fl = attrs[i * ATTR_STRIDE + 3]!
+      if ((fl & A_REMOVED) !== 0 || (template && !emittedAttr(t, n, i))) continue
+      if ((fl & 3) === ANS_NONE && fl >>> A_ADJ_SHIFT === 0) {
+        out.wrapped(0x20, -1, t.attrNames.names[attrs[i * ATTR_STRIDE]!]!, 0x3d)
+        out.unit(0x22)
+      } else attrName(out, t, i)
       // The record read once (../html/tree.ts): a value the sanitizer set, an
       // A_REFS range, a string, or an input range (raw: its own serialization, ../html/canon.ts).
       const ov = t.over[i]!

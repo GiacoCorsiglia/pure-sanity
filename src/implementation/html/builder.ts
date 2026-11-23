@@ -1611,14 +1611,15 @@ export class TreeBuilder {
 
   /** Inserts a new node `n` into `parent` before `ref` (0: at the end). */
   private attach(parent: number, n: number, ref: number): void {
-    const t = this.tree
-    if (ref === 0 && this.ancValid > 0) {
-      // An open element that stops being its parent's last child invalidates ancestry().
-      const last = t.lastChild(parent)
-      const pos = last !== 0 ? this.stackPos(last) : -1
-      if (pos >= 0 && pos < this.ancValid) this.ancValid = pos
-    }
-    t.insertBefore(parent, n, ref)
+    if (ref === 0 && this.ancValid > 0) this.lastChildChanges(parent)
+    this.tree.insertBefore(parent, n, ref)
+  }
+
+  /** An open element that stops being its parent's last child invalidates ancestry(). */
+  private lastChildChanges(parent: number): void {
+    const last = this.tree.lastChild(parent)
+    const pos = last !== 0 ? this.stackPos(last) : -1
+    if (pos >= 0 && pos < this.ancValid) this.ancValid = pos
   }
 
   /** Inserts element `n` at the appropriate place and pushes it. */

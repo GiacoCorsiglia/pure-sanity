@@ -466,17 +466,21 @@ parent, and a `pre`/`listing`/`textarea` whose next token would be a
 dropped LF. In flow content an element is plain when its "in body" start
 tag group inserts it where it is and closes nothing given that state:
 block structure, lists, headings, links, formatting, `title`,
-`textarea`, `noscript`, `style`, `script`, the void head elements, and
-`svg`, `math` and `table` roots. Among a table's parts only each part in
-its own parent is (a `tr` only in a `tbody`, `thead` or `tfoot`, a `col`
-only in a `colgroup`), with whitespace text only; a cell or caption is
-flow content again, past the scope boundary and the formatting marker.
-In foreign content every emitted element is plain, and an integration
-point's children are flow content again, past a special scope boundary
-but no marker (annotation-xml is not plain). The context must parse as
-"in body" or as a table part. Selects, templates, annotation-xml and a
-table's misplaced parts are not plain. `serializer.test.ts` checks the flag's soundness on random and
-sanitizer-shaped trees, in body, cell and table contexts.
+`textarea`, the raw text elements, the void head elements, `select`,
+`option` and `optgroup` where the select steps pop nothing (a select in
+scope is tracked too, and with one `input` and another `select` are
+not plain), and `svg`, `math` and `table` roots. Among a table's parts
+only each part in its own parent is (a `tr` only in a `tbody`, `thead`
+or `tfoot`, a `col` only in a `colgroup`), with whitespace text only; a
+cell or caption is flow content again, past the scope boundary and the
+formatting marker. In foreign content every emitted element is plain,
+and an integration point's children are flow content again, past a
+special scope boundary but no marker. The context must parse as "in
+body" (a select context too) or as a table part. Templates,
+`selectedcontent` (a reparse fills it from an option), annotation-xml
+and a table's misplaced parts are not plain. `serializer.test.ts` checks
+the flag's soundness on random and sanitizer-shaped trees, in body,
+cell, select and table contexts.
 
 ## Memory
 

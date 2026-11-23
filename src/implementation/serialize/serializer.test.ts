@@ -12,6 +12,7 @@ import { TreeBuilder } from '../html/builder.ts'
 import { T } from '../html/tags.ts'
 import { NS_HTML } from '../html/tree.ts'
 import { Comparer } from './compare.ts'
+import { Out } from './out.ts'
 import { Serializer } from './serializer.ts'
 
 const a = new TreeBuilder()
@@ -100,8 +101,7 @@ test('plain is off where the reparse could differ', () => {
   }
 })
 
-test('an output that starts as its whole input is copied when more follows', async () => {
-  const { Out } = await import('./out.ts')
+test('an output that starts as its whole input is copied when more follows', () => {
   const o = new Out()
   for (const [first, more, want] of [['abc', 'x<', 'abcx&lt;'], ['a\ud800', '', 'a\ud800'], ['a&b', 'c', 'a&amp;bc']] as const) {
     o.reset(false)

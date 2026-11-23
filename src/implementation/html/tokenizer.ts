@@ -809,6 +809,13 @@ export class Tokenizer {
     // In the escaped states: how many "-" just ended the text ("--" before ">" leaves the escape).
     let dashes = 0
     for (;;) {
+      if (state === SCRIPT_DATA) {
+        // Outside the escape states only "<" and U+0000 matter: found by search.
+        const lt = this.lt(p)
+        const z = this.nul0(p)
+        p = z < lt ? z : lt
+        dashes = 0
+      }
       if (p >= len) break
       const c = s.charCodeAt(p)
       if (c === 0) {

@@ -236,13 +236,9 @@ const SPECIAL_ATTR = SPECIAL_TEXT.slice()
 SPECIAL_ATTR[0x22] = 1
 
 /** Whether `escaped` would change any unit of `s`. */
-function needsEscape(s: string, attr: boolean): boolean {
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    if (c > 0x3e ? c === 0xa0 : (attr ? SPECIAL_ATTR : SPECIAL_TEXT)[c] === 1) return true
-  }
-  return false
-}
+const needsEscape = (s: string, attr: boolean): boolean => (attr ? ESCAPED_ATTR : ESCAPED_TEXT).test(s)
+const ESCAPED_TEXT = /[&<>\u00a0\r]/
+const ESCAPED_ATTR = /[&<>\u00a0\r"]/
 
 function put4(b: Uint16Array, l: number, a: number, c: number, d: number, e: number): number {
   b[l] = a

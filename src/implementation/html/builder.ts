@@ -208,6 +208,8 @@ export class TreeBuilder {
   private pendE: number[] = []
   private pendFlags: number[] = []
   private pendCount = 0
+  /** The most pending runs since the last release (the entries release() clears). */
+  private pendMax = 0
   private pendNonWs = false
 
   private mode = INITIAL
@@ -321,7 +323,8 @@ export class TreeBuilder {
   release(): void {
     this.san = null
     if (this.pendSrc.length > 4096) this.pendSrc.length = 0
-    else this.pendSrc.fill('')
+    else if (this.pendMax > 0) this.pendSrc.fill('', 0, this.pendMax)
+    this.pendMax = 0
     this.tree.release()
     this.tok.reset('')
     if (this.stNode.length > 4096) this.allocStack(64)
@@ -607,6 +610,7 @@ export class TreeBuilder {
           if (!isNull) {
             if (!this.pendNonWs && this.wsPrefix() < this.ce - this.cs) this.pendNonWs = true
             const k = this.pendCount++
+            if (k >= this.pendMax) this.pendMax = k + 1
             this.pendSrc[k] = this.src
             // A canonical reference's run is its one decoded unit; its source range is kept instead.
             this.pendS[k] = this.rawRef ? this.rawS : this.cs

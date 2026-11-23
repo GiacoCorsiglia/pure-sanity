@@ -276,11 +276,12 @@ export class Tokenizer {
           if (t !== 0) return t
           // "</" and any letters are text; go on scanning after them.
         }
-        let q = p + 1
-        while (q < len) {
-          const d = s.charCodeAt(q)
-          if (d === 0x3c || d === 0 || (d === 0x26 && rc)) break
-          q++
+        let q = this.lt(p + 1)
+        const z = this.nul0(p + 1)
+        if (z < q) q = z
+        if (rc) {
+          const a = this.amp(p + 1)
+          if (a < q) q = a
         }
         this.pos = q
         return this.chars(p, q)

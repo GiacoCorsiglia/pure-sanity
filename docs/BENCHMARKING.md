@@ -350,7 +350,10 @@ The plan is [`REWRITE.md`](REWRITE.md). For the benchmarks:
    against a `poc` checkout must report no case first. At M6 the rewrite
    was faster on 28 of 58 cases and 1.07–1.37× on the rest; the bar was
    then set (PR #31) to no regression from those ratios, recorded in
-   `bench/speed-reference.json`, under a 1.4× ceiling.
+   `bench/speed-reference.json`, under a 1.4× ceiling. That same-runner
+   gate replaces the calibrated speed scores of the `gates` job, which
+   stay report-only: across CI machines they moved by up to 3× between
+   runs, more than their 2× limit.
 4. The rewrite must pass the same gates. When it lands, its references
    are re-measured in the same pull request, with the before and after in
    its description. Memory is judged by the absolute gates only, and

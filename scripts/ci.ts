@@ -12,8 +12,8 @@
 //   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
 //   node scripts/ci.ts overlay               head's tests and benchmarks on the proof of concept's src/; only reports
 //
-// Every test and every benchmark gate blocks (the rewrite's gating list went
-// at M6; REPORT_ONLY below is empty).
+// Every test blocks (the rewrite's gating list went at M6), and every
+// benchmark gate but the calibrated speed scores (REPORT_ONLY below).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -27,8 +27,11 @@ function run(cmd: string, ...args: string[]): void {
 }
 
 // Gates that only report (docs/BENCHMARKING.md, "The rewrite"): during the
-// rewrite, every gate until M5b and speed until M6. None since M6.
-const REPORT_ONLY: string[] = []
+// rewrite, every gate until M5b. Since then only the calibrated speed gate:
+// PR #31 replaced it with the same-runner gate in bench-diff, because a
+// score calibrated on one CI machine and compared on another moves by up to
+// 3x between runs.
+const REPORT_ONLY: string[] = ['speed']
 
 /** Runs test files through scripts/test.ts, exiting on failure. */
 function tests(label: string, patterns: string[], node?: string[]): void {

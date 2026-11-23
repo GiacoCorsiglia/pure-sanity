@@ -733,22 +733,12 @@ export class Tokenizer {
 
   /** `kind`, with no `decoded`: 0 (verbatim), RAW_VALUE or REFS_VALUE. */
   private addAttr(id: number, vStart: number, vEnd: number, decoded: string | null, kind: number, stamp: number): void {
-    if (id >= this.seen.length) {
-      let n = this.seen.length * 2
-      while (n <= id) n *= 2
-      const g = new Int32Array(n)
-      g.set(this.seen)
-      this.seen = g
-    }
+    if (id >= this.seen.length) this.growSeen(id)
     // A duplicate is dropped: the first wins.
     if (this.seen[id] === stamp) return
     this.seen[id] = stamp
     const o = this.attrCount * ATTR_STRIDE
-    if (o + ATTR_STRIDE > this.attrs.length) {
-      const g = new Int32Array(this.attrs.length * 2)
-      g.set(this.attrs)
-      this.attrs = g
-    }
+    if (o + ATTR_STRIDE > this.attrs.length) this.growAttrs()
     this.attrs[o] = id
     this.attrs[o + 1] = vStart
     this.attrs[o + 2] = vEnd
@@ -758,6 +748,20 @@ export class Tokenizer {
       this.attrs[o + 3] = ++this.attrValueCount
     }
     this.attrCount++
+  }
+
+  private growSeen(id: number): void {
+    let n = this.seen.length * 2
+    while (n <= id) n *= 2
+    const g = new Int32Array(n)
+    g.set(this.seen)
+    this.seen = g
+  }
+
+  private growAttrs(): void {
+    const g = new Int32Array(this.attrs.length * 2)
+    g.set(this.attrs)
+    this.attrs = g
   }
 
   private emitTag(isEnd: boolean): number {

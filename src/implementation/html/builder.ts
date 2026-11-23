@@ -81,6 +81,10 @@ for (let id = 0; id < G.KNOWN_TAGS; id++) HTML_CHAINS[id] = htmlChainMask(id)
 /** The chains an element with namespace `ns` and name `id` is on. */
 function chainMask(ns: number, id: number): number {
   if (ns === NS_HTML) return id < G.KNOWN_TAGS ? HTML_CHAINS[id]! : htmlChainMask(id)
+  return foreignChainMask(ns, id)
+}
+
+function foreignChainMask(ns: number, id: number): number {
   const boundary =
     ns === NS_MATH
       ? id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT || id === G.ANNOTATION_XML
@@ -1500,15 +1504,17 @@ export class TreeBuilder {
     if (ns === NS_HTML) {
       if (id === G.TEMPLATE) t.alloc(FRAGMENT, 0, 0)
       else if (id === G.OPTION && count > 0 && this.tokenAttr('selected')) t.setFlag(n, F_SELECTED)
-    } else if (ns === NS_MATH && id === G.ANNOTATION_XML && count > 0) {
-      const enc = this.tokenAttrValue('encoding')
-      if (enc !== null) {
-        const e = enc.toLowerCase()
-        if (e === 'text/html' || e === 'application/xhtml+xml') t.setFlag(n, F_HTML_IP)
-      }
-    }
+    } else if (ns === NS_MATH && id === G.ANNOTATION_XML && count > 0) this.annotationEncoding(n)
     if (this.san !== null) this.sanitizeNew(n)
     return n
+  }
+
+  /** Flags annotation-xml `n` as an HTML integration point when its token's encoding says so. */
+  private annotationEncoding(n: number): void {
+    const enc = this.tokenAttrValue('encoding')
+    if (enc === null) return
+    const e = enc.toLowerCase()
+    if (e === 'text/html' || e === 'application/xhtml+xml') this.tree.setFlag(n, F_HTML_IP)
   }
 
   /** An HTML element named `id` with no attributes (as for a start tag the spec makes up). */

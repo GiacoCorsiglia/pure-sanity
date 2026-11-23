@@ -229,19 +229,25 @@ export class Serializer implements Sink {
 
   text(t: Tree, n: number, raw: boolean): void {
     this.record(n)
+    if (this.lfDropped) this.afterDroppedLf(t, n)
+    if (raw || t.dataRaw(n)) this.rawText(t, n, raw)
+    else this.out.escaped(t.dataSrc(n), t.dataFrom(n), t.dataTo(n), false)
+  }
+
+  private afterDroppedLf(t: Tree, n: number): void {
+    if (firstUnit(t, n) === 0x0a) this.plain = false
+    this.lfDropped = false
+  }
+
+  /** Text in raw text content (`raw`), or raw text (../html/canon.ts), read through its references. */
+  private rawText(t: Tree, n: number, raw: boolean): void {
     const src = t.dataSrc(n)
     const from = t.dataFrom(n)
     const to = t.dataTo(n)
-    if (this.lfDropped) {
-      if (firstUnit(t, n) === 0x0a) this.plain = false
-      this.lfDropped = false
-    }
     if (t.dataRaw(n)) {
-      // Raw text (../html/canon.ts) is read through its references.
       if (raw) this.out.str(decodeText(src, from, to))
       else this.out.escapedText(src, from, to)
-    } else if (raw) this.out.range(src, from, to)
-    else this.out.escaped(src, from, to, false)
+    } else this.out.range(src, from, to)
   }
 
   comment(t: Tree, n: number): void {

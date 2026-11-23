@@ -119,6 +119,9 @@ export interface ParserSanitizer {
   finish?(t: Tree, n: number): void
 }
 
+/** A doctype's quirks mode: 0 no quirks, 1 quirks, 2 limited quirks (§13.2.6.4.1). */
+export type QuirksOf = (name: string | null, forceQuirks: boolean, publicId: string | null, systemId: string | null) => number
+
 export interface ParseOptions {
   scripting: boolean
   sanitizer?: ParserSanitizer | null
@@ -128,31 +131,6 @@ export interface ParseOptions {
 
 const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0c || c === 0x0d
 
-const QUIRKS_PUBLIC_PREFIXES = [
-  '+//silmaril//dtd html pro v0r11 19970101//', '-//as//dtd html 3.0 aswedit + extensions//',
-  '-//advasoft ltd//dtd html 3.0 aswedit + extensions//', '-//ietf//dtd html 2.0 level 1//',
-  '-//ietf//dtd html 2.0 level 2//', '-//ietf//dtd html 2.0 strict level 1//', '-//ietf//dtd html 2.0 strict level 2//',
-  '-//ietf//dtd html 2.0 strict//', '-//ietf//dtd html 2.0//', '-//ietf//dtd html 2.1e//', '-//ietf//dtd html 3.0//',
-  '-//ietf//dtd html 3.2 final//', '-//ietf//dtd html 3.2//', '-//ietf//dtd html 3//', '-//ietf//dtd html level 0//',
-  '-//ietf//dtd html level 1//', '-//ietf//dtd html level 2//', '-//ietf//dtd html level 3//',
-  '-//ietf//dtd html strict level 0//', '-//ietf//dtd html strict level 1//', '-//ietf//dtd html strict level 2//',
-  '-//ietf//dtd html strict level 3//', '-//ietf//dtd html strict//', '-//ietf//dtd html//',
-  '-//metrius//dtd metrius presentational//', '-//microsoft//dtd internet explorer 2.0 html strict//',
-  '-//microsoft//dtd internet explorer 2.0 html//', '-//microsoft//dtd internet explorer 2.0 tables//',
-  '-//microsoft//dtd internet explorer 3.0 html strict//', '-//microsoft//dtd internet explorer 3.0 html//',
-  '-//microsoft//dtd internet explorer 3.0 tables//', '-//netscape comm. corp.//dtd html//',
-  '-//netscape comm. corp.//dtd strict html//', "-//o'reilly and associates//dtd html 2.0//",
-  "-//o'reilly and associates//dtd html extended 1.0//", "-//o'reilly and associates//dtd html extended relaxed 1.0//",
-  '-//sq//dtd html 2.0 hotmetal + extensions//',
-  '-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//',
-  '-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//', '-//spyglass//dtd html 2.0 extended//',
-  '-//sun microsystems corp.//dtd hotjava html//', '-//sun microsystems corp.//dtd hotjava strict html//',
-  '-//w3c//dtd html 3 1995-03-24//', '-//w3c//dtd html 3.2 draft//', '-//w3c//dtd html 3.2 final//',
-  '-//w3c//dtd html 3.2//', '-//w3c//dtd html 3.2s draft//', '-//w3c//dtd html 4.0 frameset//',
-  '-//w3c//dtd html 4.0 transitional//', '-//w3c//dtd html experimental 19960712//',
-  '-//w3c//dtd html experimental 970421//', '-//w3c//dtd w3 html//', '-//w3o//dtd w3 html 3.0//',
-  '-//webtechs//dtd mozilla html 2.0//', '-//webtechs//dtd mozilla html//',
-]
 
 /** Foreign attribute adjustments by token name: ADJUSTED_ATTRS index + 1. */
 const ADJ_BY_NAME = new Map(ADJUSTED_ATTRS.map((a, i) => [a[0], i + 1]))
@@ -256,6 +234,7 @@ export class TreeBuilder {
   private skipLF = false
   private stopped = false
   private quirks = 0
+  private quirksOf: QuirksOf | null = null
 
   private san: ParserSanitizer | null = null
   /** The insertion target redirection map: replaced element → [parent, reference child]. */
@@ -310,8 +289,14 @@ export class TreeBuilder {
 
   // ---- Entry points ----
 
-  parseDocument(html: string, opts: ParseOptions): Tree {
+  /**
+   * A document (only the parser interface parses one). `quirksOf` is the
+   * doctype's quirks mode (../html.observe.ts), passed in so that its tables stay
+   * out of the product's bundle.
+   */
+  parseDocument(html: string, opts: ParseOptions, quirksOf: QuirksOf): Tree {
     this.begin(html, opts)
+    this.quirksOf = quirksOf
     const t = this.tree
     t.root = t.alloc(DOCUMENT, 0, 0)
     this.run()
@@ -2104,34 +2089,14 @@ export class TreeBuilder {
     if (k === PI) return this.insertPI(t.root), false
     if (k === DOCTYPE) {
       this.insertDoctype()
-      if (this.doctypeIsQuirks()) this.quirks = 1
-      else if (this.doctypeIsLimitedQuirks()) this.quirks = 2
+      const tok = this.tok
+      this.quirks = this.quirksOf!(tok.doctypeName, tok.forceQuirks, tok.publicId, tok.systemId)
       this.mode = BEFORE_HTML
       return false
     }
     this.quirks = 1
     this.mode = BEFORE_HTML
     return true
-  }
-
-  private doctypeIsQuirks(): boolean {
-    const tok = this.tok
-    if (tok.forceQuirks || tok.doctypeName !== 'html') return true
-    const pub = tok.publicId?.toLowerCase()
-    const sys = tok.systemId?.toLowerCase()
-    if (pub === '-//w3o//dtd w3 html strict 3.0//en//' || pub === '-/w3c/dtd html 4.0 transitional/en' || pub === 'html') return true
-    if (sys === 'http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd') return true
-    if (pub === undefined) return false
-    for (const p of QUIRKS_PUBLIC_PREFIXES) if (pub.startsWith(p)) return true
-    return sys === undefined && (pub.startsWith('-//w3c//dtd html 4.01 frameset//') || pub.startsWith('-//w3c//dtd html 4.01 transitional//'))
-  }
-
-  private doctypeIsLimitedQuirks(): boolean {
-    const tok = this.tok
-    const pub = tok.publicId?.toLowerCase()
-    if (pub === undefined) return false
-    if (pub.startsWith('-//w3c//dtd xhtml 1.0 frameset//') || pub.startsWith('-//w3c//dtd xhtml 1.0 transitional//')) return true
-    return tok.systemId !== null && (pub.startsWith('-//w3c//dtd html 4.01 frameset//') || pub.startsWith('-//w3c//dtd html 4.01 transitional//'))
   }
 
   private beforeHtml(k: number): boolean {

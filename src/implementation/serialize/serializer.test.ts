@@ -53,7 +53,7 @@ const TAGS = [
   'p', 'div', 'li', 'ul', 'ol', 'dd', 'dt', 'dl', 'h1', 'h2', 'a', 'b', 'i', 'nobr', 'button', 'form', 'object', 'marquee', 'pre', 'listing',
   'span', 'hr', 'br', 'img', 'input', 'address', 'section', 'x-y', 'font', 'param', 'blockquote', 'center', 'table', 'tr', 'td', 'select', 'option', 'title',
   'tbody', 'thead', 'tfoot', 'th', 'caption', 'colgroup', 'col', 'svg', 'math', 'path', 'g', 'foreignObject', 'desc', 'mi', 'mtext', 'mglyph', 'malignmark', 'annotation-xml', 'svg:title',
-  'meta', 'link', 'style', 'script', 'noframes', 'template', 'textarea', 'noscript',
+  'meta', 'link', 'style', 'script', 'noframes', 'template', 'textarea', 'noscript', 'optgroup', 'selectedcontent', 'datalist', 'rb', 'rt', 'keygen', 'iframe', 'noembed', 'xmp',
 ]
 const blockArbitrary = fc
   .array(
@@ -69,7 +69,7 @@ const blockArbitrary = fc
 test('plain output always matches its reparse: skipping the check is sound', () => {
   let plain = 0
   fc.assert(
-    fc.property(fc.oneof(htmlArbitrary, blockArbitrary), fc.constantFrom('body', 'form', 'td', 'caption', 'table', 'tbody', 'tr', 'colgroup'), fc.constantFrom(...SANITIZERS), (html, context, san) => {
+    fc.property(fc.oneof(htmlArbitrary, blockArbitrary), fc.constantFrom('body', 'form', 'td', 'caption', 'table', 'tbody', 'tr', 'colgroup', 'select'), fc.constantFrom(...SANITIZERS), (html, context, san) => {
       const r = roundTrip(html, context, san)
       if (r.plain) {
         plain++
@@ -99,6 +99,7 @@ test('plain is off where the reparse could differ', () => {
     ['<a><svg><foreignObject><a>x</a></foreignObject></svg></a>', 'body'],
     ['<math><annotation-xml encoding=text/html><p>x</p></annotation-xml></math>', 'body'],
     ['x', 'tr'],
+    ['<select><button><selectedcontent></selectedcontent></button><option>a</option></select>', 'body'],
     ['<template>x</template>', 'body'],
   ] as const) {
     assert.equal(roundTrip(html, context, null).plain, false, `${html} in ${context}`)

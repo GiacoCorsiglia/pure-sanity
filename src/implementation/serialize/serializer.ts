@@ -6,7 +6,7 @@
 
 import { decodeText } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
-import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, NS_MATH, NS_SVG, type Tree } from '../html/tree.ts'
+import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, ELEMENT, isWellFormed, NS_HTML, NS_MATH, NS_SVG, type Tree } from '../html/tree.ts'
 import { Out } from './out.ts'
 import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
@@ -55,6 +55,7 @@ const S_HEADING = 128 // the element is h1 to h6
 // what the parser creates there (./walk.ts, nsFits), and a start tag there
 // inserts a foreign element and its end tag pops it. An integration point's
 // children are flow content again (annotation-xml's are not plain).
+const S_SELECT = 1 << 11 // a select in scope
 const K_SHIFT = 8
 const K_BODY = 0
 const K_TABLE = 1 << K_SHIFT // children of a table
@@ -64,18 +65,29 @@ const K_COLGROUP = 4 << K_SHIFT // of a colgroup
 const K_FOREIGN = 5 << K_SHIFT // of an SVG or MathML element (not an integration point)
 const K_MASK = 7 << K_SHIFT
 /** What a cell's or a caption's children see: in body again, past the list's marker and a scope boundary. */
-const CELL_CLEAR = S_P | S_LI | S_DD | S_A | S_NOBR | S_BUTTON | S_HEADING | K_MASK
+const CELL_CLEAR = S_P | S_LI | S_DD | S_A | S_NOBR | S_BUTTON | S_SELECT | S_HEADING | K_MASK
 /**
  * What an integration point's children (svg foreignObject, desc and title;
  * MathML mi, mo, mn, ms and mtext) see: in body again, past a scope
  * boundary that is special, but with no marker (an a ancestor still counts).
  */
-const INTEGRATION_CLEAR = S_P | S_LI | S_DD | S_NOBR | S_BUTTON | S_HEADING | K_MASK
+const INTEGRATION_CLEAR = S_P | S_LI | S_DD | S_NOBR | S_BUTTON | S_SELECT | S_HEADING | K_MASK
 
 /** The "in body" start tag groups that can be plain (the rest never are). */
 const PLAIN_GROUP = new Uint8Array(G.B_IGNORE + 1)
-for (const g of [G.B_OTHER, G.B_FORMATTING, G.B_VOID, G.B_INPUT, G.B_PARAM, G.B_BLOCK, G.B_HEADING, G.B_PRE, G.B_FORM, G.B_LI, G.B_DD_DT, G.B_BUTTON, G.B_A, G.B_NOBR, G.B_APPLET, G.B_HR, G.B_TEXTAREA, G.B_NOSCRIPT]) {
+for (const g of [G.B_OTHER, G.B_FORMATTING, G.B_VOID, G.B_INPUT, G.B_PARAM, G.B_BLOCK, G.B_HEADING, G.B_PRE, G.B_FORM, G.B_LI, G.B_DD_DT, G.B_BUTTON, G.B_A, G.B_NOBR, G.B_APPLET, G.B_HR, G.B_TEXTAREA, G.B_NOSCRIPT, G.B_SELECT, G.B_OPTION, G.B_OPTGROUP, G.B_IFRAME, G.B_NOEMBED, G.B_XMP]) {
   PLAIN_GROUP[g] = 1
+}
+
+/** What "generate implied end tags" pops (optgroup is bit 1: option's steps leave it). */
+const IMPLIED = new Uint8Array(G.KNOWN_TAGS)
+for (const id of [G.DD, G.DT, G.LI, G.OPTION, G.P, G.RB, G.RP, G.RT, G.RTC]) IMPLIED[id] = 1
+IMPLIED[G.OPTGROUP] = 2
+
+/** Whether "generate implied end tags" (except optgroup, for `mask` 1) would pop `n`'s parent, the current node. */
+function parentImplied(t: Tree, n: number, mask: number): boolean {
+  const p = t.parent(n)
+  return t.kind(p) === ELEMENT && t.ns(p) === NS_HTML && t.id(p) < G.KNOWN_TAGS && (IMPLIED[t.id(p)]! & mask) !== 0
 }
 
 /** Log entries (Serializer.log) besides emitted nodes. */
@@ -85,7 +97,7 @@ export const LOG_END = -1
 const LOG_MAX = 1 << 16
 
 /** Contexts that parse as "in body". */
-const isBodyContext = (id: number): boolean => id === G.BODY || id === G.TD || id === G.TH || id === G.CAPTION || id === G.FORM
+const isBodyContext = (id: number): boolean => id === G.BODY || id === G.TD || id === G.TH || id === G.CAPTION || id === G.FORM || id === G.SELECT
 
 /** The state a context's children see (K_*), or -1 when no output in it is plain. */
 function contextState(id: number): number {
@@ -119,6 +131,7 @@ export class Serializer implements Sink {
   /** Whether the output so far is plain; after serialize(), whether the output is. */
   plain = true
   private formContext = false
+  private selectContext = false
   /** Per open element, 0 to `sTop`: the S_* state its children see (index 0: the context; kept between calls). */
   private state = new Int32Array(64)
   private sTop = 0
@@ -142,6 +155,7 @@ export class Serializer implements Sink {
     const k = contextState(ctx.id)
     this.plain = k !== -1
     this.formContext = ctx.id === G.FORM
+    this.selectContext = ctx.id === G.SELECT
     if (this.state.length > 65536) this.state = new Int32Array(64)
     this.sTop = 0
     this.state[0] = k === -1 ? 0 : k
@@ -192,14 +206,28 @@ export class Serializer implements Sink {
       else this.pushState((s & ~(S_HEADING | K_MASK)) | K_TABLE)
       return
     }
-    if (PLAIN_GROUP[group] !== 1) {
+    if (PLAIN_GROUP[group] !== 1 || id === G.SELECTEDCONTENT) {
+      // (A reparse copies an option's content into selectedcontent.)
       this.plain = false
       return
     }
     switch (group) {
       case G.B_BLOCK:
-      case G.B_HR:
         if (s & S_P) this.plain = false
+        break
+      case G.B_HR:
+        if (s & S_P || (s & S_SELECT && parentImplied(t, n, 3))) this.plain = false
+        break
+      case G.B_SELECT:
+      case G.B_INPUT:
+        // In a select (in scope, or the context) these close it or are ignored.
+        if (s & S_SELECT || this.selectContext) this.plain = false
+        break
+      case G.B_OPTION:
+        if (s & S_SELECT ? parentImplied(t, n, 1) : t.is(t.parent(n), G.OPTION)) this.plain = false
+        break
+      case G.B_OPTGROUP:
+        if (s & S_SELECT ? parentImplied(t, n, 3) : t.is(t.parent(n), G.OPTION)) this.plain = false
         break
       case G.B_HEADING:
         if (s & (S_P | S_HEADING)) this.plain = false
@@ -213,6 +241,10 @@ export class Serializer implements Sink {
         if (!lf) this.lfDropped = true
         break
       // B_NOSCRIPT: raw text (scripting is on), which the walk emits only without "<", "&" or CR.
+      // B_IFRAME, B_NOEMBED: raw text, which the walk emits only without "</" or "<!--".
+      case G.B_XMP:
+        if (s & S_P) this.plain = false
+        break
       case G.B_LI:
         if (s & (S_P | S_LI)) this.plain = false
         break
@@ -235,7 +267,9 @@ export class Serializer implements Sink {
     // What this element's children see.
     let c = s & ~S_HEADING
     if (id === G.P) c |= S_P
-    else if (group === G.B_BUTTON || group === G.B_APPLET) c &= ~S_P // button scope boundaries
+    else if (group === G.B_BUTTON) c &= ~S_P // a button scope boundary
+    else if (group === G.B_APPLET) c &= ~(S_P | S_SELECT) // a scope boundary
+    if (id === G.SELECT) c |= S_SELECT
     if (id === G.LI) c = (c & ~S_DD) | S_LI
     else if (id === G.DD || id === G.DT) c = (c & ~S_LI) | S_DD
     else if ((G.category(id) & G.SPECIAL) !== 0 && id !== G.ADDRESS && id !== G.DIV && id !== G.P) c &= ~(S_LI | S_DD)

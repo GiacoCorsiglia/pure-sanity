@@ -7,7 +7,7 @@
 //   node scripts/ci.ts oracles               build, then the browser oracles (fixed seed, small budgets)
 //   node scripts/ci.ts oracles-nightly       the same, random seed (printed), more runs
 //   node scripts/ci.ts gates                 build, every benchmark gate (pnpm bench --check)
-//   node scripts/ci.ts bench-diff            head vs base, and (until M6) vs the proof of concept, speed reports; never fail on a slowdown
+//   node scripts/ci.ts bench-diff            head vs base (reports), and until M6 the speed gate: head vs the proof of concept
 //   node scripts/ci.ts bench-nightly         the library comparison and the full memory report, to bench/results/
 //   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
 //   node scripts/ci.ts overlay               head's tests and benchmarks on the proof of concept's src/; only reports
@@ -35,6 +35,19 @@ function run(cmd: string, ...args: string[]): void {
 // CI's calibration; speed gates with the PR that closes that gap (decided
 // on PR #30).
 const REPORT_ONLY: string[] = ['speed']
+
+/**
+ * Whether head against the proof of concept blocks (bench-diff). Off while
+ * the speed work closes the gap; then speed leaves REPORT_ONLY too.
+ */
+const SPEED_GATE = false
+
+/** Like run(), but a failure is only reported. */
+function report(cmd: string, ...args: string[]): void {
+  console.log(`\n$ ${[cmd, ...args].join(' ')}`)
+  const r = spawnSync(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32' })
+  if (r.status !== 0) console.log(`(exit ${r.status}: only reported)`)
+}
 
 /** Runs test files through scripts/test.ts (so test/milestones.json decides what gates), exiting on failure. */
 function tests(label: string, patterns: string[], node?: string[]): void {
@@ -88,10 +101,13 @@ const JOBS: Record<string, () => void> = {
   },
   'bench-diff'() {
     run(process.execPath, 'bench/diff.ts', '--repeats', '3', '--json')
-    // Until M6: head against the proof of concept on the same machine, the
-    // comparison M6 judges speed by (docs/REWRITE.md); the gate's calibrated
-    // scores compare across runners.
-    run(process.execPath, 'bench/diff.ts', '--base', 'poc', '--repeats', '1')
+    // Until M6, the speed gate (decided on PR #31): head against the proof
+    // of concept on this runner, 5 repeats (docs/REWRITE.md, M6). First the
+    // procedure on the proof of concept against itself, which must pass.
+    run(process.execPath, 'bench/diff.ts', '--head', 'poc', '--base', 'poc', '--repeats', '5', '--check')
+    const poc = ['bench/diff.ts', '--base', 'poc', '--repeats', '5', '--check']
+    if (SPEED_GATE) run(process.execPath, ...poc)
+    else report(process.execPath, ...poc)
   },
   'bench-nightly'() {
     run('pnpm', 'build')

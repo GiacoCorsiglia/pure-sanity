@@ -5,7 +5,12 @@
 // appends to $GITHUB_STEP_SUMMARY) a table of every case whose median
 // changed by more than the threshold. Never fails on a slowdown.
 //
-//   node bench/diff.ts [--base <ref>] [--repeats <n>] [--only <text>] [--threshold 0.05]
+//   node bench/diff.ts [--base <ref>] [--head <ref>] [--repeats <n>] [--only <text>] [--threshold 0.05] [--check]
+//
+// --check exits 1 when a case is slower (the M6 speed gate, decided on PR
+// #31: head against `poc` on one runner). --head runs a checked-out ref in
+// place of the working tree, so `--head poc --base poc` validates the
+// procedure (docs/REWRITE.md, M6): it must pass.
 //
 // With more than one repeat, a case is slower when its ratio is more than
 // the threshold slower in at least 4 of every 5 repeats (rounded up); with
@@ -16,7 +21,6 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import * as head from '../src/index.ts'
 import { fetchDocuments, loadDocuments } from '../scripts/fetch-documents.ts'
 import { fetchPoc } from '../scripts/poc.ts'
 import { callsFor, SAMPLES, timePerCall } from './calibration.ts'
@@ -35,6 +39,8 @@ const { values: opts } = parseArgs({
     only: { type: 'string' },
     threshold: { type: 'string', default: '0.05' },
     json: { type: 'string' },
+    head: { type: 'string' },
+    check: { type: 'boolean', default: false },
   },
   strict: true,
 })
@@ -42,17 +48,27 @@ const repeats = Number(opts.repeats)
 const threshold = Number(opts.threshold)
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
-// `--base poc`: the proof of concept's commit (scripts/poc.ts).
-const sha = opts.base === 'poc' ? fetchPoc(ROOT) : git('rev-parse', '--verify', `${opts.base}^{commit}`)
-const dir = `${ROOT}.cache/bench-diff/${sha}`
-// A fresh checkout each run, removed on exit so no worktree stays registered.
-if (existsSync(dir)) git('worktree', 'remove', '--force', dir)
-mkdirSync(`${ROOT}.cache/bench-diff`, { recursive: true })
-git('worktree', 'add', '--detach', '--force', dir, sha)
-process.on('exit', () => git('worktree', 'remove', '--force', dir))
+// `poc`: the proof of concept's commit (scripts/poc.ts).
+const resolveRef = (ref: string) => (ref === 'poc' ? fetchPoc(ROOT) : git('rev-parse', '--verify', `${ref}^{commit}`))
+const worktrees: string[] = []
 // A signal skips 'exit' handlers unless it exits through them.
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => process.exit(130))
-const base = (await import(`${dir}/src/index.ts`)) as PublicApi
+process.on('exit', () => {
+  for (const d of worktrees) git('worktree', 'remove', '--force', d)
+})
+/** Checks `sha` out under .cache/ (fresh each run, removed on exit) and imports its src/index.ts. */
+async function checkout(sha: string, side: string): Promise<PublicApi> {
+  const dir = `${ROOT}.cache/bench-diff/${side}-${sha}`
+  if (existsSync(dir)) git('worktree', 'remove', '--force', dir)
+  mkdirSync(`${ROOT}.cache/bench-diff`, { recursive: true })
+  git('worktree', 'add', '--detach', '--force', dir, sha)
+  worktrees.push(dir)
+  return (await import(`${dir}/src/index.ts`)) as PublicApi
+}
+const sha = resolveRef(opts.base)
+const base = await checkout(sha, 'base')
+const headSha = opts.head === undefined ? undefined : resolveRef(opts.head)
+const head = headSha === undefined ? ((await import('../src/index.ts')) as PublicApi) : await checkout(headSha, 'head')
 
 await fetchDocuments()
 const documents = loadDocuments()
@@ -95,7 +111,7 @@ function ratio(h: () => unknown, b: () => unknown): number {
   return rs[SAMPLES >> 1]!
 }
 
-console.log(`# Speed, head ${git('rev-parse', '--short', 'HEAD')} vs base ${opts.base} (${sha.slice(0, 8)}): head time ÷ base time\n`)
+console.log(`# Speed, head ${opts.head === undefined ? git('rev-parse', '--short', 'HEAD') : `${opts.head} (${headSha!.slice(0, 8)})`} vs base ${opts.base} (${sha.slice(0, 8)}): head time ÷ base time\n`)
 const results: Record<string, number[]> = {}
 for (let r = 0; r < repeats; r++)
   for (const c of cases) {
@@ -125,4 +141,11 @@ const summary = [
 ].join('\n')
 console.log(`\n${summary}`)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`)
-writeResults(opts.json, 'diff', { base: opts.base, sha, repeats, threshold, results, slower, skipped })
+writeResults(opts.json, 'diff', { base: opts.base, sha, head: opts.head, headSha, repeats, threshold, results, slower, skipped })
+if (opts.check && repeats < 5) {
+  console.error('--check needs --repeats 5 or more')
+  process.exitCode = 2
+} else if (opts.check && slower.length > 0) {
+  console.error(`speed: ${slower.length} case(s) slower than ${opts.base}`)
+  process.exitCode = 1
+}

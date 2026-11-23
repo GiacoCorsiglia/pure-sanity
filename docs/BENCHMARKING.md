@@ -315,7 +315,7 @@ runs the same way locally; the workflow only sets up Node and pnpm, caches
 | Job | When | Runs |
 |---|---|---|
 | `gates` | Every pull request and push to `main` | `pnpm build`, `pnpm bench --check` |
-| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved in alternating order (ABBA), in one process, 3 repeats; a table of every case that changed by more than 5%, and those slower in at least 4 of every 5 repeats, goes to the job summary. Cases that throw on either side are left out and listed. Never fails |
+| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved in alternating order (ABBA), in one process, 3 repeats; a table of every case that changed by more than 5%, and those slower in at least 4 of every 5 repeats, goes to the job summary. Cases that throw on either side are left out and listed. Until M6 it then runs the speed gate (decided on PR #31): the proof of concept against itself, which must pass, and head against the proof of concept, 5 repeats; a case blocks when it is slower in at least 4 of the 5 (`bench/diff.ts --check`, which blocks once `SPEED_GATE` in `scripts/ci.ts` is on). The head-vs-base comparison never fails |
 | `bench-nightly` | Nightly | `pnpm bench:compare` and the full memory report, uploaded as an artifact |
 | `bench-reference` | `workflow_dispatch` | `pnpm bench --check --update-baseline` on CI's machine, and `pnpm bench:impl`; uploads the reference files and results as an artifact, to commit by hand |
 

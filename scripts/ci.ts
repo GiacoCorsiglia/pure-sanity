@@ -7,7 +7,7 @@
 //   node scripts/ci.ts oracles               build, then the browser oracles (fixed seed, small budgets)
 //   node scripts/ci.ts oracles-nightly       the same, random seed (printed), more runs
 //   node scripts/ci.ts gates                 build, every benchmark gate (pnpm bench --check)
-//   node scripts/ci.ts bench-diff            head vs base speed report; never fails on a slowdown
+//   node scripts/ci.ts bench-diff            head vs base, and (until M6) vs the proof of concept, speed reports; never fail on a slowdown
 //   node scripts/ci.ts bench-nightly         the library comparison and the full memory report, to bench/results/
 //   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
 //   node scripts/ci.ts overlay               head's tests and benchmarks on the proof of concept's src/; only reports
@@ -88,6 +88,10 @@ const JOBS: Record<string, () => void> = {
   },
   'bench-diff'() {
     run(process.execPath, 'bench/diff.ts', '--repeats', '3', '--json')
+    // Until M6: head against the proof of concept on the same machine, the
+    // comparison M6 judges speed by (docs/REWRITE.md); the gate's calibrated
+    // scores compare across runners.
+    run(process.execPath, 'bench/diff.ts', '--base', 'poc', '--repeats', '1')
   },
   'bench-nightly'() {
     run('pnpm', 'build')

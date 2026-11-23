@@ -6,7 +6,7 @@
 
 import { decodeText } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
-import { ANS_XLINK, ANS_XML, ANS_XMLNS, isWellFormed, NS_HTML, type Tree } from '../html/tree.ts'
+import { A_RAW, A_REFS, A_STR, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, type Tree } from '../html/tree.ts'
 import { Out } from './out.ts'
 import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
@@ -196,13 +196,23 @@ export class Serializer implements Sink {
     if (this.plain) this.plainOpen(t, n, lf)
     const out = this.out
     out.wrapped(0x3c, -1, t.localName(n), -1)
+    const attrs = t.attrs
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
       if (!emittedAttr(t, n, i)) continue
       attrName(out, t, i)
-      // A raw value is its own serialization (../html/canon.ts).
-      if (t.attrRefs(i)) out.escapedText(t.input, t.refsFrom(i), t.refsTo(i), true)
-      else if (t.attrRaw(i)) out.range(t.attrSrc(i), t.attrFrom(i), t.attrTo(i))
-      else out.escaped(t.attrSrc(i), t.attrFrom(i), t.attrTo(i), true)
+      // The record read once (../html/tree.ts): a value the sanitizer set, an
+      // A_REFS range, a string, or an input range (raw: its own serialization, ../html/canon.ts).
+      const ov = t.over[i]!
+      const o = i * ATTR_STRIDE
+      const f = attrs[o + 3]!
+      if (ov !== 0) out.escaped(t.strs[ov - 1]!, 0, t.strs[ov - 1]!.length, true)
+      else if ((f & A_REFS) !== 0) out.escapedText(t.input, attrs[o + 1]!, attrs[o + 2]!, true)
+      else if ((f & A_STR) !== 0) {
+        const v = t.strs[attrs[o + 1]!]!
+        if ((f & A_RAW) !== 0) out.range(v, 0, v.length)
+        else out.escaped(v, 0, v.length, true)
+      } else if ((f & A_RAW) !== 0) out.range(t.input, attrs[o + 1]!, attrs[o + 2]!)
+      else out.escaped(t.input, attrs[o + 1]!, attrs[o + 2]!, true)
       out.unit(0x22)
     }
     out.unit(0x3e)

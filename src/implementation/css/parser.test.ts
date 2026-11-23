@@ -77,3 +77,11 @@ test('a parser reused after a large input still parses small ones', () => {
   assert.equal(p.items.count, 1)
   assert.equal(p.values.value(p.items.nameAt(0)), 'e')
 })
+
+test('numeric values survive JSON: -0 is 0, and past the double range the largest finite value', () => {
+  const values = (s: string) => parseCssComponentValueList(s).filter(Array.isArray).map((v) => (v as unknown[])[2])
+  for (const v of [...values('-0 -0.0 -1e-400 0'), ...values('1e400 -1e400 ' + '9'.repeat(400))]) {
+    assert.ok(Object.is(v, JSON.parse(JSON.stringify(v))), String(v))
+  }
+  assert.deepEqual(values('-0 1e400 -1e400'), [0, Number.MAX_VALUE, -Number.MAX_VALUE])
+})

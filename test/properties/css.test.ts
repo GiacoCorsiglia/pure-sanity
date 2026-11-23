@@ -41,6 +41,7 @@ const collapse = (v: CssJson): CssJson =>
  * closes the string).
  */
 const isEofNote = (x: CssJson): boolean => Array.isArray(x) && x[0] === 'error' && (x[1] === 'eof-in-string' || x[1] === 'eof-in-url')
+/** An input declaration, whitespace runs collapsed, as the output's must be exactly. */
 const same = (d: Decl): string => JSON.stringify([d[0], collapse(d[1]), d[2]])
 
 const configs = fc.constantFrom<[string, SanitizerConfig]>(['rule', rule(true)], ['rule without !important', rule(false)], ['$urls', urlsOnly])
@@ -57,7 +58,7 @@ test('invariant 1: the output parses to declarations of the input, in order, wit
       const noImportant = label === 'rule without !important'
       let i = 0
       for (const d of kept) {
-        while (i < input.length && same([input[i]![0], input[i]![1], noImportant ? false : input[i]![2]]) !== same(d)) i++
+        while (i < input.length && same([input[i]![0], input[i]![1], noImportant ? false : input[i]![2]]) !== JSON.stringify(d)) i++
         assert.ok(i < input.length, `${label}: ${JSON.stringify(out)} has ${JSON.stringify(d)}, not a declaration of ${JSON.stringify(style)}`)
         i++
       }

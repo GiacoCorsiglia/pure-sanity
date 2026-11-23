@@ -21,6 +21,8 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { fetchDocuments, loadDocuments } from '../scripts/fetch-documents.ts'
 import { fetchPoc } from '../scripts/poc.ts'
 import { callsFor, SAMPLES, timePerCall } from './calibration.ts'
@@ -90,23 +92,31 @@ const cases = speedCases(head, documents).filter((c) => {
   return why === undefined
 })
 
+// A full GC on demand, without a command-line flag (`node bench/diff.ts` takes none).
+setFlagsFromString('--expose-gc')
+const gc = runInNewContext('gc') as () => void
+
 /** Median over interleaved samples of head time ÷ base time. */
 function ratio(h: () => unknown, b: () => unknown): number {
   // Warm up until both sides have run for 100 ms, so both are optimized before the first sample.
   for (const t0 = performance.now(); performance.now() - t0 < 200; ) h(), b()
-  // One call count for both sides: with a few calls per sample (the 1 MB cases), a count that differs by
-  // one call changes how GC falls into a sample, which biased poc against itself by 6%.
-  const nh = Math.max(callsFor(h), callsFor(b))
-  const nb = nh
+  // One call count for both sides, and a full GC before each timing: with a few calls per sample (the
+  // 1 MB cases), garbage one side left was collected in the other's time, which made poc up to 12%
+  // slower than itself.
+  const n = Math.max(callsFor(h), callsFor(b))
+  const time = (f: () => unknown): number => {
+    gc()
+    return timePerCall(f, n)
+  }
   const rs: number[] = []
   for (let s = 0; s < SAMPLES; s++) {
     // ABBA: head first on even samples, base first on odd ones.
     if (s % 2 === 0) {
-      const th = timePerCall(h, nh)
-      rs.push(th / timePerCall(b, nb))
+      const th = time(h)
+      rs.push(th / time(b))
     } else {
-      const tb = timePerCall(b, nb)
-      rs.push(timePerCall(h, nh) / tb)
+      const tb = time(b)
+      rs.push(time(h) / tb)
     }
   }
   rs.sort((x, y) => x - y)

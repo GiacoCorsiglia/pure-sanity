@@ -488,7 +488,7 @@ follows the input rather than the output is avoided where it can be:
 What is kept between calls, at most: the tree's node arena up to 3 × 2¹⁸
 `Int32`s (3 MB) and its attribute records up to a sixth of that (at least
 2¹⁶ slots); the shared unit buffer (512 KB); the CSS parser's arrays (16K component
-values, 4K declarations) the comparison's stacks and the serializer's walk record (64K entries each); up to 2048 interned names; and
+values, 4K declarations), the comparison's stacks and the serializer's walk record (64K entries each); up to 2048 interned names; and
 the compiled config's caches of what it decided per unknown name, up to
 1024 names each. A call that grew a buffer past its kept size drops it
 when it ends.

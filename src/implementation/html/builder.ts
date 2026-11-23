@@ -60,6 +60,33 @@ const C_HEADING = 6
 const C_RESET = 7
 const C_HTML = 8
 const CHAINS = 9
+
+/** The chains an HTML element with known name `id` is on. */
+function htmlChainMask(id: number): number {
+  const c = G.category(id)
+  let m = 1 << C_HTML
+  if (c & G.SPECIAL) m |= 1 << C_SPECIAL
+  if (c & G.SCOPE) m |= 1 << C_SCOPE
+  if (id === G.OL || id === G.UL) m |= 1 << C_LIST
+  if (id === G.BUTTON) m |= 1 << C_BUTTON
+  if (c & G.TABLE_SCOPE) m |= 1 << C_TABLE
+  if (c & G.LI_STOP) m |= 1 << C_LI_STOP
+  if (c & G.HEADING) m |= 1 << C_HEADING
+  if (c & G.RESET) m |= 1 << C_RESET
+  return m
+}
+const HTML_CHAINS = new Uint16Array(G.KNOWN_TAGS)
+for (let id = 0; id < G.KNOWN_TAGS; id++) HTML_CHAINS[id] = htmlChainMask(id)
+
+/** The chains an element with namespace `ns` and name `id` is on. */
+function chainMask(ns: number, id: number): number {
+  if (ns === NS_HTML) return id < G.KNOWN_TAGS ? HTML_CHAINS[id]! : htmlChainMask(id)
+  const boundary =
+    ns === NS_MATH
+      ? id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT || id === G.ANNOTATION_XML
+      : id === G.FOREIGNOBJECT || id === G.DESC || id === G.TITLE
+  return boundary ? (1 << C_SPECIAL) | (1 << C_SCOPE) | (1 << C_LI_STOP) : 0
+}
 /** A stack deeper than this indexes its positions (PosMap); one back at ST_UNINDEX or shallower is scanned again. */
 const ST_INDEX = 32
 const ST_UNINDEX = 8
@@ -709,31 +736,9 @@ export class TreeBuilder {
     return id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT
   }
 
-  /** The chains an element with namespace `ns` and name `id` is on. */
-  private chainMask(ns: number, id: number): number {
-    if (ns === NS_HTML) {
-      const c = G.category(id)
-      let m = 1 << C_HTML
-      if (c & G.SPECIAL) m |= 1 << C_SPECIAL
-      if (c & G.SCOPE) m |= 1 << C_SCOPE
-      if (id === G.OL || id === G.UL) m |= 1 << C_LIST
-      if (id === G.BUTTON) m |= 1 << C_BUTTON
-      if (c & G.TABLE_SCOPE) m |= 1 << C_TABLE
-      if (c & G.LI_STOP) m |= 1 << C_LI_STOP
-      if (c & G.HEADING) m |= 1 << C_HEADING
-      if (c & G.RESET) m |= 1 << C_RESET
-      return m
-    }
-    const boundary =
-      ns === NS_MATH
-        ? id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT || id === G.ANNOTATION_XML
-        : id === G.FOREIGNOBJECT || id === G.DESC || id === G.TITLE
-    return boundary ? (1 << C_SPECIAL) | (1 << C_SCOPE) | (1 << C_LI_STOP) : 0
-  }
-
   private isSpecial(n: number): boolean {
     const t = this.tree
-    return (this.chainMask(t.ns(n), t.id(n)) & (1 << C_SPECIAL)) !== 0
+    return (chainMask(t.ns(n), t.id(n)) & (1 << C_SPECIAL)) !== 0
   }
 
   // ---- The stack of open elements ----
@@ -742,7 +747,7 @@ export class TreeBuilder {
     if (pos >= this.stNode.length) this.growStack(pos + 1)
     const t = this.tree
     const key = t.key(n)
-    const mask = this.chainMask(key & 3, key >>> 2)
+    const mask = chainMask(key & 3, key >>> 2)
     if (pos < this.ancValid) this.ancValid = pos
     this.stNode[pos] = n
     this.stKey[pos] = key
@@ -757,10 +762,13 @@ export class TreeBuilder {
       this.chainTop[c] = pos
     }
     if (this.stIndexed) this.stPos.set(n, pos + 1)
-    else if (pos >= ST_INDEX) {
-      for (let i = 0; i <= pos; i++) this.stPos.set(this.stNode[i]!, i + 1)
-      this.stIndexed = true
-    }
+    else if (pos >= ST_INDEX) this.indexStack(pos)
+  }
+
+  /** Builds the stack position index, for positions 0 to `top`. */
+  private indexStack(top: number): void {
+    for (let i = 0; i <= top; i++) this.stPos.set(this.stNode[i]!, i + 1)
+    this.stIndexed = true
   }
 
   private unlink(pos: number): void {

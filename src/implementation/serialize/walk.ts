@@ -235,9 +235,10 @@ export class Walker {
         continue
       }
       if (kind !== ELEMENT) continue // processing instructions are never output
-      if (!nsFits(t, n, this.fMode[top]!)) continue
       const html = t.ns(n) === NS_HTML
       const id = t.id(n)
+      // (An HTML element other than svg or math fits in HTML content; the rest are checked.)
+      if (!(html && this.fMode[top] === M_HTML && id !== G.SVG && id !== G.MATH) && !nsFits(t, n, this.fMode[top]!)) continue
       const w = html ? (id < G.KNOWN_TAGS ? WALK[id]! : 0) : 0
       if ((w & W_SELECT_RAW) !== 0 && this.fSelect[top] === 1) continue
       // The element is emitted.
@@ -247,7 +248,7 @@ export class Walker {
         lf = c !== 0 && t.kind(c) === TEXT && firstUnit(t, c) === 0x0a
       }
       sink.open(t, n, lf)
-      if ((w & W_VOID) !== 0 || ((w & W_SPECIAL) !== 0 && id === G.SELECTEDCONTENT) || (html && isCommand(t, n))) {
+      if ((w & W_VOID) !== 0 || ((w & W_SPECIAL) !== 0 && id === G.SELECTEDCONTENT) || (html && id >= G.KNOWN_TAGS && isCommand(t, n))) {
         sink.close(t, n)
         continue
       }

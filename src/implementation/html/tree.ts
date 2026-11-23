@@ -235,21 +235,25 @@ export class Tree {
     const n = this.count
     if (n > this.limit) throw new NodeBudgetError(this.limit)
     const o = n * NODE_STRIDE
-    if (o + NODE_STRIDE > this.nodes.length) {
-      // Doubling, but never past the budget: a parse near its limit doesn't hold twice the arena it can use.
-      const g = new Int32Array(Math.max(o + NODE_STRIDE, Math.min(this.nodes.length * 2, (this.limit + 1) * NODE_STRIDE)))
-      g.set(this.nodes)
-      this.nodes = g
-    }
+    if (o + NODE_STRIDE > this.nodes.length) this.growNodes(o)
     this.count = n + 1
     const a = this.nodes
-    if (id >= BIG_ID) {
-      this.bigIds.set(n, id)
-      id = BIG_ID
-    }
+    if (id >= BIG_ID) id = this.bigId(n, id)
     a[o] = kind | (ns << 3) | (id << 16)
     a[o + 1] = a[o + 2] = a[o + 3] = a[o + 4] = a[o + 5] = a[o + 6] = a[o + 7] = 0
     return n
+  }
+
+  private growNodes(o: number): void {
+    // Doubling, but never past the budget: a parse near its limit doesn't hold twice the arena it can use.
+    const g = new Int32Array(Math.max(o + NODE_STRIDE, Math.min(this.nodes.length * 2, (this.limit + 1) * NODE_STRIDE)))
+    g.set(this.nodes)
+    this.nodes = g
+  }
+
+  private bigId(n: number, id: number): number {
+    this.bigIds.set(n, id)
+    return BIG_ID
   }
 
   /** Room for `n` attribute records; returns the first. */

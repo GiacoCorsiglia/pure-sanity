@@ -243,6 +243,8 @@ export class TextCursor {
   private pend = ''
   private pendAt = 0
   private low = -1
+  /** Raw: where the run of units read as they are ends (the next "&", CR or U+0000), once found. */
+  private stop = -1
   private readonly ref: RefMatch = { end: 0, value: '', code: -1 }
 
   /** `attr`: an attribute value's references (decodeAttr), raw or A_REFS, instead of raw text. */
@@ -255,15 +257,28 @@ export class TextCursor {
     this.pend = ''
     this.pendAt = 0
     this.low = -1
+    this.stop = -1
   }
 
   done(): boolean {
     return this.i >= this.end && this.low < 0 && this.pendAt >= this.pend.length
   }
 
-  /** With nothing pending and not raw: the plain range left (for comparing in bulk). */
-  plain(): boolean {
-    return !this.raw && this.low < 0 && this.pendAt >= this.pend.length
+  /** How many units from `at` read as they are (for comparing in bulk): none while a reference's decoding is pending. */
+  run(): number {
+    if (this.low >= 0 || this.pendAt < this.pend.length) return 0
+    if (!this.raw) return this.end - this.i
+    if (this.stop < this.i) {
+      const s = this.s
+      let j = this.i
+      while (j < this.end) {
+        const c = s.charCodeAt(j)
+        if (c === 0x26 || c === 0x0d || c === 0) break
+        j++
+      }
+      this.stop = j
+    }
+    return this.stop - this.i
   }
 
   get at(): number {

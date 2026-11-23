@@ -184,8 +184,10 @@ export class Comparer implements Sink {
         b.set(r.dataSrc(m), r.dataFrom(m), r.dataTo(m), r.dataRaw(m))
         continue
       }
-      if (a.plain() && b.plain()) {
-        const k = Math.min(a.to - a.at, b.to - b.at)
+      const ka = a.run()
+      const kb = ka > 0 ? b.run() : 0
+      if (kb > 0) {
+        const k = ka < kb ? ka : kb
         if (!same(a.src, a.at, a.at + k, b.src, b.at, b.at + k)) throw MISMATCH
         a.skip(k)
         b.skip(k)

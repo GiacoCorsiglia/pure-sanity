@@ -102,8 +102,6 @@ export function preprocess(s: string): string {
 }
 const PREPROCESS_ALL = /\r\n?|\f|\0|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
 
-const POW10 = Array.from({ length: 23 }, (_, i) => 10 ** i)
-
 export class Tokenizer {
   /** The preprocessed input. Ranges index into it. */
   input = ''
@@ -122,8 +120,7 @@ export class Tokenizer {
   ve = 0
   /** The value when escapes made it differ from `input[vs, ve)`, else null. */
   decoded: string | null = null
-  /** Numeric tokens: the value, and whether the type flag is "integer". */
-  num = 0
+  /** Numeric tokens: whether the type flag is "integer" (the value is Number() of the representation, `input[vs, ve)`). */
   integer = false
   /** A dimension's unit: `input[ve, end)`, or this when escaped. */
   unitDecoded: string | null = null
@@ -428,33 +425,13 @@ export class Tokenizer {
     const start = p
     let integer = true
     let c = s.charCodeAt(p)
-    let negative = false
-    if (c === 0x2b || c === 0x2d) {
-      negative = c === 0x2d
-      p++
-    }
-    // The digits as an integer mantissa, exact while it has at most 15 digits.
-    let mantissa = 0
-    let digits = 0
-    let scale = 0
-    while (p < len && isDigit((c = s.charCodeAt(p)))) {
-      if (digits < 15) mantissa = mantissa * 10 + (c - 0x30)
-      if (mantissa > 0 || digits > 0) digits++
-      p++
-    }
+    if (c === 0x2b || c === 0x2d) p++
+    while (p < len && isDigit((c = s.charCodeAt(p)))) p++
     if (c === 0x2e && isDigit(this.at(p + 1))) {
       p++
       integer = false
-      while (p < len && isDigit((c = s.charCodeAt(p)))) {
-        if (digits < 15) {
-          mantissa = mantissa * 10 + (c - 0x30)
-          scale++
-        }
-        if (mantissa > 0 || digits > 0) digits++
-        p++
-      }
+      while (p < len && isDigit(s.charCodeAt(p))) p++
     }
-    let exact = digits <= 15
     c = this.at(p)
     if (c === 0x45 || c === 0x65) {
       const d = this.at(p + 1)
@@ -462,15 +439,11 @@ export class Tokenizer {
         p += isDigit(d) ? 2 : 3
         while (p < len && isDigit(s.charCodeAt(p))) p++
         integer = false
-        exact = false
       }
     }
     this.vs = start
     this.ve = p
     this.integer = integer
-    // Both operands exact and 10^scale ≤ 10^22: the quotient is correctly rounded, as Number() would give.
-    if (exact && scale <= 22) this.num = (negative ? -mantissa : mantissa) / POW10[scale]!
-    else this.num = Number(s.slice(start, p))
     if (this.startsIdent(p)) {
       this.end = this.name(p)
       this.unitDecoded = this.decoded

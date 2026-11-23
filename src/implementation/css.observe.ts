@@ -24,7 +24,7 @@ function list(v: Values, from: number, to: number, out: CssJson[] = []): CssJson
 }
 
 function numeric(v: Values, i: number, kind: string): CssJson[] {
-  return [kind, v.value(i), v.nums[i]!, v.flags(i) & V_INTEGER ? 'integer' : 'number']
+  return [kind, v.value(i), Number(v.value(i)), v.flags(i) & V_INTEGER ? 'integer' : 'number']
 }
 
 function one(v: Values, i: number): CssJson {

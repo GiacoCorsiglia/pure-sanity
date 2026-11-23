@@ -448,9 +448,12 @@ What is emitted is decided once, by one walk over the sanitized tree
 comparison consume: SPEC's dropping rules (namespaces, text-only
 elements, raw text that could end early, comments that wouldn't tokenize
 back, the select rule, depth) can't disagree between what is written and
-what is checked. The comparison walks the reparsed tree in step with the
-emitted one, matching text runs against the reparsed text nodes in
-place.
+what is checked. The serializer records the walk (each emitted node and
+each end, in an `Int32Array` of up to 2²² entries, 2¹⁶ kept between
+calls), and the comparison replays that record rather than walking
+again; past the cap it walks again. It walks the reparsed tree in step
+with the emitted one, matching text runs against the reparsed text nodes
+in place.
 
 The round-trip check is skipped when the serializer's "plain" flag
 (FINDINGS §7) proves it can't fail; otherwise the output is reparsed and
@@ -485,7 +488,7 @@ follows the input rather than the output is avoided where it can be:
 What is kept between calls, at most: the tree's node arena up to 3 × 2¹⁸
 `Int32`s (3 MB) and its attribute records up to a sixth of that (at least
 2¹⁶ slots); the shared unit buffer (512 KB); the CSS parser's arrays (16K component
-values, 4K declarations) and the comparison's stacks (64K entries); up to 2048 interned names; and
+values, 4K declarations) the comparison's stacks and the serializer's walk record (64K entries each); up to 2048 interned names; and
 the compiled config's caches of what it decided per unknown name, up to
 1024 names each. A call that grew a buffer past its kept size drops it
 when it ends.

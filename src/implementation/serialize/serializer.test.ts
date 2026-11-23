@@ -38,7 +38,10 @@ function roundTrip(html: string, context: string, san: CompiledConfig | null): {
     const out = serializer.serialize(t, ctx)
     const plain = serializer.plain
     const r = b.parseFragment(out, NS_HTML, context, { scripting: true })
-    return { out, plain, same: comparer.equal(t, ctx, r) }
+    const same = comparer.equal(t, ctx, r)
+    // The serializer's log replays the same walk.
+    assert.equal(comparer.equal(t, ctx, r, serializer.log, serializer.logLen), same)
+    return { out, plain, same }
   } finally {
     a.release()
     b.release()

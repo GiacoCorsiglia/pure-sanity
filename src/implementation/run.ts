@@ -41,7 +41,7 @@ export function run(html: string, name: string, san: ParserSanitizer | null): st
       // A pass that returns its input unchanged after a mismatch would repeat it.
       if (pass > 0 && out === input) return ''
       const r = check.parseFragment(out, NS_HTML, name, { scripting: true })
-      const same = comparer.equal(t, ctx, r)
+      const same = comparer.equal(t, ctx, r, serializer.log, serializer.logLen)
       check.release()
       if (same) return out
       main.release()

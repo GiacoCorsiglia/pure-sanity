@@ -53,6 +53,13 @@ for (const g of [G.B_OTHER, G.B_FORMATTING, G.B_VOID, G.B_INPUT, G.B_PARAM, G.B_
   PLAIN_GROUP[g] = 1
 }
 
+/** Log entries (Serializer.log) besides emitted nodes. */
+export const LOG_CLOSE = 0
+export const LOG_END = -1
+/** A log longer than this is not kept between calls; one past LOG_MAX is dropped. */
+const LOG_KEEP = 1 << 16
+const LOG_MAX = 1 << 22
+
 /** Contexts that parse as "in body". */
 const isBodyContext = (id: number): boolean => id === G.BODY || id === G.TD || id === G.TH || id === G.CAPTION || id === G.FORM
 
@@ -67,6 +74,13 @@ export class Serializer implements Sink {
   private sTop = 0
   /** A pre, listing or textarea start tag was just written without the extra LF: a leading LF next would be dropped. */
   private lfDropped = false
+  /**
+   * The walk's calls, for the round-trip comparison to replay (./compare.ts)
+   * instead of walking again: an emitted node, LOG_CLOSE or LOG_END; null
+   * when the walk made more than LOG_MAX (it walks again then).
+   */
+  log: Int32Array | null = new Int32Array(256)
+  logLen = 0
 
   /** The serialization of `t`'s emitted tree in `ctx` (then `plain` says whether it is plain). */
   serialize(t: Tree, ctx: Context): string {
@@ -77,6 +91,8 @@ export class Serializer implements Sink {
     this.sTop = 0
     this.state[0] = 0
     this.lfDropped = false
+    if (this.log === null || this.log.length > LOG_KEEP) this.log = new Int32Array(256)
+    this.logLen = 0
     try {
       this.walker.walk(t, ctx, this)
       return this.out.result()
@@ -157,7 +173,23 @@ export class Serializer implements Sink {
     this.state[this.sTop] = c
   }
 
+  private record(e: number): void {
+    const log = this.log
+    if (log === null) return
+    if (this.logLen === log.length) {
+      if (log.length >= LOG_MAX) {
+        this.log = null
+        return
+      }
+      const g = new Int32Array(log.length * 2)
+      g.set(log)
+      this.log = g
+    }
+    this.log![this.logLen++] = e
+  }
+
   open(t: Tree, n: number, lf: boolean): void {
+    this.record(n)
     if (this.plain) this.plainOpen(t, n, lf)
     const out = this.out
     out.wrapped(0x3c, -1, t.localName(n), -1)
@@ -175,6 +207,7 @@ export class Serializer implements Sink {
   }
 
   text(t: Tree, n: number, raw: boolean): void {
+    this.record(n)
     const src = t.dataSrc(n)
     const from = t.dataFrom(n)
     const to = t.dataTo(n)
@@ -191,6 +224,7 @@ export class Serializer implements Sink {
   }
 
   comment(t: Tree, n: number): void {
+    this.record(n)
     this.lfDropped = false
     const out = this.out
     out.str('<!--')
@@ -199,11 +233,14 @@ export class Serializer implements Sink {
   }
 
   close(t: Tree, n: number): void {
+    this.record(LOG_CLOSE)
     this.lfDropped = false
     if (this.plain) this.sTop--
     if (t.ns(n) === NS_HTML && isVoid(t.id(n))) return
     this.out.wrapped(0x3c, 0x2f, t.localName(n), 0x3e)
   }
 
-  end(): void {}
+  end(): void {
+    this.record(LOG_END)
+  }
 }

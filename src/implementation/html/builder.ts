@@ -1191,7 +1191,7 @@ export class TreeBuilder {
     const len = this.afLen
     if (len === 0) return
     const last = this.afNode[len - 1]!
-    if (last === 0 || this.onStack(last)) return
+    if (last === 0 || last === this.stNode[this.stLen - 1] || this.onStack(last)) return
     let i = len - 1
     while (i > 0) {
       const e = this.afNode[i - 1]!
@@ -1227,9 +1227,19 @@ export class TreeBuilder {
   private adoptionAgency(subject: number): boolean {
     const t = this.tree
     const cur = this.current()
-    if (t.is(cur, subject) && this.listPos(cur) < 0) {
-      this.pop()
-      return true
+    if (t.is(cur, subject)) {
+      // The formatting element is the current node and the list's last entry: the
+      // steps below pop it and remove it from the list (there is no furthest block).
+      const last = this.afLen - 1
+      if (last >= 0 && this.afNode[last] === cur) {
+        this.pop()
+        this.removeFromListAt(last)
+        return true
+      }
+      if (this.listPos(cur) < 0) {
+        this.pop()
+        return true
+      }
     }
     for (let outer = 0; outer < 8; outer++) {
       const fi = this.lastFormatting(subject)

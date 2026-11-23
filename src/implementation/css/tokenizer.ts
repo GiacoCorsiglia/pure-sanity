@@ -57,15 +57,20 @@ function isNonAsciiIdent(c: number): boolean {
 }
 
 /** An ident-start code point (letter, `_`, non-ASCII ident). */
+/** ASCII ident code points: 1 ident start, 2 ident (letters and "_" are both); 0x7f (also what -1, "none", masks to) is neither. */
+const ASCII_IDENT = new Uint8Array(0x80)
+for (let c = 0; c < 0x80; c++) {
+  if (((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a) || c === 0x5f) ASCII_IDENT[c] = 3
+  else if (c === 0x2d || (c >= 0x30 && c <= 0x39)) ASCII_IDENT[c] = 2
+}
+
 export function isIdentStart(c: number): boolean {
-  if (c < 0x80) return ((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a) || c === 0x5f
-  return isNonAsciiIdent(c)
+  return c < 0x80 ? (ASCII_IDENT[c & 0x7f]! & 1) !== 0 : isNonAsciiIdent(c)
 }
 
 /** An ident code point. */
 export function isIdent(c: number): boolean {
-  if (c < 0x80) return ((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a) || c === 0x5f || c === 0x2d || (c >= 0x30 && c <= 0x39)
-  return isNonAsciiIdent(c)
+  return c < 0x80 ? ASCII_IDENT[c & 0x7f]! !== 0 : isNonAsciiIdent(c)
 }
 
 

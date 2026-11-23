@@ -100,12 +100,13 @@ const gc = runInNewContext('gc') as () => void
 function ratio(h: () => unknown, b: () => unknown): number {
   // Warm up until both sides have run for 100 ms, so both are optimized before the first sample.
   for (const t0 = performance.now(); performance.now() - t0 < 200; ) h(), b()
-  // One call count for both sides, and a full GC before each timing: with a few calls per sample (the
-  // 1 MB cases), garbage one side left was collected in the other's time, which made poc up to 12%
-  // slower than itself.
+  // One call count for both sides, and, where a sample is only a few calls (the 1 MB cases), a full GC
+  // before each timing: there, garbage one side left was collected in the other's time, which made poc
+  // up to 12% slower than itself. Not for the rest: thousands of GCs age out code V8 then recompiles.
   const n = Math.max(callsFor(h), callsFor(b))
+  const collect = n <= 4
   const time = (f: () => unknown): number => {
-    gc()
+    if (collect) gc()
     return timePerCall(f, n)
   }
   const rs: number[] = []

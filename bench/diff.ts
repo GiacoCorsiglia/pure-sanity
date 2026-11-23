@@ -5,7 +5,11 @@
 // appends to $GITHUB_STEP_SUMMARY) a table of every case whose median
 // changed by more than the threshold. Never fails on a slowdown.
 //
-//   node bench/diff.ts [--base <ref>] [--head <ref>] [--repeats <n>] [--only <text>] [--threshold 0.05] [--check]
+//   node bench/diff.ts [--base <ref>] [--head <ref>] [--repeats <n>] [--only <text>] [--threshold 0.05] [--reference <json>] [--check]
+//
+// --reference (the M6 speed gate against poc, bench/speed-reference.json): a
+// case is slower past its recorded ratio plus the threshold, or past the
+// file's ceiling, instead of past 1 plus the threshold.
 //
 // --check exits 1 when a case is slower (the M6 speed gate, decided on PR
 // #31: head against `poc` on one runner). --head runs a checked-out ref in
@@ -19,7 +23,7 @@
 // side always runs on a cache or a frequency step the other left.
 
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
@@ -43,11 +47,16 @@ const { values: opts } = parseArgs({
     json: { type: 'string' },
     head: { type: 'string' },
     check: { type: 'boolean', default: false },
+    reference: { type: 'string' },
   },
   strict: true,
 })
 const repeats = Number(opts.repeats)
 const threshold = Number(opts.threshold)
+/** --reference: per-case ratios a case may not exceed by more than the threshold, and a ceiling (bench/speed-reference.json). */
+const reference = opts.reference === undefined ? undefined : (JSON.parse(readFileSync(opts.reference, 'utf8')) as { ratios: Record<string, number>; ceiling: number })
+/** The ratio above which a repeat counts as slower. */
+const limit = (key: string): number => (reference === undefined ? 1 + threshold : Math.min((reference.ratios[key] ?? 1) * (1 + threshold), reference.ceiling))
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
 // `poc`: the proof of concept's commit (scripts/poc.ts).
@@ -135,11 +144,12 @@ for (let r = 0; r < repeats; r++)
     console.log(`${c.key.padEnd(72)} ${x.toFixed(3)}${repeats > 1 ? ` (repeat ${r + 1})` : ''}`)
   }
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!
-const changed = Object.entries(results).filter(([, xs]) => Math.abs(median(xs) - 1) > threshold)
-const slowerIn = (xs: number[]) => xs.filter((x) => x > 1 + threshold).length
-/** Slower: more than the threshold slower in at least 4 of every 5 repeats (rounded up). */
+const changed = Object.entries(results).filter(([k, xs]) => Math.abs(median(xs) - 1) > threshold || median(xs) > limit(k))
+const slowerIn = (k: string, xs: number[]) => xs.filter((x) => x > limit(k)).length
+/** Slower: past the limit in at least 4 of every 5 repeats (rounded up). */
 const needed = Math.ceil((repeats * 4) / 5)
-const slower = Object.entries(results).filter(([, xs]) => repeats > 1 && slowerIn(xs) >= needed).map(([k]) => k)
+const slower = Object.entries(results).filter(([k, xs]) => repeats > 1 && slowerIn(k, xs) >= needed).map(([k]) => k)
+const past = reference === undefined ? `more than ${threshold * 100}% slower` : `more than ${threshold * 100}% slower than ${opts.reference}, or past ${reference.ceiling}×,`
 const summary = [
   `### Speed: head vs ${opts.base}`,
   '',
@@ -147,9 +157,9 @@ const summary = [
   '',
   changed.length === 0
     ? '(none)'
-    : table(['case', 'head ÷ base', ...(repeats > 1 ? [`repeats > ${threshold * 100}% slower`, 'verdict'] : [])], changed.map(([k, xs]) => [k, median(xs).toFixed(3), ...(repeats > 1 ? [`${slowerIn(xs)} of ${xs.length}`, slower.includes(k) ? 'slower' : ''] : [])])),
+    : table(['case', 'head ÷ base', ...(reference ? ['limit'] : []), ...(repeats > 1 ? ['repeats past it', 'verdict'] : [])], changed.map(([k, xs]) => [k, median(xs).toFixed(3), ...(reference ? [limit(k).toFixed(3)] : []), ...(repeats > 1 ? [`${slowerIn(k, xs)} of ${xs.length}`, slower.includes(k) ? 'slower' : ''] : [])])),
   '',
-  ...(repeats > 1 ? [`Slower (more than ${threshold * 100}% slower in at least ${needed} of ${repeats} repeats): ${slower.length === 0 ? 'none' : slower.join('; ')}.`, ''] : []),
+  ...(repeats > 1 ? [`Slower (${past} in at least ${needed} of ${repeats} repeats): ${slower.length === 0 ? 'none' : slower.join('; ')}.`, ''] : []),
   ...(skipped.length ? [`Left out, because they throw on head or base: ${skipped.map((s) => `${s.key} (${s.why})`).join('; ')}.`, ''] : []),
 ].join('\n')
 console.log(`\n${summary}`)

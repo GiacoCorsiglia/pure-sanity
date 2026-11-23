@@ -16,12 +16,11 @@ let edgeTo: Int32Array
 let values: string[] | undefined
 
 function build(): void {
-  const names = ENTITY_NAMES.split(' ')
   values = ENTITY_VALUES.split('\u0001')
   // Children per node, built as arrays first (once per process).
   const kids: Map<number, number>[] = [new Map()]
   const ends: number[] = [0]
-  names.forEach((name, i) => {
+  const add = (name: string, i: number): void => {
     let node = 0
     for (let k = 0; k < name.length; k++) {
       const c = name.charCodeAt(k)
@@ -35,6 +34,16 @@ function build(): void {
       node = next
     }
     ends[node] = i + 1
+  }
+  // Undo the front coding (see ../names/entities.ts).
+  let prev = ''
+  ENTITY_NAMES.split(' ').forEach((coded, i) => {
+    const name = prev.slice(0, coded.charCodeAt(0) - 48) + coded.slice(1)
+    prev = name
+    if (name.endsWith('*')) {
+      add(name.slice(0, -1), i)
+      add(`${name.slice(0, -1)};`, i)
+    } else add(name, i)
   })
   const n = kids.length
   first = new Int32Array(n)

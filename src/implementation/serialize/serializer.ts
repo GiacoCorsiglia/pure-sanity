@@ -56,9 +56,8 @@ for (const g of [G.B_OTHER, G.B_FORMATTING, G.B_VOID, G.B_INPUT, G.B_PARAM, G.B_
 /** Log entries (Serializer.log) besides emitted nodes. */
 export const LOG_CLOSE = 0
 export const LOG_END = -1
-/** A log longer than this is not kept between calls; one past LOG_MAX is dropped. */
-const LOG_KEEP = 1 << 16
-const LOG_MAX = 1 << 22
+/** The longest log (kept between calls): a longer walk is not recorded. */
+const LOG_MAX = 1 << 16
 
 /** Contexts that parse as "in body". */
 const isBodyContext = (id: number): boolean => id === G.BODY || id === G.TD || id === G.TH || id === G.CAPTION || id === G.FORM
@@ -79,8 +78,12 @@ export class Serializer implements Sink {
    * instead of walking again: an emitted node, LOG_CLOSE or LOG_END; null
    * when the walk made more than LOG_MAX (it walks again then).
    */
-  log: Int32Array | null = new Int32Array(256)
+  get log(): Int32Array | null {
+    return this.logFull ? null : this.logBuf
+  }
   logLen = 0
+  private logBuf = new Int32Array(256)
+  private logFull = false
 
   /** The serialization of `t`'s emitted tree in `ctx` (then `plain` says whether it is plain). */
   serialize(t: Tree, ctx: Context): string {
@@ -91,8 +94,8 @@ export class Serializer implements Sink {
     this.sTop = 0
     this.state[0] = 0
     this.lfDropped = false
-    if (this.log === null || this.log.length > LOG_KEEP) this.log = new Int32Array(256)
     this.logLen = 0
+    this.logFull = false
     try {
       this.walker.walk(t, ctx, this)
       return this.out.result()
@@ -174,18 +177,18 @@ export class Serializer implements Sink {
   }
 
   private record(e: number): void {
-    const log = this.log
-    if (log === null) return
+    if (this.logFull) return
+    let log = this.logBuf
     if (this.logLen === log.length) {
       if (log.length >= LOG_MAX) {
-        this.log = null
+        this.logFull = true
         return
       }
-      const g = new Int32Array(log.length * 2)
-      g.set(log)
-      this.log = g
+      log = new Int32Array(log.length * 2)
+      log.set(this.logBuf)
+      this.logBuf = log
     }
-    this.log![this.logLen++] = e
+    log[this.logLen++] = e
   }
 
   open(t: Tree, n: number, lf: boolean): void {

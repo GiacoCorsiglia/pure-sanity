@@ -449,7 +449,7 @@ comparison consume: SPEC's dropping rules (namespaces, text-only
 elements, raw text that could end early, comments that wouldn't tokenize
 back, the select rule, depth) can't disagree between what is written and
 what is checked. The serializer records the walk (each emitted node and
-each end, in an `Int32Array` of up to 2²² entries, 2¹⁶ kept between
+each end, in an `Int32Array` of up to 2¹⁶ entries, kept between
 calls), and the comparison replays that record rather than walking
 again; past the cap it walks again. It walks the reparsed tree in step
 with the emitted one, matching text runs against the reparsed text nodes

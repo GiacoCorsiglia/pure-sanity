@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import fc from 'fast-check'
 import { fcParams, htmlArbitrary } from '../../../test/support/arbitraries.ts'
+import { sanitizeUnsafe } from '../../index.ts'
 import { CompiledConfig } from '../config/compile.ts'
 import { cloneConfig, configure, defaultConfig, removeUnsafe } from '../config/config.ts'
 import { TreeBuilder } from '../html/builder.ts'
@@ -123,4 +124,10 @@ test('an output that starts as its whole input is copied when more follows', () 
   o.unit(0x3c)
   assert.equal(o.result(), 'abc<')
   o.release()
+})
+
+test('a <plaintext> in a template in <head> (html context): the empty <body> the end of input implies passes the round trip', () => {
+  const out = sanitizeUnsafe('<template><plaintext>x', { context: 'html' })
+  assert.equal(out, '<head><template><plaintext>x')
+  assert.equal(sanitizeUnsafe(out, { context: 'html' }), out)
 })

@@ -7,7 +7,7 @@
 // never built beyond the text runs.
 
 import { refLength, refUnit, TextCursor } from '../html/canon.ts'
-import { KNOWN_TAGS, SELECTEDCONTENT, TEMPLATE } from '../html/tags.ts'
+import { BODY, KNOWN_TAGS, SELECTEDCONTENT, TEMPLATE } from '../html/tags.ts'
 import { COMMENT, ELEMENT, NS_HTML, TEXT, type Tree } from '../html/tree.ts'
 import { LOG_CLOSE, LOG_END } from './serializer.ts'
 import { type Context, emittedAttr, type Sink, Walker } from './walk.ts'
@@ -212,9 +212,16 @@ export class Comparer implements Sink {
   }
 
   end(): void {
-    // After <plaintext> everything is its text: nothing may follow at any level.
+    // After <plaintext> everything is its text: nothing may follow at any level, but for the empty
+    // <body> the end of input implies after a <plaintext> in <head> (a template there, in the html context).
     this.flushText()
-    for (let i = 0; i <= this.top; i++) if (this.fNext[i] !== 0 && this.fNext[i] !== IGNORE) throw MISMATCH
+    const r = this.r
+    for (let i = 0; i <= this.top; i++) {
+      const m = this.fNext[i]!
+      if (m === 0 || m === IGNORE) continue
+      if (r.kind(m) === ELEMENT && r.ns(m) === NS_HTML && r.is(m, BODY) && r.attrLength(m) === 0 && r.firstChild(m) === 0 && r.next(m) === 0) continue
+      throw MISMATCH
+    }
     this.top = -1
   }
 }

@@ -458,15 +458,24 @@ in place.
 The round-trip check is skipped when the serializer's "plain" flag
 (FINDINGS §7) proves it can't fail; otherwise the output is reparsed and
 compared range by range without building strings. The flag is computed
-while writing: the context parses as "in body", and every emitted element
-is HTML and a plain insertion there, from the "in body" start tag group
-and a few bits of state per open element (a `p` in button scope, an `li`
-or `dd`/`dt` the list steps would reach, an `a`, `nobr`, `button` or
-`form` ancestor, a heading parent, and a `pre`/`listing` whose next token
-would be a dropped LF). Block structure, lists, headings, links,
-formatting and a `title` in body are plain; tables, selects, templates,
-raw text and foreign content are not. `serializer.test.ts` checks the
-flag's soundness on random and sanitizer-shaped trees.
+while writing, from a few bits of state per open element: what its
+children are (flow content, a table's parts, or foreign content), and in
+flow content a `p` in button scope, an `li` or `dd`/`dt` the list steps
+would reach, an `a`, `nobr`, `button` or `form` ancestor, a heading
+parent, and a `pre`/`listing`/`textarea` whose next token would be a
+dropped LF. In flow content an element is plain when its "in body" start
+tag group inserts it where it is and closes nothing given that state:
+block structure, lists, headings, links, formatting, `title`,
+`textarea`, `noscript`, `style`, `script`, the void head elements, and
+`svg`, `math` and `table` roots. Among a table's parts only each part in
+its own parent is (a `tr` only in a `tbody`, `thead` or `tfoot`, a `col`
+only in a `colgroup`), with whitespace text only; a cell or caption is
+flow content again, past the scope boundary and the formatting marker.
+In foreign content every emitted element is plain except an integration
+point. The context must parse as "in body" or as a table part. Selects,
+templates, integration points and a table's misplaced parts are not
+plain. `serializer.test.ts` checks the flag's soundness on random and
+sanitizer-shaped trees, in body, cell and table contexts.
 
 ## Memory
 

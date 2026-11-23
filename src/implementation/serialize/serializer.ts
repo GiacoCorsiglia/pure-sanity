@@ -6,7 +6,7 @@
 
 import { decodeText } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
-import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, type Tree } from '../html/tree.ts'
+import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, NS_SVG, type Tree } from '../html/tree.ts'
 import { Out } from './out.ts'
 import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
@@ -46,10 +46,28 @@ const S_NOBR = 16 // a nobr ancestor
 const S_BUTTON = 32 // a button ancestor
 const S_FORM = 64 // a form ancestor
 const S_HEADING = 128 // the element is h1 to h6
+// What the children are, in bits 8 to 10: flow content ("in body"), a
+// table's parts, or foreign content. In the table kinds only the parts the
+// parser inserts there as they are can be plain (each in its own parent:
+// a tr only in a tbody, thead or tfoot), and only whitespace text, which
+// "in table text" inserts where it is. In foreign content (not an
+// integration point) every emitted element is plain: the walk emits only
+// what the parser creates there (./walk.ts, nsFits), and a start tag there
+// inserts a foreign element and its end tag pops it.
+const K_SHIFT = 8
+const K_BODY = 0
+const K_TABLE = 1 << K_SHIFT // children of a table
+const K_SECTION = 2 << K_SHIFT // of a tbody, thead or tfoot
+const K_ROW = 3 << K_SHIFT // of a tr
+const K_COLGROUP = 4 << K_SHIFT // of a colgroup
+const K_FOREIGN = 5 << K_SHIFT // of an SVG or MathML element (not an integration point)
+const K_MASK = 7 << K_SHIFT
+/** What a cell's or a caption's children see: in body again, past the list's marker and a scope boundary. */
+const CELL_CLEAR = S_P | S_LI | S_DD | S_A | S_NOBR | S_BUTTON | S_HEADING | K_MASK
 
 /** The "in body" start tag groups that can be plain (the rest never are). */
 const PLAIN_GROUP = new Uint8Array(G.B_IGNORE + 1)
-for (const g of [G.B_OTHER, G.B_FORMATTING, G.B_VOID, G.B_INPUT, G.B_PARAM, G.B_BLOCK, G.B_HEADING, G.B_PRE, G.B_FORM, G.B_LI, G.B_DD_DT, G.B_BUTTON, G.B_A, G.B_NOBR, G.B_APPLET, G.B_HR]) {
+for (const g of [G.B_OTHER, G.B_FORMATTING, G.B_VOID, G.B_INPUT, G.B_PARAM, G.B_BLOCK, G.B_HEADING, G.B_PRE, G.B_FORM, G.B_LI, G.B_DD_DT, G.B_BUTTON, G.B_A, G.B_NOBR, G.B_APPLET, G.B_HR, G.B_TEXTAREA, G.B_NOSCRIPT]) {
   PLAIN_GROUP[g] = 1
 }
 
@@ -61,6 +79,32 @@ const LOG_MAX = 1 << 16
 
 /** Contexts that parse as "in body". */
 const isBodyContext = (id: number): boolean => id === G.BODY || id === G.TD || id === G.TH || id === G.CAPTION || id === G.FORM
+
+/** The state a context's children see (K_*), or -1 when no output in it is plain. */
+function contextState(id: number): number {
+  if (isBodyContext(id)) return K_BODY
+  if (id === G.TABLE) return K_TABLE
+  if (id === G.TBODY || id === G.THEAD || id === G.TFOOT) return K_SECTION
+  if (id === G.TR) return K_ROW
+  if (id === G.COLGROUP) return K_COLGROUP
+  return -1
+}
+
+/** Whether `s[from, to)` is only whitespace (what "in table text" inserts where it is). */
+function isWhitespace(s: string, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) {
+    const c = s.charCodeAt(i)
+    if (c !== 0x20 && c !== 0x0a && c !== 0x09 && c !== 0x0c && c !== 0x0d) return false
+  }
+  return true
+}
+
+/** Whether foreign element `n` is an HTML or MathML text integration point (whose children the parser reads as HTML). */
+function isIntegrationPoint(t: Tree, n: number): boolean {
+  const id = t.id(n)
+  if (t.ns(n) === NS_SVG) return id === G.FOREIGNOBJECT || id === G.DESC || id === G.TITLE
+  return id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT || id === G.ANNOTATION_XML
+}
 
 export class Serializer implements Sink {
   private readonly walker = new Walker()
@@ -88,11 +132,12 @@ export class Serializer implements Sink {
   /** The serialization of `t`'s emitted tree in `ctx` (then `plain` says whether it is plain). */
   serialize(t: Tree, ctx: Context): string {
     this.out.reset(!t.setIllFormed && isWellFormed(t.input))
-    this.plain = isBodyContext(ctx.id)
+    const k = contextState(ctx.id)
+    this.plain = k !== -1
     this.formContext = ctx.id === G.FORM
     if (this.state.length > 65536) this.state = new Int32Array(64)
     this.sTop = 0
-    this.state[0] = 0
+    this.state[0] = k === -1 ? 0 : k
     this.lfDropped = false
     this.logLen = 0
     this.logFull = false
@@ -107,6 +152,11 @@ export class Serializer implements Sink {
   /** Updates the plain flag for an element opened as the current node's child, and pushes its state. */
   private plainOpen(t: Tree, n: number, lf: boolean): void {
     this.lfDropped = false
+    const s = this.state[this.sTop]!
+    if ((s & K_MASK) !== K_BODY) {
+      this.plainOpenIn(t, n, s)
+      return
+    }
     const id = t.id(n)
     const group = id < G.KNOWN_TAGS ? G.BODY_START[id]! : G.B_OTHER
     if (id === G.TITLE && t.ns(n) === NS_HTML) {
@@ -116,11 +166,29 @@ export class Serializer implements Sink {
       this.pushState(this.state[this.sTop]!)
       return
     }
-    if (t.ns(n) !== NS_HTML || PLAIN_GROUP[group] !== 1) {
+    if (t.ns(n) !== NS_HTML) {
+      // svg and math in body: inserted where they are, closing nothing.
+      if (isIntegrationPoint(t, n)) this.plain = false
+      else this.pushState((s & ~(S_HEADING | K_MASK)) | K_FOREIGN)
+      return
+    }
+    if (group === G.B_HEAD_RULES && id !== G.TEMPLATE) {
+      // In body these are inserted where they are and close nothing: base,
+      // basefont, bgsound, link and meta are popped at once, and noframes,
+      // script and style hold raw text, which the walk emits only when it
+      // can't end them early (no "</" or "<!--").
+      this.pushState(s & ~(S_HEADING | K_MASK))
+      return
+    }
+    if (group === G.B_TABLE) {
+      if (s & S_P) this.plain = false
+      else this.pushState((s & ~(S_HEADING | K_MASK)) | K_TABLE)
+      return
+    }
+    if (PLAIN_GROUP[group] !== 1) {
       this.plain = false
       return
     }
-    const s = this.state[this.sTop]!
     switch (group) {
       case G.B_BLOCK:
       case G.B_HR:
@@ -133,6 +201,11 @@ export class Serializer implements Sink {
         if (s & S_P) this.plain = false
         if (!lf) this.lfDropped = true
         break
+      case G.B_TEXTAREA:
+        // RCDATA, which the serializer escapes (so it holds no "</textarea"); a leading LF is dropped as after pre.
+        if (!lf) this.lfDropped = true
+        break
+      // B_NOSCRIPT: raw text (scripting is on), which the walk emits only without "<", "&" or CR.
       case G.B_LI:
         if (s & (S_P | S_LI)) this.plain = false
         break
@@ -165,6 +238,33 @@ export class Serializer implements Sink {
     if (id === G.FORM) c |= S_FORM
     if (group === G.B_HEADING) c |= S_HEADING
     this.pushState(c)
+  }
+
+  /** plainOpen for an element whose parent's children are a table's parts or foreign content (state `s`). */
+  private plainOpenIn(t: Tree, n: number, s: number): void {
+    const k = s & K_MASK
+    if (k === K_FOREIGN) {
+      if (t.ns(n) === NS_HTML || isIntegrationPoint(t, n)) this.plain = false
+      else this.pushState(s & ~S_HEADING)
+      return
+    }
+    if (t.ns(n) !== NS_HTML) {
+      this.plain = false
+      return
+    }
+    const id = t.id(n)
+    let c: number
+    if (k === K_TABLE && (id === G.TBODY || id === G.THEAD || id === G.TFOOT)) c = K_SECTION
+    else if (k === K_TABLE && id === G.COLGROUP) c = K_COLGROUP
+    else if (k === K_TABLE && id === G.CAPTION) c = K_BODY
+    else if (k === K_SECTION && id === G.TR) c = K_ROW
+    else if (k === K_ROW && (id === G.TD || id === G.TH)) c = K_BODY
+    else if (k === K_COLGROUP && id === G.COL) c = K_COLGROUP // void: no children
+    else {
+      this.plain = false
+      return
+    }
+    this.pushState((s & ~CELL_CLEAR) | c)
   }
 
   private pushState(c: number): void {
@@ -230,8 +330,14 @@ export class Serializer implements Sink {
   text(t: Tree, n: number, raw: boolean): void {
     this.record(n)
     if (this.lfDropped) this.afterDroppedLf(t, n)
+    if (this.plain && (this.state[this.sTop]! & K_MASK) !== K_BODY && (this.state[this.sTop]! & K_MASK) !== K_FOREIGN) this.tableText(t, n)
     if (raw || t.dataRaw(n)) this.rawText(t, n, raw)
     else this.out.escaped(t.dataSrc(n), t.dataFrom(n), t.dataTo(n), false)
+  }
+
+  /** Text among a table's parts is plain when it is whitespace, which "in table text" inserts where it is. */
+  private tableText(t: Tree, n: number): void {
+    if (t.dataRaw(n) || !isWhitespace(t.dataSrc(n), t.dataFrom(n), t.dataTo(n))) this.plain = false
   }
 
   private afterDroppedLf(t: Tree, n: number): void {

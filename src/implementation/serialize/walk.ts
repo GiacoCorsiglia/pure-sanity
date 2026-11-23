@@ -44,26 +44,25 @@ const C_RAW = 1
 const C_NOSCRIPT = 2
 const C_RCDATA = 3
 
-/** The emitted children's content kind of an HTML element `id` (or of a context). */
-function contentOf(id: number): number {
-  if (id === G.STYLE || id === G.SCRIPT || id === G.XMP || id === G.IFRAME || id === G.NOEMBED || id === G.NOFRAMES || id === G.PLAINTEXT) return C_RAW
-  if (id === G.NOSCRIPT) return C_NOSCRIPT
-  if (id === G.TEXTAREA || id === G.TITLE) return C_RCDATA
-  return C_NORMAL
+// Per known HTML element name: its content kind (C_*, bits 0–1) and these.
+const W_SELECT_RAW = 4 // raw text a pre-customizable-select parser would misread inside a select
+const W_VOID = 8 // serializes as void
+const W_SPECIAL = 16 // its rules in the walk go past the common case: pre, textarea, listing, selectedcontent, plaintext, template, select
+const WALK = new Uint8Array(G.KNOWN_TAGS)
+for (const id of [G.STYLE, G.SCRIPT, G.XMP, G.IFRAME, G.NOEMBED, G.NOFRAMES, G.PLAINTEXT]) WALK[id] = C_RAW
+WALK[G.NOSCRIPT] = C_NOSCRIPT
+WALK[G.TEXTAREA] = WALK[G.TITLE] = C_RCDATA
+for (const id of [G.STYLE, G.XMP, G.IFRAME, G.NOEMBED, G.NOFRAMES, G.PLAINTEXT]) WALK[id]! |= W_SELECT_RAW
+for (const id of [G.AREA, G.BASE, G.BR, G.COL, G.EMBED, G.HR, G.IMG, G.INPUT, G.LINK, G.META, G.SOURCE, G.TRACK, G.WBR, G.BASEFONT, G.BGSOUND, G.FRAME, G.KEYGEN, G.PARAM]) {
+  WALK[id]! |= W_VOID
 }
+for (const id of [G.PRE, G.TEXTAREA, G.LISTING, G.SELECTEDCONTENT, G.PLAINTEXT, G.TEMPLATE, G.SELECT]) WALK[id]! |= W_SPECIAL
 
-/** Raw-text elements a pre-customizable-select parser would misread inside a select. */
-const isSelectRaw = (id: number): boolean =>
-  id === G.STYLE || id === G.XMP || id === G.IFRAME || id === G.NOEMBED || id === G.NOFRAMES || id === G.PLAINTEXT
+/** The emitted children's content kind of an HTML element `id` (or of a context). */
+const contentOf = (id: number): number => (id < G.KNOWN_TAGS ? WALK[id]! & 3 : C_NORMAL)
 
 /** HTML elements that serialize as void. */
-export function isVoid(id: number): boolean {
-  return (
-    id === G.AREA || id === G.BASE || id === G.BR || id === G.COL || id === G.EMBED || id === G.HR || id === G.IMG || id === G.INPUT ||
-    id === G.LINK || id === G.META || id === G.SOURCE || id === G.TRACK || id === G.WBR || id === G.BASEFONT || id === G.BGSOUND ||
-    id === G.FRAME || id === G.KEYGEN || id === G.PARAM
-  )
-}
+export const isVoid = (id: number): boolean => id < G.KNOWN_TAGS && (WALK[id]! & W_VOID) !== 0
 
 const isCommand = (t: Tree, n: number): boolean => t.id(n) >= G.KNOWN_TAGS && t.localName(n) === 'command'
 
@@ -235,29 +234,30 @@ export class Walker {
       if (!nsFits(t, n, this.fMode[top]!)) continue
       const html = t.ns(n) === NS_HTML
       const id = t.id(n)
-      if (html && isSelectRaw(id) && this.fSelect[top] === 1) continue
+      const w = html ? (id < G.KNOWN_TAGS ? WALK[id]! : 0) : 0
+      if ((w & W_SELECT_RAW) !== 0 && this.fSelect[top] === 1) continue
       // The element is emitted.
       let lf = false
-      if (html && (id === G.PRE || id === G.TEXTAREA || id === G.LISTING) && depth < MAX_DEPTH) {
+      if ((w & W_SPECIAL) !== 0 && (id === G.PRE || id === G.TEXTAREA || id === G.LISTING) && depth < MAX_DEPTH) {
         const c = t.firstChild(n)
         lf = c !== 0 && t.kind(c) === TEXT && firstUnit(t, c) === 0x0a
       }
       sink.open(t, n, lf)
-      if (html && (isVoid(id) || id === G.SELECTEDCONTENT || isCommand(t, n))) {
+      if ((w & W_VOID) !== 0 || ((w & W_SPECIAL) !== 0 && id === G.SELECTEDCONTENT) || (html && isCommand(t, n))) {
         sink.close(t, n)
         continue
       }
-      if (html && id === G.PLAINTEXT) {
+      if ((w & W_SPECIAL) !== 0 && id === G.PLAINTEXT) {
         if (depth < MAX_DEPTH) for (let c = t.firstChild(n); c !== 0; c = t.next(c)) if (t.kind(c) === TEXT) sink.text(t, c, true)
         sink.end()
         return
       }
       if (++top === this.fNode.length) this.grow()
       this.fNode[top] = n
-      this.fNext[top] = html && id === G.TEMPLATE ? t.firstChild(t.contents(n)) : t.firstChild(n)
-      this.fMode[top] = childMode(t, n)
-      this.fContent[top] = html ? contentOf(id) : C_NORMAL
-      this.fSelect[top] = html && id === G.SELECT ? 1 : html && id === G.TEMPLATE ? 0 : this.fSelect[top - 1]!
+      this.fNext[top] = (w & W_SPECIAL) !== 0 && id === G.TEMPLATE ? t.firstChild(t.contents(n)) : t.firstChild(n)
+      this.fMode[top] = html ? M_HTML : childMode(t, n)
+      this.fContent[top] = w & 3
+      this.fSelect[top] = (w & W_SPECIAL) === 0 ? this.fSelect[top - 1]! : id === G.SELECT ? 1 : id === G.TEMPLATE ? 0 : this.fSelect[top - 1]!
     }
   }
 }

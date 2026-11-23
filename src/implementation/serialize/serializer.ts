@@ -6,7 +6,7 @@
 
 import { decodeText } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
-import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, NS_SVG, type Tree } from '../html/tree.ts'
+import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, isWellFormed, NS_HTML, NS_MATH, NS_SVG, type Tree } from '../html/tree.ts'
 import { Out } from './out.ts'
 import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
@@ -53,7 +53,8 @@ const S_HEADING = 128 // the element is h1 to h6
 // "in table text" inserts where it is. In foreign content (not an
 // integration point) every emitted element is plain: the walk emits only
 // what the parser creates there (./walk.ts, nsFits), and a start tag there
-// inserts a foreign element and its end tag pops it.
+// inserts a foreign element and its end tag pops it. An integration point's
+// children are flow content again (annotation-xml's are not plain).
 const K_SHIFT = 8
 const K_BODY = 0
 const K_TABLE = 1 << K_SHIFT // children of a table
@@ -64,6 +65,12 @@ const K_FOREIGN = 5 << K_SHIFT // of an SVG or MathML element (not an integratio
 const K_MASK = 7 << K_SHIFT
 /** What a cell's or a caption's children see: in body again, past the list's marker and a scope boundary. */
 const CELL_CLEAR = S_P | S_LI | S_DD | S_A | S_NOBR | S_BUTTON | S_HEADING | K_MASK
+/**
+ * What an integration point's children (svg foreignObject, desc and title;
+ * MathML mi, mo, mn, ms and mtext) see: in body again, past a scope
+ * boundary that is special, but with no marker (an a ancestor still counts).
+ */
+const INTEGRATION_CLEAR = S_P | S_LI | S_DD | S_NOBR | S_BUTTON | S_HEADING | K_MASK
 
 /** The "in body" start tag groups that can be plain (the rest never are). */
 const PLAIN_GROUP = new Uint8Array(G.B_IGNORE + 1)
@@ -167,9 +174,9 @@ export class Serializer implements Sink {
       return
     }
     if (t.ns(n) !== NS_HTML) {
-      // svg and math in body: inserted where they are, closing nothing.
-      if (isIntegrationPoint(t, n)) this.plain = false
-      else this.pushState((s & ~(S_HEADING | K_MASK)) | K_FOREIGN)
+      // svg and math in body, and mglyph and malignmark in a MathML text
+      // integration point: inserted where they are, closing nothing.
+      this.pushState((s & ~(S_HEADING | K_MASK)) | K_FOREIGN)
       return
     }
     if (group === G.B_HEAD_RULES && id !== G.TEMPLATE) {
@@ -244,7 +251,8 @@ export class Serializer implements Sink {
   private plainOpenIn(t: Tree, n: number, s: number): void {
     const k = s & K_MASK
     if (k === K_FOREIGN) {
-      if (t.ns(n) === NS_HTML || isIntegrationPoint(t, n)) this.plain = false
+      if (t.ns(n) === NS_HTML || (t.ns(n) === NS_MATH && t.id(n) === G.ANNOTATION_XML)) this.plain = false
+      else if (isIntegrationPoint(t, n)) this.pushState((s & ~INTEGRATION_CLEAR) | K_BODY)
       else this.pushState(s & ~S_HEADING)
       return
     }

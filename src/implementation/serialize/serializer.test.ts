@@ -52,7 +52,7 @@ function roundTrip(html: string, context: string, san: CompiledConfig | null): {
 const TAGS = [
   'p', 'div', 'li', 'ul', 'ol', 'dd', 'dt', 'dl', 'h1', 'h2', 'a', 'b', 'i', 'nobr', 'button', 'form', 'object', 'marquee', 'pre', 'listing',
   'span', 'hr', 'br', 'img', 'input', 'address', 'section', 'x-y', 'font', 'param', 'blockquote', 'center', 'table', 'tr', 'td', 'select', 'option', 'title',
-  'tbody', 'thead', 'tfoot', 'th', 'caption', 'colgroup', 'col', 'svg', 'math', 'path', 'g', 'foreignObject', 'desc', 'mi', 'mglyph', 'annotation-xml',
+  'tbody', 'thead', 'tfoot', 'th', 'caption', 'colgroup', 'col', 'svg', 'math', 'path', 'g', 'foreignObject', 'desc', 'mi', 'mtext', 'mglyph', 'malignmark', 'annotation-xml', 'svg:title',
   'meta', 'link', 'style', 'script', 'noframes', 'template', 'textarea', 'noscript',
 ]
 const blockArbitrary = fc
@@ -96,14 +96,14 @@ test('the comparison catches trees no string produces', () => {
 test('plain is off where the reparse could differ', () => {
   for (const [html, context] of [
     ['<p>x</p>', 'table'],
-    ['<svg><foreignObject><p>x</p></foreignObject></svg>', 'body'],
-    ['<math><mi>x</mi></math>', 'body'],
+    ['<a><svg><foreignObject><a>x</a></foreignObject></svg></a>', 'body'],
+    ['<math><annotation-xml encoding=text/html><p>x</p></annotation-xml></math>', 'body'],
     ['x', 'tr'],
     ['<template>x</template>', 'body'],
   ] as const) {
     assert.equal(roundTrip(html, context, null).plain, false, `${html} in ${context}`)
   }
-  for (const html of ['<p>a<b>b</b></p><ul><li>c<li>d</ul>', '<h1>t</h1><div><p>x</p></div>', '<a href=x>l</a><a>m</a>', '<pre>\n\nx</pre>', '<svg viewBox="0 0 1 1"><path d="M0"></path><g><circle></circle></g></svg>', '<table> <tr><td><p>x</table>', '<a><table><tr><td><a>y</a></td></tr></table></a>', '<meta charset=x><style>p{}</style><script>a<b</script>', '<textarea>\nx</textarea><noscript>y</noscript>']) {
+  for (const html of ['<p>a<b>b</b></p><ul><li>c<li>d</ul>', '<h1>t</h1><div><p>x</p></div>', '<a href=x>l</a><a>m</a>', '<pre>\n\nx</pre>', '<svg viewBox="0 0 1 1"><path d="M0"></path><g><circle></circle></g></svg>', '<table> <tr><td><p>x</table>', '<a><table><tr><td><a>y</a></td></tr></table></a>', '<meta charset=x><style>p{}</style><script>a<b</script>', '<textarea>\nx</textarea><noscript>y</noscript>', '<p><svg><foreignObject><p>x</p></foreignObject><desc>d</desc></svg><math><mi>i<b>j</b><mglyph></mglyph></mi></math>']) {
     assert.equal(roundTrip(html, 'body', null).plain, true, html)
   }
 })

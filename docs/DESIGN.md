@@ -471,10 +471,11 @@ block structure, lists, headings, links, formatting, `title`,
 its own parent is (a `tr` only in a `tbody`, `thead` or `tfoot`, a `col`
 only in a `colgroup`), with whitespace text only; a cell or caption is
 flow content again, past the scope boundary and the formatting marker.
-In foreign content every emitted element is plain except an integration
-point. The context must parse as "in body" or as a table part. Selects,
-templates, integration points and a table's misplaced parts are not
-plain. `serializer.test.ts` checks the flag's soundness on random and
+In foreign content every emitted element is plain, and an integration
+point's children are flow content again, past a special scope boundary
+but no marker (annotation-xml is not plain). The context must parse as
+"in body" or as a table part. Selects, templates, annotation-xml and a
+table's misplaced parts are not plain. `serializer.test.ts` checks the flag's soundness on random and
 sanitizer-shaped trees, in body, cell and table contexts.
 
 ## Memory

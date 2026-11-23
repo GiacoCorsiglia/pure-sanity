@@ -94,8 +94,10 @@ const cases = speedCases(head, documents).filter((c) => {
 function ratio(h: () => unknown, b: () => unknown): number {
   // Warm up until both sides have run for 100 ms, so both are optimized before the first sample.
   for (const t0 = performance.now(); performance.now() - t0 < 200; ) h(), b()
-  const nh = callsFor(h)
-  const nb = callsFor(b)
+  // One call count for both sides: with a few calls per sample (the 1 MB cases), a count that differs by
+  // one call changes how GC falls into a sample, which biased poc against itself by 6%.
+  const nh = Math.max(callsFor(h), callsFor(b))
+  const nb = nh
   const rs: number[] = []
   for (let s = 0; s < SAMPLES; s++) {
     // ABBA: head first on even samples, base first on odd ones.

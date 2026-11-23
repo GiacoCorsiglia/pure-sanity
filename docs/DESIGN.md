@@ -250,7 +250,11 @@ key chain (foreign elements are pushed under their lowercased name's
 key as well). Push and pop are O(1) per chain an element belongs to
 (at most four). Removing from the middle (the adoption agency) shifts
 the entries above and relinks their chains: O(D − position), which is
-R9, ungated.
+R9, ungated. An element's stack position (for the adoption agency and
+reconstructing formatting) is a scan from the top while the stack holds
+at most 32 entries, and a `PosMap` lookup once it is deeper; the map is
+built when the stack passes 32 and dropped when it is back to 8, so
+each build is paid for by the pushes before it.
 
 **List of active formatting elements** (D2). An array of entries
 (element node, key, the Noah's Ark class, or a marker), with per-key

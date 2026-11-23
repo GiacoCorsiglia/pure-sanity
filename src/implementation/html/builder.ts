@@ -60,6 +60,9 @@ const C_HEADING = 6
 const C_RESET = 7
 const C_HTML = 8
 const CHAINS = 9
+/** A stack deeper than this indexes its positions (PosMap); one back at ST_UNINDEX or shallower is scanned again. */
+const ST_INDEX = 32
+const ST_UNINDEX = 8
 
 // foreign() results.
 const DONE = 0
@@ -171,8 +174,12 @@ export class TreeBuilder {
   private chainTop = new Int32Array(CHAINS)
   /** The topmost stack position per element key (-1: none). */
   private keyTop = new Int32Array(1024).fill(-1)
-  /** Stack position + 1 per node (0: not on the stack). */
+  /**
+   * Stack position + 1 per node (0: not on the stack), only while `stIndexed`:
+   * a stack of at most ST_INDEX entries is scanned instead (docs/DESIGN.md, "The stack of open elements").
+   */
   private readonly stPos = new PosMap()
+  private stIndexed = false
 
   // The list of active formatting elements (node 0: a marker).
   private afNode = new Int32Array(32)
@@ -323,6 +330,7 @@ export class TreeBuilder {
     if (this.keyTop.length > 1 << 16) this.keyTop = new Int32Array(1024).fill(-1)
     if (this.afKeyTop.length > 1 << 16) this.afKeyTop = new Int32Array(1024).fill(-1)
     this.stPos.clear()
+    this.stIndexed = false
     this.afPos.clear()
     if (this.scratch0.length > 4096) this.scratch0 = new Int32Array(64)
     if (this.scratch1.length > 4096) this.scratch1 = new Int32Array(64)
@@ -368,8 +376,9 @@ export class TreeBuilder {
     // Stack and list entries of the last parse: clear their per-key tops.
     for (let i = 0; i < this.stLen; i++) {
       this.keyTop[this.stKey[i]!] = -1
-      this.stPos.delete(this.stNode[i]!)
+      if (this.stIndexed) this.stPos.delete(this.stNode[i]!)
     }
+    this.stIndexed = false
     for (let i = 0; i < this.afLen; i++) {
       const n = this.afNode[i]!
       if (n === 0) continue
@@ -743,7 +752,11 @@ export class TreeBuilder {
       this.stChainBelow[o + c] = this.chainTop[c]!
       this.chainTop[c] = pos
     }
-    this.stPos.set(n, pos + 1)
+    if (this.stIndexed) this.stPos.set(n, pos + 1)
+    else if (pos >= ST_INDEX) {
+      for (let i = 0; i <= pos; i++) this.stPos.set(this.stNode[i]!, i + 1)
+      this.stIndexed = true
+    }
   }
 
   private unlink(pos: number): void {
@@ -755,7 +768,14 @@ export class TreeBuilder {
       const c = 31 - Math.clz32(m & -m)
       this.chainTop[c] = this.stChainBelow[o + c]!
     }
-    this.stPos.delete(this.stNode[pos]!)
+    if (this.stIndexed) {
+      this.stPos.delete(this.stNode[pos]!)
+      if (pos <= ST_UNINDEX) {
+        // Short again: scanned (hysteresis, so pushes and pops near one depth don't rebuild the index).
+        for (let i = 0; i < pos; i++) this.stPos.delete(this.stNode[i]!)
+        this.stIndexed = false
+      }
+    }
   }
 
   private growStack(n: number): void {
@@ -787,12 +807,16 @@ export class TreeBuilder {
   }
 
   private onStack(n: number): boolean {
-    return this.stPos.get(n) !== 0
+    return this.stackPos(n) >= 0
   }
 
   /** The element's stack position, or -1. */
   private stackPos(n: number): number {
-    return this.stPos.get(n) - 1
+    if (this.stIndexed) return this.stPos.get(n) - 1
+    const st = this.stNode
+    let i = this.stLen - 1
+    while (i >= 0 && st[i] !== n) i--
+    return i
   }
 
   /** Scratch space `which` (0 or 1) for at least `k` entries, reused. */
@@ -1218,9 +1242,11 @@ export class TreeBuilder {
   /** Replaces the stack entry at `pos` with `n` (same key). */
   private replaceInStack(pos: number, n: number): void {
     if (pos < this.ancValid) this.ancValid = pos
-    this.stPos.delete(this.stNode[pos]!)
+    if (this.stIndexed) {
+      this.stPos.delete(this.stNode[pos]!)
+      this.stPos.set(n, pos + 1)
+    }
     this.stNode[pos] = n
-    this.stPos.set(n, pos + 1)
   }
 
   /** The adoption agency algorithm for an end tag named `subject`; false: run "any other end tag" instead. */

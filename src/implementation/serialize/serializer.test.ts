@@ -70,7 +70,7 @@ const blockArbitrary = fc
 test('plain output always matches its reparse: skipping the check is sound', () => {
   let plain = 0
   fc.assert(
-    fc.property(fc.oneof(htmlArbitrary, blockArbitrary), fc.constantFrom('body', 'form', 'td', 'caption', 'table', 'tbody', 'tr', 'colgroup', 'select'), fc.constantFrom(...SANITIZERS), (html, context, san) => {
+    fc.property(fc.oneof(htmlArbitrary, blockArbitrary), fc.constantFrom('body', 'form', 'td', 'th', 'caption', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup', 'select'), fc.constantFrom(...SANITIZERS), (html, context, san) => {
       const r = roundTrip(html, context, san)
       if (r.plain) {
         plain++

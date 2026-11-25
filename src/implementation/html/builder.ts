@@ -37,6 +37,10 @@ import {
 
 void CDATA_SECTION
 
+/** The list of active formatting elements is indexed by Noah's Ark class from this length, and scanned again at AF_SCAN or below. */
+const AF_INDEX = 24
+const AF_SCAN = 12
+
 // ---- Insertion modes ----
 
 const INITIAL = 0, BEFORE_HTML = 1, BEFORE_HEAD = 2, IN_HEAD = 3, IN_HEAD_NOSCRIPT = 4, AFTER_HEAD = 5, IN_BODY = 6
@@ -56,6 +60,40 @@ const C_HEADING = 6
 const C_RESET = 7
 const C_HTML = 8
 const CHAINS = 9
+
+/** The chains an HTML element with known name `id` is on. */
+function htmlChainMask(id: number): number {
+  const c = G.category(id)
+  let m = 1 << C_HTML
+  if (c & G.SPECIAL) m |= 1 << C_SPECIAL
+  if (c & G.SCOPE) m |= 1 << C_SCOPE
+  if (id === G.OL || id === G.UL) m |= 1 << C_LIST
+  if (id === G.BUTTON) m |= 1 << C_BUTTON
+  if (c & G.TABLE_SCOPE) m |= 1 << C_TABLE
+  if (c & G.LI_STOP) m |= 1 << C_LI_STOP
+  if (c & G.HEADING) m |= 1 << C_HEADING
+  if (c & G.RESET) m |= 1 << C_RESET
+  return m
+}
+const HTML_CHAINS = new Uint16Array(G.KNOWN_TAGS)
+for (let id = 0; id < G.KNOWN_TAGS; id++) HTML_CHAINS[id] = htmlChainMask(id)
+
+/** The chains an element with namespace `ns` and name `id` is on. */
+function chainMask(ns: number, id: number): number {
+  if (ns === NS_HTML) return id < G.KNOWN_TAGS ? HTML_CHAINS[id]! : htmlChainMask(id)
+  return foreignChainMask(ns, id)
+}
+
+function foreignChainMask(ns: number, id: number): number {
+  const boundary =
+    ns === NS_MATH
+      ? id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT || id === G.ANNOTATION_XML
+      : id === G.FOREIGNOBJECT || id === G.DESC || id === G.TITLE
+  return boundary ? (1 << C_SPECIAL) | (1 << C_SCOPE) | (1 << C_LI_STOP) : 0
+}
+/** A stack deeper than this indexes its positions (PosMap); one back at ST_UNINDEX or shallower is scanned again. */
+const ST_INDEX = 32
+const ST_UNINDEX = 8
 
 // foreign() results.
 const DONE = 0
@@ -81,6 +119,9 @@ export interface ParserSanitizer {
   finish?(t: Tree, n: number): void
 }
 
+/** A doctype's quirks mode: 0 no quirks, 1 quirks, 2 limited quirks (§13.2.6.4.1). */
+export type QuirksOf = (name: string | null, forceQuirks: boolean, publicId: string | null, systemId: string | null) => number
+
 export interface ParseOptions {
   scripting: boolean
   sanitizer?: ParserSanitizer | null
@@ -90,31 +131,6 @@ export interface ParseOptions {
 
 const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0c || c === 0x0d
 
-const QUIRKS_PUBLIC_PREFIXES = [
-  '+//silmaril//dtd html pro v0r11 19970101//', '-//as//dtd html 3.0 aswedit + extensions//',
-  '-//advasoft ltd//dtd html 3.0 aswedit + extensions//', '-//ietf//dtd html 2.0 level 1//',
-  '-//ietf//dtd html 2.0 level 2//', '-//ietf//dtd html 2.0 strict level 1//', '-//ietf//dtd html 2.0 strict level 2//',
-  '-//ietf//dtd html 2.0 strict//', '-//ietf//dtd html 2.0//', '-//ietf//dtd html 2.1e//', '-//ietf//dtd html 3.0//',
-  '-//ietf//dtd html 3.2 final//', '-//ietf//dtd html 3.2//', '-//ietf//dtd html 3//', '-//ietf//dtd html level 0//',
-  '-//ietf//dtd html level 1//', '-//ietf//dtd html level 2//', '-//ietf//dtd html level 3//',
-  '-//ietf//dtd html strict level 0//', '-//ietf//dtd html strict level 1//', '-//ietf//dtd html strict level 2//',
-  '-//ietf//dtd html strict level 3//', '-//ietf//dtd html strict//', '-//ietf//dtd html//',
-  '-//metrius//dtd metrius presentational//', '-//microsoft//dtd internet explorer 2.0 html strict//',
-  '-//microsoft//dtd internet explorer 2.0 html//', '-//microsoft//dtd internet explorer 2.0 tables//',
-  '-//microsoft//dtd internet explorer 3.0 html strict//', '-//microsoft//dtd internet explorer 3.0 html//',
-  '-//microsoft//dtd internet explorer 3.0 tables//', '-//netscape comm. corp.//dtd html//',
-  '-//netscape comm. corp.//dtd strict html//', "-//o'reilly and associates//dtd html 2.0//",
-  "-//o'reilly and associates//dtd html extended 1.0//", "-//o'reilly and associates//dtd html extended relaxed 1.0//",
-  '-//sq//dtd html 2.0 hotmetal + extensions//',
-  '-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//',
-  '-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//', '-//spyglass//dtd html 2.0 extended//',
-  '-//sun microsystems corp.//dtd hotjava html//', '-//sun microsystems corp.//dtd hotjava strict html//',
-  '-//w3c//dtd html 3 1995-03-24//', '-//w3c//dtd html 3.2 draft//', '-//w3c//dtd html 3.2 final//',
-  '-//w3c//dtd html 3.2//', '-//w3c//dtd html 3.2s draft//', '-//w3c//dtd html 4.0 frameset//',
-  '-//w3c//dtd html 4.0 transitional//', '-//w3c//dtd html experimental 19960712//',
-  '-//w3c//dtd html experimental 970421//', '-//w3c//dtd w3 html//', '-//w3o//dtd w3 html 3.0//',
-  '-//webtechs//dtd mozilla html 2.0//', '-//webtechs//dtd mozilla html//',
-]
 
 /** Foreign attribute adjustments by token name: ADJUSTED_ATTRS index + 1. */
 const ADJ_BY_NAME = new Map(ADJUSTED_ATTRS.map((a, i) => [a[0], i + 1]))
@@ -167,8 +183,12 @@ export class TreeBuilder {
   private chainTop = new Int32Array(CHAINS)
   /** The topmost stack position per element key (-1: none). */
   private keyTop = new Int32Array(1024).fill(-1)
-  /** Stack position + 1 per node (0: not on the stack). */
+  /**
+   * Stack position + 1 per node (0: not on the stack), only while `stIndexed`:
+   * a stack of at most ST_INDEX entries is scanned instead (docs/DESIGN.md, "The stack of open elements").
+   */
   private readonly stPos = new PosMap()
+  private stIndexed = false
 
   // The list of active formatting elements (node 0: a marker).
   private afNode = new Int32Array(32)
@@ -179,8 +199,12 @@ export class TreeBuilder {
   private afMarkerBelow = new Int32Array(32)
   private afLen = 0
   private afKeyTop = new Int32Array(1024).fill(-1)
-  /** Noah's Ark classes hashed (seeded) into buckets: the topmost list position per bucket (-1: none). */
+  /**
+   * Noah's Ark classes hashed (seeded) into buckets: the topmost list position per bucket (-1: none).
+   * Only while `afIndexed`: a short list is scanned instead, and its classes are not computed.
+   */
   private afBucket = new Int32Array(64).fill(-1)
+  private afIndexed = false
   private lastMarker = -1
   /** List position + 1 per node (0: not in the list). */
   private readonly afPos = new PosMap()
@@ -193,6 +217,8 @@ export class TreeBuilder {
   private pendE: number[] = []
   private pendFlags: number[] = []
   private pendCount = 0
+  /** The most pending runs since the last release (the entries release() clears). */
+  private pendMax = 0
   private pendNonWs = false
 
   private mode = INITIAL
@@ -208,6 +234,7 @@ export class TreeBuilder {
   private skipLF = false
   private stopped = false
   private quirks = 0
+  private quirksOf: QuirksOf | null = null
 
   private san: ParserSanitizer | null = null
   /** The insertion target redirection map: replaced element → [parent, reference child]. */
@@ -262,8 +289,14 @@ export class TreeBuilder {
 
   // ---- Entry points ----
 
-  parseDocument(html: string, opts: ParseOptions): Tree {
+  /**
+   * A document (only the parser interface parses one). `quirksOf` is the
+   * doctype's quirks mode (../html.observe.ts), passed in so that its tables stay
+   * out of the product's bundle.
+   */
+  parseDocument(html: string, opts: ParseOptions, quirksOf: QuirksOf): Tree {
     this.begin(html, opts)
+    this.quirksOf = quirksOf
     const t = this.tree
     t.root = t.alloc(DOCUMENT, 0, 0)
     this.run()
@@ -306,7 +339,8 @@ export class TreeBuilder {
   release(): void {
     this.san = null
     if (this.pendSrc.length > 4096) this.pendSrc.length = 0
-    else this.pendSrc.fill('')
+    else if (this.pendMax > 0) this.pendSrc.fill('', 0, this.pendMax)
+    this.pendMax = 0
     this.tree.release()
     this.tok.reset('')
     if (this.stNode.length > 4096) this.allocStack(64)
@@ -315,6 +349,7 @@ export class TreeBuilder {
     if (this.keyTop.length > 1 << 16) this.keyTop = new Int32Array(1024).fill(-1)
     if (this.afKeyTop.length > 1 << 16) this.afKeyTop = new Int32Array(1024).fill(-1)
     this.stPos.clear()
+    this.stIndexed = false
     this.afPos.clear()
     if (this.scratch0.length > 4096) this.scratch0 = new Int32Array(64)
     if (this.scratch1.length > 4096) this.scratch1 = new Int32Array(64)
@@ -360,20 +395,22 @@ export class TreeBuilder {
     // Stack and list entries of the last parse: clear their per-key tops.
     for (let i = 0; i < this.stLen; i++) {
       this.keyTop[this.stKey[i]!] = -1
-      this.stPos.delete(this.stNode[i]!)
+      if (this.stIndexed) this.stPos.delete(this.stNode[i]!)
     }
+    this.stIndexed = false
     for (let i = 0; i < this.afLen; i++) {
       const n = this.afNode[i]!
       if (n === 0) continue
       this.afKeyTop[this.afKey[i]!] = -1
-      this.afBucket[mix(this.afClass[i]!) & (this.afBucket.length - 1)] = -1
       this.afPos.delete(n)
     }
+    // The buckets are cleared when an index is next built.
+    this.afIndexed = false
     this.stLen = 0
     this.afLen = 0
     this.chainTop.fill(-1)
     this.lastMarker = -1
-    this.tmodes.length = 0
+    if (this.tmodes.length !== 0) this.tmodes.length = 0
     this.pendCount = 0
     this.mode = INITIAL
     this.origMode = INITIAL
@@ -589,6 +626,7 @@ export class TreeBuilder {
           if (!isNull) {
             if (!this.pendNonWs && this.wsPrefix() < this.ce - this.cs) this.pendNonWs = true
             const k = this.pendCount++
+            if (k >= this.pendMax) this.pendMax = k + 1
             this.pendSrc[k] = this.src
             // A canonical reference's run is its one decoded unit; its source range is kept instead.
             this.pendS[k] = this.rawRef ? this.rawS : this.cs
@@ -687,31 +725,9 @@ export class TreeBuilder {
     return id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT
   }
 
-  /** The chains an element with namespace `ns` and name `id` is on. */
-  private chainMask(ns: number, id: number): number {
-    if (ns === NS_HTML) {
-      const c = G.category(id)
-      let m = 1 << C_HTML
-      if (c & G.SPECIAL) m |= 1 << C_SPECIAL
-      if (c & G.SCOPE) m |= 1 << C_SCOPE
-      if (id === G.OL || id === G.UL) m |= 1 << C_LIST
-      if (id === G.BUTTON) m |= 1 << C_BUTTON
-      if (c & G.TABLE_SCOPE) m |= 1 << C_TABLE
-      if (c & G.LI_STOP) m |= 1 << C_LI_STOP
-      if (c & G.HEADING) m |= 1 << C_HEADING
-      if (c & G.RESET) m |= 1 << C_RESET
-      return m
-    }
-    const boundary =
-      ns === NS_MATH
-        ? id === G.MI || id === G.MO || id === G.MN || id === G.MS || id === G.MTEXT || id === G.ANNOTATION_XML
-        : id === G.FOREIGNOBJECT || id === G.DESC || id === G.TITLE
-    return boundary ? (1 << C_SPECIAL) | (1 << C_SCOPE) | (1 << C_LI_STOP) : 0
-  }
-
   private isSpecial(n: number): boolean {
     const t = this.tree
-    return (this.chainMask(t.ns(n), t.id(n)) & (1 << C_SPECIAL)) !== 0
+    return (chainMask(t.ns(n), t.id(n)) & (1 << C_SPECIAL)) !== 0
   }
 
   // ---- The stack of open elements ----
@@ -720,7 +736,7 @@ export class TreeBuilder {
     if (pos >= this.stNode.length) this.growStack(pos + 1)
     const t = this.tree
     const key = t.key(n)
-    const mask = this.chainMask(key & 3, key >>> 2)
+    const mask = chainMask(key & 3, key >>> 2)
     if (pos < this.ancValid) this.ancValid = pos
     this.stNode[pos] = n
     this.stKey[pos] = key
@@ -729,13 +745,19 @@ export class TreeBuilder {
     this.stKeyBelow[pos] = this.keyTop[key]!
     this.keyTop[key] = pos
     const o = pos * CHAINS
-    for (let c = 0; c < CHAINS; c++) {
-      if (mask & (1 << c)) {
-        this.stChainBelow[o + c] = this.chainTop[c]!
-        this.chainTop[c] = pos
-      }
+    for (let m = mask; m !== 0; m &= m - 1) {
+      const c = 31 - Math.clz32(m & -m)
+      this.stChainBelow[o + c] = this.chainTop[c]!
+      this.chainTop[c] = pos
     }
-    this.stPos.set(n, pos + 1)
+    if (this.stIndexed) this.stPos.set(n, pos + 1)
+    else if (pos >= ST_INDEX) this.indexStack(pos)
+  }
+
+  /** Builds the stack position index, for positions 0 to `top`. */
+  private indexStack(top: number): void {
+    for (let i = 0; i <= top; i++) this.stPos.set(this.stNode[i]!, i + 1)
+    this.stIndexed = true
   }
 
   private unlink(pos: number): void {
@@ -743,8 +765,18 @@ export class TreeBuilder {
     const mask = this.stMask[pos]!
     this.keyTop[this.stKey[pos]!] = this.stKeyBelow[pos]!
     const o = pos * CHAINS
-    for (let c = 0; c < CHAINS; c++) if (mask & (1 << c)) this.chainTop[c] = this.stChainBelow[o + c]!
-    this.stPos.delete(this.stNode[pos]!)
+    for (let m = mask; m !== 0; m &= m - 1) {
+      const c = 31 - Math.clz32(m & -m)
+      this.chainTop[c] = this.stChainBelow[o + c]!
+    }
+    if (this.stIndexed) {
+      this.stPos.delete(this.stNode[pos]!)
+      if (pos <= ST_UNINDEX) {
+        // Short again: scanned (hysteresis, so pushes and pops near one depth don't rebuild the index).
+        for (let i = 0; i < pos; i++) this.stPos.delete(this.stNode[i]!)
+        this.stIndexed = false
+      }
+    }
   }
 
   private growStack(n: number): void {
@@ -776,12 +808,16 @@ export class TreeBuilder {
   }
 
   private onStack(n: number): boolean {
-    return this.stPos.get(n) !== 0
+    return this.stackPos(n) >= 0
   }
 
   /** The element's stack position, or -1. */
   private stackPos(n: number): number {
-    return this.stPos.get(n) - 1
+    if (this.stIndexed) return this.stPos.get(n) - 1
+    const st = this.stNode
+    let i = this.stLen - 1
+    while (i >= 0 && st[i] !== n) i--
+    return i
   }
 
   /** Scratch space `which` (0 or 1) for at least `k` entries, reused. */
@@ -976,10 +1012,12 @@ export class TreeBuilder {
     this.afKeyBelow[pos] = this.afKeyTop[key]!
     this.afKeyTop[key] = pos
     this.afClass[pos] = cls
-    if (pos >= this.afBucket.length) this.rehashClasses(pos)
-    const b = mix(cls) & (this.afBucket.length - 1)
-    this.afClassBelow[pos] = this.afBucket[b]!
-    this.afBucket[b] = pos
+    if (this.afIndexed) {
+      if (pos >= this.afBucket.length) this.rehashClasses(pos)
+      const b = mix(cls) & (this.afBucket.length - 1)
+      this.afClassBelow[pos] = this.afBucket[b]!
+      this.afBucket[b] = pos
+    }
     this.afPos.set(n, pos + 1)
   }
 
@@ -990,7 +1028,7 @@ export class TreeBuilder {
       return
     }
     this.afKeyTop[this.afKey[pos]!] = this.afKeyBelow[pos]!
-    this.afBucket[mix(this.afClass[pos]!) & (this.afBucket.length - 1)] = this.afClassBelow[pos]!
+    if (this.afIndexed) this.afBucket[mix(this.afClass[pos]!) & (this.afBucket.length - 1)] = this.afClassBelow[pos]!
     this.afPos.delete(n)
   }
 
@@ -1094,6 +1132,23 @@ export class TreeBuilder {
 
   /** Pushes onto the list of active formatting elements, with the Noah's Ark clause. */
   private pushFormatting(n: number): void {
+    // A short list is scanned; a long one is indexed by class. The two
+    // thresholds apart, an index is built at most once per AF_INDEX - AF_SCAN
+    // pushes, so building costs O(1) per push.
+    if (this.afIndexed ? this.afLen <= AF_SCAN : this.afLen < AF_INDEX) {
+      this.afIndexed = false
+      const key = this.tree.key(n)
+      let same = 0
+      for (let p = this.afLen - 1; p > this.lastMarker; p--) {
+        if (this.afKey[p] === key && this.sameElement(this.afNode[p]!, n) && ++same === 3) {
+          this.removeFromListAt(p)
+          break
+        }
+      }
+      this.afLink(this.afLen++, n, 0)
+      return
+    }
+    if (!this.afIndexed) this.indexClasses()
     const cls = this.classOf(n)
     let p = this.afBucket[mix(cls) & (this.afBucket.length - 1)]!
     let same = 0
@@ -1105,6 +1160,24 @@ export class TreeBuilder {
       p = this.afClassBelow[p]!
     }
     this.afLink(this.afLen++, n, cls)
+  }
+
+  /** Computes the classes of the list's elements and builds their buckets. */
+  private indexClasses(): void {
+    let len = this.afBucket.length
+    while (len <= this.afLen) len *= 2
+    if (len === this.afBucket.length) this.afBucket.fill(-1)
+    else this.afBucket = new Int32Array(len).fill(-1)
+    const mask = len - 1
+    for (let pos = 0; pos < this.afLen; pos++) {
+      const n = this.afNode[pos]!
+      if (n === 0) continue
+      const cls = (this.afClass[pos] = this.classOf(n))
+      const b = mix(cls) & mask
+      this.afClassBelow[pos] = this.afBucket[b]!
+      this.afBucket[b] = pos
+    }
+    this.afIndexed = true
   }
 
   /** Same tag name, namespace and (parsed) attributes. */
@@ -1143,7 +1216,7 @@ export class TreeBuilder {
     const len = this.afLen
     if (len === 0) return
     const last = this.afNode[len - 1]!
-    if (last === 0 || this.onStack(last)) return
+    if (last === 0 || last === this.stNode[this.stLen - 1] || this.onStack(last)) return
     let i = len - 1
     while (i > 0) {
       const e = this.afNode[i - 1]!
@@ -1170,18 +1243,30 @@ export class TreeBuilder {
   /** Replaces the stack entry at `pos` with `n` (same key). */
   private replaceInStack(pos: number, n: number): void {
     if (pos < this.ancValid) this.ancValid = pos
-    this.stPos.delete(this.stNode[pos]!)
+    if (this.stIndexed) {
+      this.stPos.delete(this.stNode[pos]!)
+      this.stPos.set(n, pos + 1)
+    }
     this.stNode[pos] = n
-    this.stPos.set(n, pos + 1)
   }
 
   /** The adoption agency algorithm for an end tag named `subject`; false: run "any other end tag" instead. */
   private adoptionAgency(subject: number): boolean {
     const t = this.tree
     const cur = this.current()
-    if (t.is(cur, subject) && this.listPos(cur) < 0) {
-      this.pop()
-      return true
+    if (t.is(cur, subject)) {
+      // The formatting element is the current node and the list's last entry: the
+      // steps below pop it and remove it from the list (there is no furthest block).
+      const last = this.afLen - 1
+      if (last >= 0 && this.afNode[last] === cur) {
+        this.pop()
+        this.removeFromListAt(last)
+        return true
+      }
+      if (this.listPos(cur) < 0) {
+        this.pop()
+        return true
+      }
     }
     for (let outer = 0; outer < 8; outer++) {
       const fi = this.lastFormatting(subject)
@@ -1404,15 +1489,17 @@ export class TreeBuilder {
     if (ns === NS_HTML) {
       if (id === G.TEMPLATE) t.alloc(FRAGMENT, 0, 0)
       else if (id === G.OPTION && count > 0 && this.tokenAttr('selected')) t.setFlag(n, F_SELECTED)
-    } else if (ns === NS_MATH && id === G.ANNOTATION_XML && count > 0) {
-      const enc = this.tokenAttrValue('encoding')
-      if (enc !== null) {
-        const e = enc.toLowerCase()
-        if (e === 'text/html' || e === 'application/xhtml+xml') t.setFlag(n, F_HTML_IP)
-      }
-    }
+    } else if (ns === NS_MATH && id === G.ANNOTATION_XML && count > 0) this.annotationEncoding(n)
     if (this.san !== null) this.sanitizeNew(n)
     return n
+  }
+
+  /** Flags annotation-xml `n` as an HTML integration point when its token's encoding says so. */
+  private annotationEncoding(n: number): void {
+    const enc = this.tokenAttrValue('encoding')
+    if (enc === null) return
+    const e = enc.toLowerCase()
+    if (e === 'text/html' || e === 'application/xhtml+xml') this.tree.setFlag(n, F_HTML_IP)
   }
 
   /** An HTML element named `id` with no attributes (as for a start tag the spec makes up). */
@@ -1515,14 +1602,15 @@ export class TreeBuilder {
 
   /** Inserts a new node `n` into `parent` before `ref` (0: at the end). */
   private attach(parent: number, n: number, ref: number): void {
-    const t = this.tree
-    if (ref === 0) {
-      // An open element that stops being its parent's last child invalidates ancestry().
-      const last = t.lastChild(parent)
-      const pos = last !== 0 ? this.stackPos(last) : -1
-      if (pos >= 0 && pos < this.ancValid) this.ancValid = pos
-    }
-    t.insertBefore(parent, n, ref)
+    if (ref === 0 && this.ancValid > 0) this.lastChildChanges(parent)
+    this.tree.insertBefore(parent, n, ref)
+  }
+
+  /** An open element that stops being its parent's last child invalidates ancestry(). */
+  private lastChildChanges(parent: number): void {
+    const last = this.tree.lastChild(parent)
+    const pos = last !== 0 ? this.stackPos(last) : -1
+    if (pos >= 0 && pos < this.ancValid) this.ancValid = pos
   }
 
   /** Inserts element `n` at the appropriate place and pushes it. */
@@ -2001,34 +2089,14 @@ export class TreeBuilder {
     if (k === PI) return this.insertPI(t.root), false
     if (k === DOCTYPE) {
       this.insertDoctype()
-      if (this.doctypeIsQuirks()) this.quirks = 1
-      else if (this.doctypeIsLimitedQuirks()) this.quirks = 2
+      const tok = this.tok
+      this.quirks = this.quirksOf!(tok.doctypeName, tok.forceQuirks, tok.publicId, tok.systemId)
       this.mode = BEFORE_HTML
       return false
     }
     this.quirks = 1
     this.mode = BEFORE_HTML
     return true
-  }
-
-  private doctypeIsQuirks(): boolean {
-    const tok = this.tok
-    if (tok.forceQuirks || tok.doctypeName !== 'html') return true
-    const pub = tok.publicId?.toLowerCase()
-    const sys = tok.systemId?.toLowerCase()
-    if (pub === '-//w3o//dtd w3 html strict 3.0//en//' || pub === '-/w3c/dtd html 4.0 transitional/en' || pub === 'html') return true
-    if (sys === 'http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd') return true
-    if (pub === undefined) return false
-    for (const p of QUIRKS_PUBLIC_PREFIXES) if (pub.startsWith(p)) return true
-    return sys === undefined && (pub.startsWith('-//w3c//dtd html 4.01 frameset//') || pub.startsWith('-//w3c//dtd html 4.01 transitional//'))
-  }
-
-  private doctypeIsLimitedQuirks(): boolean {
-    const tok = this.tok
-    const pub = tok.publicId?.toLowerCase()
-    if (pub === undefined) return false
-    if (pub.startsWith('-//w3c//dtd xhtml 1.0 frameset//') || pub.startsWith('-//w3c//dtd xhtml 1.0 transitional//')) return true
-    return tok.systemId !== null && (pub.startsWith('-//w3c//dtd html 4.01 frameset//') || pub.startsWith('-//w3c//dtd html 4.01 transitional//'))
   }
 
   private beforeHtml(k: number): boolean {

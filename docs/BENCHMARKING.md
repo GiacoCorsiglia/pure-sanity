@@ -315,7 +315,7 @@ runs the same way locally; the workflow only sets up Node and pnpm, caches
 | Job | When | Runs |
 |---|---|---|
 | `gates` | Every pull request and push to `main` | `pnpm build`, `pnpm bench --check` |
-| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved in alternating order (ABBA), in one process, 3 repeats; a table of every case that changed by more than 5%, and those slower in at least 4 of every 5 repeats, goes to the job summary. Cases that throw on either side are left out and listed. Never fails |
+| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved in alternating order (ABBA), in one process, 3 repeats; a table of every case that changed by more than 5%, and those slower in at least 4 of every 5 repeats, goes to the job summary. Cases that throw on either side are left out and listed. It then runs the speed gate (decided on PR #31): the proof of concept against itself, which must pass, and head against the proof of concept, 5 repeats, against `bench/speed-reference.json` (each case's highest ratio over four CI runs at the end of M6, and a 1.4× ceiling): a case blocks when, in at least 4 of the 5 repeats, it is more than 5% slower than its recorded ratio or past the ceiling (`bench/diff.ts --reference … --check`). A case not in the file has ratio 1. A sample of only a few calls (the 1 MB cases) starts with a full GC, and both sides get the same call count. The head-vs-base comparison never fails |
 | `bench-nightly` | Nightly | `pnpm bench:compare` and the full memory report, uploaded as an artifact |
 | `bench-reference` | `workflow_dispatch` | `pnpm bench --check --update-baseline` on CI's machine, and `pnpm bench:impl`; uploads the reference files and results as an artifact, to commit by hand |
 
@@ -347,7 +347,13 @@ The plan is [`REWRITE.md`](REWRITE.md). For the benchmarks:
    `pnpm bench:diff --base poc --repeats 5`, run by the overlay job: a
    case is slower when its median is more than 5% slower in at least 4 of
    the 5 repeats (`--base poc` resolves to that commit). `--base poc`
-   against a `poc` checkout must report no case first.
+   against a `poc` checkout must report no case first. At M6 the rewrite
+   was faster on 28 of 58 cases and 1.07–1.37× on the rest; the bar was
+   then set (PR #31) to no regression from those ratios, recorded in
+   `bench/speed-reference.json`, under a 1.4× ceiling. That same-runner
+   gate replaces the calibrated speed scores of the `gates` job, which
+   stay report-only: across CI machines they moved by up to 3× between
+   runs, more than their 2× limit.
 4. The rewrite must pass the same gates. When it lands, its references
    are re-measured in the same pull request, with the before and after in
    its description. Memory is judged by the absolute gates only, and

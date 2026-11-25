@@ -380,19 +380,24 @@ let wClosers = new Uint16Array(64)
 function canonical(v: Values, from: number, to: number): void {
   prev = K_NONE
   let top = 0
+  // The last thing written is a whitespace token's space.
+  let space = false
   for (let i = from; ; i++) {
     while (top > 0 && i >= wCloses[top - 1]!) {
       w.c(wClosers[--top]!)
       prev = K_NONE
+      space = false
     }
     if (i >= to) break
     const t = v.type(i)
+    space = space && t === T.WHITESPACE
     switch (t) {
       case T.WHITESPACE:
-        // Top-level whitespace at either end is dropped; elsewhere a run is one space.
-        if (top === 0 && (i === from || i === to - 1)) break
+        // Top-level whitespace at either end is dropped; elsewhere a run (two tokens where a comment split it) is one space.
+        if ((top === 0 && (i === from || i === to - 1)) || space) break
         w.c(0x20)
         prev = K_NONE
+        space = true
         break
       case T.IDENT:
         sep(K_IDENT)

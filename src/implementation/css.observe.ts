@@ -23,8 +23,15 @@ function list(v: Values, from: number, to: number, out: CssJson[] = []): CssJson
   return out
 }
 
+/**
+ * Number() of the representation is CSS Syntax's "convert a string to a
+ * number", correctly rounded. The interface's values survive JSON, so -0 is
+ * 0 and a value past the double range is the largest finite one.
+ */
 function numeric(v: Values, i: number, kind: string): CssJson[] {
-  return [kind, v.value(i), v.nums[i]!, v.flags(i) & V_INTEGER ? 'integer' : 'number']
+  const n = Number(v.value(i))
+  const value = n === Infinity ? Number.MAX_VALUE : n === -Infinity ? -Number.MAX_VALUE : n || 0
+  return [kind, v.value(i), value, v.flags(i) & V_INTEGER ? 'integer' : 'number']
 }
 
 function one(v: Values, i: number): CssJson {

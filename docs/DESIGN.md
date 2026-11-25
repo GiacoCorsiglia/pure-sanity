@@ -250,7 +250,11 @@ key chain (foreign elements are pushed under their lowercased name's
 key as well). Push and pop are O(1) per chain an element belongs to
 (at most four). Removing from the middle (the adoption agency) shifts
 the entries above and relinks their chains: O(D − position), which is
-R9, ungated.
+R9, ungated. An element's stack position (for the adoption agency and
+reconstructing formatting) is a scan from the top while the stack holds
+at most 32 entries, and a `PosMap` lookup once it is deeper; the map is
+built when the stack passes 32 and dropped when it is back to 8, so
+each build is paid for by the pushes before it.
 
 **List of active formatting elements** (D2). An array of entries
 (element node, key, the Noah's Ark class, or a marker), with per-key
@@ -444,22 +448,39 @@ What is emitted is decided once, by one walk over the sanitized tree
 comparison consume: SPEC's dropping rules (namespaces, text-only
 elements, raw text that could end early, comments that wouldn't tokenize
 back, the select rule, depth) can't disagree between what is written and
-what is checked. The comparison walks the reparsed tree in step with the
-emitted one, matching text runs against the reparsed text nodes in
-place.
+what is checked. The serializer records the walk (each emitted node and
+each end, in an `Int32Array` of up to 2¹⁶ entries, kept between
+calls), and the comparison replays that record rather than walking
+again; past the cap it walks again. It walks the reparsed tree in step
+with the emitted one, matching text runs against the reparsed text nodes
+in place.
 
 The round-trip check is skipped when the serializer's "plain" flag
 (FINDINGS §7) proves it can't fail; otherwise the output is reparsed and
 compared range by range without building strings. The flag is computed
-while writing: the context parses as "in body", and every emitted element
-is HTML and a plain insertion there, from the "in body" start tag group
-and a few bits of state per open element (a `p` in button scope, an `li`
-or `dd`/`dt` the list steps would reach, an `a`, `nobr`, `button` or
-`form` ancestor, a heading parent, and a `pre`/`listing` whose next token
-would be a dropped LF). Block structure, lists, headings, links,
-formatting and a `title` in body are plain; tables, selects, templates,
-raw text and foreign content are not. `serializer.test.ts` checks the
-flag's soundness on random and sanitizer-shaped trees.
+while writing, from a few bits of state per open element: what its
+children are (flow content, a table's parts, or foreign content), and in
+flow content a `p` in button scope, an `li` or `dd`/`dt` the list steps
+would reach, an `a`, `nobr`, `button` or `form` ancestor, a heading
+parent, and a `pre`/`listing`/`textarea` whose next token would be a
+dropped LF. In flow content an element is plain when its "in body" start
+tag group inserts it where it is and closes nothing given that state:
+block structure, lists, headings, links, formatting, `title`,
+`textarea`, the raw text elements, the void head elements, `select`,
+`option` and `optgroup` where the select steps pop nothing (a select in
+scope is tracked too, and with one `input` and another `select` are
+not plain), and `svg`, `math` and `table` roots. Among a table's parts
+only each part in its own parent is (a `tr` only in a `tbody`, `thead`
+or `tfoot`, a `col` only in a `colgroup`), with whitespace text only; a
+cell or caption is flow content again, past the scope boundary and the
+formatting marker. In foreign content every emitted element is plain,
+and an integration point's children are flow content again, past a
+special scope boundary but no marker. The context must parse as "in
+body" (a select context too) or as a table part. Templates,
+`selectedcontent` (a reparse fills it from an option), annotation-xml
+and a table's misplaced parts are not plain. `serializer.test.ts` checks
+the flag's soundness on random and sanitizer-shaped trees, in body,
+cell, select and table contexts.
 
 ## Memory
 
@@ -481,7 +502,7 @@ follows the input rather than the output is avoided where it can be:
 What is kept between calls, at most: the tree's node arena up to 3 × 2¹⁸
 `Int32`s (3 MB) and its attribute records up to a sixth of that (at least
 2¹⁶ slots); the shared unit buffer (512 KB); the CSS parser's arrays (16K component
-values, 4K declarations) and the comparison's stacks (64K entries); up to 2048 interned names; and
+values, 4K declarations), the comparison's stacks and the serializer's walk record (64K entries each); up to 2048 interned names; and
 the compiled config's caches of what it decided per unknown name, up to
 1024 names each. A call that grew a buffer past its kept size drops it
 when it ends.

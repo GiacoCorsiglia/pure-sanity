@@ -64,7 +64,7 @@ let builder: TreeBuilder | undefined
 export function parseHtmlDocument(html: string, options: { scripting: boolean }): string {
   builder ??= new TreeBuilder()
   try {
-    return dump(builder.parseDocument(html, { scripting: options.scripting, unbounded: true }))
+    return dump(builder.parseDocument(html, { scripting: options.scripting, unbounded: true }, doctypeQuirks))
   } finally {
     builder.release()
   }
@@ -153,4 +153,49 @@ export function dump(t: Tree, root = t.root): string {
 function text(t: Tree, n: number): string {
   const s = t.dataSrc(n)
   return t.dataRaw(n) ? decodeText(s, t.dataFrom(n), t.dataTo(n)) : s.slice(t.dataFrom(n), t.dataTo(n))
+}
+
+// A doctype's quirks mode (§13.2.6.4.1, "initial"): only a document has
+// one, and only the parser interface parses a document, so the tables are
+// here, out of the product's bundle (./html/builder.ts, parseDocument).
+
+const QUIRKS_PUBLIC_PREFIXES = [
+  '+//silmaril//dtd html pro v0r11 19970101//', '-//as//dtd html 3.0 aswedit + extensions//',
+  '-//advasoft ltd//dtd html 3.0 aswedit + extensions//', '-//ietf//dtd html 2.0 level 1//',
+  '-//ietf//dtd html 2.0 level 2//', '-//ietf//dtd html 2.0 strict level 1//', '-//ietf//dtd html 2.0 strict level 2//',
+  '-//ietf//dtd html 2.0 strict//', '-//ietf//dtd html 2.0//', '-//ietf//dtd html 2.1e//', '-//ietf//dtd html 3.0//',
+  '-//ietf//dtd html 3.2 final//', '-//ietf//dtd html 3.2//', '-//ietf//dtd html 3//', '-//ietf//dtd html level 0//',
+  '-//ietf//dtd html level 1//', '-//ietf//dtd html level 2//', '-//ietf//dtd html level 3//',
+  '-//ietf//dtd html strict level 0//', '-//ietf//dtd html strict level 1//', '-//ietf//dtd html strict level 2//',
+  '-//ietf//dtd html strict level 3//', '-//ietf//dtd html strict//', '-//ietf//dtd html//',
+  '-//metrius//dtd metrius presentational//', '-//microsoft//dtd internet explorer 2.0 html strict//',
+  '-//microsoft//dtd internet explorer 2.0 html//', '-//microsoft//dtd internet explorer 2.0 tables//',
+  '-//microsoft//dtd internet explorer 3.0 html strict//', '-//microsoft//dtd internet explorer 3.0 html//',
+  '-//microsoft//dtd internet explorer 3.0 tables//', '-//netscape comm. corp.//dtd html//',
+  '-//netscape comm. corp.//dtd strict html//', "-//o'reilly and associates//dtd html 2.0//",
+  "-//o'reilly and associates//dtd html extended 1.0//", "-//o'reilly and associates//dtd html extended relaxed 1.0//",
+  '-//sq//dtd html 2.0 hotmetal + extensions//',
+  '-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//',
+  '-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//', '-//spyglass//dtd html 2.0 extended//',
+  '-//sun microsystems corp.//dtd hotjava html//', '-//sun microsystems corp.//dtd hotjava strict html//',
+  '-//w3c//dtd html 3 1995-03-24//', '-//w3c//dtd html 3.2 draft//', '-//w3c//dtd html 3.2 final//',
+  '-//w3c//dtd html 3.2//', '-//w3c//dtd html 3.2s draft//', '-//w3c//dtd html 4.0 frameset//',
+  '-//w3c//dtd html 4.0 transitional//', '-//w3c//dtd html experimental 19960712//',
+  '-//w3c//dtd html experimental 970421//', '-//w3c//dtd w3 html//', '-//w3o//dtd w3 html 3.0//',
+  '-//webtechs//dtd mozilla html 2.0//', '-//webtechs//dtd mozilla html//',
+]
+
+/** The quirks mode of a doctype token: 0 no quirks, 1 quirks, 2 limited quirks. */
+export function doctypeQuirks(name: string | null, forceQuirks: boolean, publicId: string | null, systemId: string | null): number {
+  const pub = publicId?.toLowerCase()
+  const sys = systemId?.toLowerCase()
+  if (forceQuirks || name !== 'html') return 1
+  if (pub === '-//w3o//dtd w3 html strict 3.0//en//' || pub === '-/w3c/dtd html 4.0 transitional/en' || pub === 'html') return 1
+  if (sys === 'http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd') return 1
+  if (pub === undefined) return 0
+  for (const p of QUIRKS_PUBLIC_PREFIXES) if (pub.startsWith(p)) return 1
+  const html401 = pub.startsWith('-//w3c//dtd html 4.01 frameset//') || pub.startsWith('-//w3c//dtd html 4.01 transitional//')
+  if (sys === undefined && html401) return 1
+  if (pub.startsWith('-//w3c//dtd xhtml 1.0 frameset//') || pub.startsWith('-//w3c//dtd xhtml 1.0 transitional//')) return 2
+  return systemId !== null && html401 ? 2 : 0
 }

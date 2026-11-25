@@ -101,9 +101,24 @@ export class CompiledConfig implements ParserSanitizer {
     const ens = t.ns(n)
     const id = t.id(n)
     if (id < t.tagNames.known) {
+      // element(), then attribute() per attribute, then finish(), all ask for the same element.
       const k = ens * t.tagNames.known + id
-      return (this.known[k] ??= this.newElementCache(t.localName(n), ens))
+      if (k === this.lastKey) return this.lastCache!
+      const c = (this.known[k] ??= this.newElementCache(t.localName(n), ens))
+      this.lastKey = k
+      this.lastCache = c
+      return c
     }
+    return this.lookupElement(t, n)
+  }
+
+  // The last known element name asked about (namespace × known + id), and its cache.
+  private lastKey = -1
+  private lastCache: ElementCache | null = null
+
+  /** An element with an interned (unknown) name: by namespace, then name. */
+  private lookupElement(t: Tree, n: number): ElementCache {
+    const ens = t.ns(n)
     const m = this.unknown[ens]!
     const name = t.localName(n)
     let c = m.get(name)

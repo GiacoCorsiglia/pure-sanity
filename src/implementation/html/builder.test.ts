@@ -222,7 +222,7 @@ describe('parser sanitizer', () => {
   test('<html> and <body> attribute merging filters the attributes it adds', () => {
     const san = lists({ dropAttrs: ['onclick'] })
     assert.equal(
-      dump(builder.parseDocument('<body a=1><body b=2 onclick=x a=3>', { scripting: true, sanitizer: san })).split('\n').filter((l) => l.includes('=')).join('\n'),
+      dump(builder.parseDocument('<body a=1><body b=2 onclick=x a=3>', { scripting: true, sanitizer: san }, () => 0)).split('\n').filter((l) => l.includes('=')).join('\n'),
       '|     a="1"\n|     b="2"',
     )
     builder.release()

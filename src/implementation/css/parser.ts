@@ -23,7 +23,6 @@ export const V_EOF = 4
 /** Component values, flat. */
 export class Values {
   data = new Int32Array(64 * STRIDE)
-  nums = new Float64Array(64)
   strs: string[] = []
   count = 0
   input = ''
@@ -33,16 +32,10 @@ export class Values {
     this.input = input
     this.count = 0
     this.strs.length = 0
-    // About one value per 3 code units; kept up to 16k values (640 KB) between calls.
+    // About one value per 3 code units; kept up to 16k values (512 KB) between calls.
     const want = presize ? Math.min(Math.max(64, (input.length / 3) | 0), 1 << 20) : 64
-    if (this.nums.length > 16384 && want <= 16384) {
-      this.data = new Int32Array(64 * STRIDE)
-      this.nums = new Float64Array(64)
-    }
-    if (want > this.nums.length) {
-      this.data = new Int32Array(want * STRIDE)
-      this.nums = new Float64Array(want)
-    }
+    if (this.data.length > 16384 * STRIDE && want <= 16384) this.data = new Int32Array(64 * STRIDE)
+    if (want * STRIDE > this.data.length) this.data = new Int32Array(want * STRIDE)
   }
 
   type(i: number): number {
@@ -139,9 +132,6 @@ export class Values {
     const d = new Int32Array(this.data.length * 2)
     d.set(this.data)
     this.data = d
-    const n = new Float64Array(this.nums.length * 2)
-    n.set(this.nums)
-    this.nums = n
   }
 
   /** Appends the tokenizer's current token. */
@@ -172,7 +162,6 @@ export class Values {
       case NUMBER:
       case PERCENTAGE:
       case DIMENSION:
-        this.nums[i] = tok.num
         if (tok.integer) flags |= V_INTEGER
         if (t === DIMENSION && tok.unitDecoded !== null) d[o + 6] = this.strs.push(tok.unitDecoded) - 1
         break
@@ -201,10 +190,7 @@ export class Values {
     this.input = ''
     this.count = 0
     if (this.strs.length > 0) this.strs.length = 0
-    if (this.nums.length > 16384) {
-      this.data = new Int32Array(64 * STRIDE)
-      this.nums = new Float64Array(64)
-    }
+    if (this.data.length > 16384 * STRIDE) this.data = new Int32Array(64 * STRIDE)
   }
 }
 

@@ -115,6 +115,10 @@ describe('Deviations from the specs > 4. CSS', () => {
     assertStable(css('--X: A', ['--X']) ?? '', '--X: A;')
     assertStable(css('color: red !IMPORTANT', ['color']) ?? '', 'color: red !important;')
     assertStable(css('color: red; width: 1px', ['color', 'width']) ?? '', 'color: red; width: 1px;')
+    // A comment between two whitespace runs leaves two whitespace tokens: still one space.
+    assertStable(css('margin: 1px /**/ 2px', ['margin']) ?? '', 'margin: 1px 2px;')
+    assertStable(css('width: calc( /**/ 1px)', ['width']) ?? '', 'width: calc( 1px);')
+    assertStable(css('--a: {x /**/ y}', ['--a']) ?? '', '--a: {x y};')
   })
 
   test('invariants: the output parses to the same declarations, and filters to itself', () => {

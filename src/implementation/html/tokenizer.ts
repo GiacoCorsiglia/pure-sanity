@@ -61,6 +61,12 @@ function asciiCaseless(s: string, p: number, word: string): boolean {
 const isAlpha = (c: number): boolean => (c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a
 const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0c || c === 0x0d
 
+/** Units below 0x3f a quoted value's scan stops at: its quote, and those that make it not canonical (or may start a reference). */
+const VALUE_STOP_DQ = new Uint8Array(0x3f)
+for (const c of [0x26, 0, 0x0d, 0x3c, 0x3e, 0x22]) VALUE_STOP_DQ[c] = 1
+const VALUE_STOP_SQ = VALUE_STOP_DQ.slice()
+VALUE_STOP_SQ[0x27] = 1
+
 export class Tokenizer {
   /**
    * The input, not preprocessed: a CR, or a CRLF, is an LF wherever it is
@@ -184,7 +190,7 @@ export class Tokenizer {
     // A flood of attributes grew these; drop them.
     if (this.attrs.length > 4096 * ATTR_STRIDE) this.attrs = new Int32Array(16 * ATTR_STRIDE)
     if (this.seen.length > 65536) this.seen = new Int32Array(256)
-    this.attrValues.length = 0
+    if (this.attrValues.length !== 0) this.attrValues.length = 0
     this.attrValueCount = 0
   }
 
@@ -270,11 +276,12 @@ export class Tokenizer {
           if (t !== 0) return t
           // "</" and any letters are text; go on scanning after them.
         }
-        let q = p + 1
-        while (q < len) {
-          const d = s.charCodeAt(q)
-          if (d === 0x3c || d === 0 || (d === 0x26 && rc)) break
-          q++
+        let q = this.lt(p + 1)
+        const z = this.nul0(p + 1)
+        if (z < q) q = z
+        if (rc) {
+          const a = this.amp(p + 1)
+          if (a < q) q = a
         }
         this.pos = q
         return this.chars(p, q)
@@ -639,23 +646,21 @@ export class Tokenizer {
           if (close < 0) return this.eof()
           // Verbatim unless an "&", U+0000 or CR comes before the quote.
           if (this.amp(p) > close && this.nul0(p) > close && this.crAt(p) > close) p = close
+          const stop = quote === 0x22 ? VALUE_STOP_DQ : VALUE_STOP_SQ
           for (;;) {
-            c = s.charCodeAt(p)
+            while ((c = s.charCodeAt(p)) > 0x3e ? c !== 0xa0 : stop[c] === 0) p++
             if (c === quote) break
-            let ref = false
             if (c === 0x26) {
-              matchReference(s, p, true, this.ref)
-              if (this.ref.end >= 0) {
-                const k = canonicalRef(s, p, true)
-                if (k !== 0 && k === this.ref.end - p) {
-                  raw = true
-                  p += k
-                  continue
-                }
-                ref = true
+              // A canonical reference is one matchReference reads whole (its
+              // name ends in ";"); any other "&" makes the value REFS_VALUE.
+              const k = canonicalRef(s, p, true)
+              if (k !== 0) {
+                raw = true
+                p += k
+                continue
               }
             }
-            if (ref || c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22) {
+            if (c === 0x26 || c === 0 || c === 0x0d || c === 0x3c || c === 0x3e || c === 0xa0 || c === 0x22) {
               // Not canonical: the value needs no string, it is read through its
               // references when used (REFS_VALUE), with U+0000 and CR as decodeAttr reads them.
               canon = false
@@ -684,15 +689,15 @@ export class Tokenizer {
             c = s.charCodeAt(p)
             if (isWs(c) || c === 0x3e) break
             if (c === 0x26) {
+              const k = canon ? canonicalRef(s, p, true) : 0
+              if (k !== 0) {
+                raw = true
+                p += k
+                continue
+              }
               matchReference(s, p, true, this.ref)
               if (this.ref.end >= 0) {
                 if (canon) {
-                  const k = canonicalRef(s, p, true)
-                  if (k !== 0 && k === this.ref.end - p) {
-                    raw = true
-                    p += k
-                    continue
-                  }
                   canon = false
                   if (raw) {
                     decoded = decodeRaw(s, seg, p)
@@ -728,22 +733,12 @@ export class Tokenizer {
 
   /** `kind`, with no `decoded`: 0 (verbatim), RAW_VALUE or REFS_VALUE. */
   private addAttr(id: number, vStart: number, vEnd: number, decoded: string | null, kind: number, stamp: number): void {
-    if (id >= this.seen.length) {
-      let n = this.seen.length * 2
-      while (n <= id) n *= 2
-      const g = new Int32Array(n)
-      g.set(this.seen)
-      this.seen = g
-    }
+    if (id >= this.seen.length) this.growSeen(id)
     // A duplicate is dropped: the first wins.
     if (this.seen[id] === stamp) return
     this.seen[id] = stamp
     const o = this.attrCount * ATTR_STRIDE
-    if (o + ATTR_STRIDE > this.attrs.length) {
-      const g = new Int32Array(this.attrs.length * 2)
-      g.set(this.attrs)
-      this.attrs = g
-    }
+    if (o + ATTR_STRIDE > this.attrs.length) this.growAttrs()
     this.attrs[o] = id
     this.attrs[o + 1] = vStart
     this.attrs[o + 2] = vEnd
@@ -753,6 +748,20 @@ export class Tokenizer {
       this.attrs[o + 3] = ++this.attrValueCount
     }
     this.attrCount++
+  }
+
+  private growSeen(id: number): void {
+    let n = this.seen.length * 2
+    while (n <= id) n *= 2
+    const g = new Int32Array(n)
+    g.set(this.seen)
+    this.seen = g
+  }
+
+  private growAttrs(): void {
+    const g = new Int32Array(this.attrs.length * 2)
+    g.set(this.attrs)
+    this.attrs = g
   }
 
   private emitTag(isEnd: boolean): number {
@@ -804,6 +813,13 @@ export class Tokenizer {
     // In the escaped states: how many "-" just ended the text ("--" before ">" leaves the escape).
     let dashes = 0
     for (;;) {
+      if (state === SCRIPT_DATA) {
+        // Outside the escape states only "<" and U+0000 matter: found by search.
+        const lt = this.lt(p)
+        const z = this.nul0(p)
+        p = z < lt ? z : lt
+        dashes = 0
+      }
       if (p >= len) break
       const c = s.charCodeAt(p)
       if (c === 0) {

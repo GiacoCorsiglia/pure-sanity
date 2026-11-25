@@ -7,8 +7,9 @@
 // never built beyond the text runs.
 
 import { refLength, refUnit, TextCursor } from '../html/canon.ts'
-import { KNOWN_TAGS, SELECTEDCONTENT, TEMPLATE } from '../html/tags.ts'
+import { BODY, KNOWN_TAGS, SELECTEDCONTENT, TEMPLATE } from '../html/tags.ts'
 import { COMMENT, ELEMENT, NS_HTML, TEXT, type Tree } from '../html/tree.ts'
+import { LOG_CLOSE, LOG_END } from './serializer.ts'
 import { type Context, emittedAttr, type Sink, Walker } from './walk.ts'
 
 const MISMATCH = Symbol('mismatch')
@@ -53,8 +54,11 @@ export class Comparer implements Sink {
   private readonly b = new TextCursor()
   private readonly a = new TextCursor()
 
-  /** Whether `r`'s root children equal `t`'s emitted tree in `ctx`. */
-  equal(t: Tree, ctx: Context, r: Tree): boolean {
+  /**
+   * Whether `r`'s root children equal `t`'s emitted tree in `ctx`; `log`:
+   * the serializer's record of that walk (./serializer.ts), replayed instead of walking again.
+   */
+  equal(t: Tree, ctx: Context, r: Tree, log: Int32Array | null = null, logLen = 0): boolean {
     this.r = r
     if (this.fNext.length > 65536) this.fNext = new Int32Array(64)
     this.top = 0
@@ -62,7 +66,8 @@ export class Comparer implements Sink {
     this.tm = 0
     this.b.set('', 0, 0, false)
     try {
-      this.walker.walk(t, ctx, this)
+      if (log === null) this.walker.walk(t, ctx, this)
+      else this.replay(t, log, logLen)
       this.flushText()
       return this.top < 0 || this.fNext[this.top] === 0 || this.fNext[this.top] === IGNORE
     } catch (e) {
@@ -71,6 +76,20 @@ export class Comparer implements Sink {
     } finally {
       this.a.release()
       this.b.release()
+    }
+  }
+
+  private replay(t: Tree, log: Int32Array, len: number): void {
+    for (let i = 0; i < len; i++) {
+      const e = log[i]!
+      if (e === LOG_CLOSE) this.close(t, 0)
+      else if (e === LOG_END) this.end()
+      else {
+        const k = t.kind(e)
+        if (k === ELEMENT) this.open(t, e, false)
+        else if (k === TEXT) this.text(t, e, false)
+        else this.comment(t, e)
+      }
     }
   }
 
@@ -165,8 +184,10 @@ export class Comparer implements Sink {
         b.set(r.dataSrc(m), r.dataFrom(m), r.dataTo(m), r.dataRaw(m))
         continue
       }
-      if (a.plain() && b.plain()) {
-        const k = Math.min(a.to - a.at, b.to - b.at)
+      const ka = a.run()
+      const kb = ka > 0 ? b.run() : 0
+      if (kb > 0) {
+        const k = ka < kb ? ka : kb
         if (!same(a.src, a.at, a.at + k, b.src, b.at, b.at + k)) throw MISMATCH
         a.skip(k)
         b.skip(k)
@@ -191,9 +212,16 @@ export class Comparer implements Sink {
   }
 
   end(): void {
-    // After <plaintext> everything is its text: nothing may follow at any level.
+    // After <plaintext> everything is its text: nothing may follow at any level, but for the empty
+    // <body> the end of input implies after a <plaintext> in <head> (a template there, in the html context).
     this.flushText()
-    for (let i = 0; i <= this.top; i++) if (this.fNext[i] !== 0 && this.fNext[i] !== IGNORE) throw MISMATCH
+    const r = this.r
+    for (let i = 0; i <= this.top; i++) {
+      const m = this.fNext[i]!
+      if (m === 0 || m === IGNORE) continue
+      if (r.kind(m) === ELEMENT && r.ns(m) === NS_HTML && r.is(m, BODY) && r.attrLength(m) === 0 && r.firstChild(m) === 0 && r.next(m) === 0) continue
+      throw MISMATCH
+    }
     this.top = -1
   }
 }

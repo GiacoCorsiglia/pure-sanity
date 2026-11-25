@@ -142,7 +142,11 @@ export class NameTable {
       }
       i = (i + 1) & mask
     }
-    // Interned: by the keyed hash, compared in place.
+    return this.internedOf(input, start, end, fold)
+  }
+
+  /** idOf for a name that is not a known one: by the keyed hash, compared in place. */
+  private internedOf(input: string, start: number, end: number, fold: boolean): number {
     const kh = keyedName(input, start, end)
     const imask = this.iSlots.length - 1
     let j = kh & imask

@@ -57,6 +57,18 @@ function isTagLine(s: string, pos: number): boolean {
   return nl < 0 ? gt === s.length - 1 : gt === nl - 1
 }
 
+/**
+ * Whether the line at `pos` is an attribute of `owner` (one named `<?pi`, say)
+ * rather than a node that looks like one: only while `owner` has no children
+ * yet, and only when `="` comes before the line's first space.
+ */
+function isAttrLine(s: string, pos: number, owner: ElementNode | null | undefined): boolean {
+  if (!owner || owner.children.length > 0 || owner.content) return false
+  const eq = s.indexOf('="', pos)
+  if (eq < 0) return false
+  return !/\s/.test(s.slice(pos, eq))
+}
+
 /** Parses a dump into the root's children. */
 export function parseDump(dump: string): DumpNode[] {
   const root: DumpNode[] = []
@@ -87,7 +99,7 @@ export function parseDump(dump: string): DumpNode[] {
       end = endOf(dump, pos + 10, '>')
       add(depth, { type: 'doctype', raw: dump.slice(pos + 10, end) })
       end += 1
-    } else if (dump.startsWith('<?', pos)) {
+    } else if (dump.startsWith('<?', pos) && !isAttrLine(dump, pos, owners[depth])) {
       end = endOf(dump, pos + 2, '?>')
       const body = dump.slice(pos + 2, end)
       const sp = body.indexOf(' ')

@@ -38,7 +38,8 @@ export function release(): void {
 /** Whether the buffer is free for a pass (the serializer does not hold it). */
 export const free = (): boolean => !busy
 
-const decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le') : null
+// ignoreBOM: a U+FEFF at the start of a piece is content (by default TextDecoder drops it).
+const decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le', { ignoreBOM: true }) : null
 const CHUNK = 8192
 
 /** `b[from, to)` as a flat string; `wellFormed`: it has no lone surrogate (only then TextDecoder, which would replace them). */

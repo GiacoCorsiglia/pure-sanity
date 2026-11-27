@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 3 * * *' # nightly
+    - cron: '17 3 * * 0' # weekly, Sundays 03:17 UTC
   workflow_dispatch:
 
 permissions:
@@ -54,9 +54,9 @@ jobs:
   # scripts/ci.ts checks the tag against the pinned playwright.
   oracles:
     env:
-      JOB: ${{ github.event_name == 'schedule' && 'oracles-nightly' || 'oracles' }}
+      JOB: ${{ github.event_name == 'schedule' && 'oracles-weekly' || 'oracles' }}
       HOME: /root # Firefox refuses to run as root under another HOME
-    name: ${{ github.event_name == 'schedule' && 'oracles-nightly' || 'oracles' }}
+    name: ${{ github.event_name == 'schedule' && 'oracles-weekly' || 'oracles' }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
@@ -78,7 +78,7 @@ jobs:
           path: oracles/findings/
           if-no-files-found: ignore
 
-  properties-nightly:
+  properties-weekly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
@@ -90,7 +90,7 @@ jobs:
           node-version: 22.22.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/ci.ts properties-nightly
+      - run: node scripts/ci.ts properties-weekly
 
   gates:
     if: github.event_name != 'schedule'
@@ -154,13 +154,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/ci.ts overlay
 
-  # bench-nightly on the schedule, bench-reference by hand (workflow_dispatch);
+  # bench-weekly on the schedule, bench-reference by hand (workflow_dispatch);
   # both upload bench/results/ and the reference files as an artifact.
   bench-scheduled:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     env:
-      JOB: ${{ github.event_name == 'schedule' && 'bench-nightly' || 'bench-reference' }}
-    name: ${{ github.event_name == 'schedule' && 'bench-nightly' || 'bench-reference' }}
+      JOB: ${{ github.event_name == 'schedule' && 'bench-weekly' || 'bench-reference' }}
+    name: ${{ github.event_name == 'schedule' && 'bench-weekly' || 'bench-reference' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
     steps:

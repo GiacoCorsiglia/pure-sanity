@@ -305,7 +305,7 @@ nodes merged, and the reparsed children of `<selectedcontent>` ignored.
 
 ### Following upstream
 
-A nightly job (below) runs the conformance layer against each suite's
+A weekly job (below) runs the conformance layer against each suite's
 latest commit and writes, to the job summary, which cases would change
 state and which `cases` counts would change. It fails only when it can't
 run (a fetch, a missing path, a crash), so a broken report is visible.
@@ -433,7 +433,7 @@ these, each citing the SPEC text it checks:
   invariants 1 (round trip) and 2 (idempotence).
 
 `FC_SEED` and `FC_RUNS` set the seed and the number of runs. Pull requests
-use a fixed seed and the default run count. The nightly job uses a random
+use a fixed seed and the default run count. The weekly job uses a random
 seed (printed) and more runs. A shrunk counterexample that exposed a real
 bug is added to the spec tests as a plain case.
 
@@ -555,10 +555,10 @@ different major version is reported.
 |---|---|---|
 | `check` | Every pull request and push to `main` | `pnpm typecheck`, `pnpm build`, `pnpm test` (gated by `test/milestones.json` during the rewrite: "During the rewrite") |
 | `package-oldest-node` | Every pull request and push to `main` | `pnpm build`, then the package tests on Node 22.12 |
-| `oracles`, `oracles-nightly` | Every pull request and push to `main`; nightly | `pnpm build`, then the oracles in all three browsers. A fixed seed and small budgets on pull requests; nightly a random seed (printed) and 2,000 runs per property |
-| `properties-nightly` | Nightly | The properties with a random seed (printed) and more runs |
-| `suites-latest` | Nightly | The conformance layer against each suite's latest commit; reports to the job summary, fails only if it can't run |
-| `gates`, `bench-diff`, `bench-nightly`, `bench-reference` | See [`BENCHMARKING.md`](BENCHMARKING.md), "CI" | The benchmark gates and reports |
+| `oracles`, `oracles-weekly` | Every pull request and push to `main`; weekly | `pnpm build`, then the oracles in all three browsers. A fixed seed and small budgets on pull requests; weekly a random seed (printed) and 2,000 runs per property |
+| `properties-weekly` | Weekly | The properties with a random seed (printed) and more runs |
+| `suites-latest` | Weekly | The conformance layer against each suite's latest commit; reports to the job summary, fails only if it can't run |
+| `gates`, `bench-diff`, `bench-weekly`, `bench-reference` | See [`BENCHMARKING.md`](BENCHMARKING.md), "CI" | The benchmark gates and reports |
 | `overlay` | Every pull request, during the rewrite | Head's tests and benchmarks on the proof of concept's `src/`; only reports ("During the rewrite") |
 
 - The fetched suites are cached, keyed on the hash of `test/suites.json`,
@@ -589,7 +589,7 @@ keep CI meaningful meanwhile; both are deleted at M6.
   5, or a failure outside any test, such as an `after()` hook) in a file
   the list gates whole, or on an entry that matches no test that ran
   (renamed, a typo, or a file that failed to load). The `check`, `package-oldest-node`,
-  `oracles` and `properties-nightly` jobs all run their files this way.
+  `oracles` and `properties-weekly` jobs all run their files this way.
   Each milestone PR extends the list. Without the file, or with
   `PURE_SANITY_GATE=all`, every test gates, as after M6. While the list is
   active, properties report their first counterexample unshrunk

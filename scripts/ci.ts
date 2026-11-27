@@ -3,12 +3,12 @@
 // Node and pnpm and calls `node scripts/ci.ts <job>`.
 //   node scripts/ci.ts check                 typecheck, build, test
 //   node scripts/ci.ts package-oldest-node   build, then the package tests on Node 22.12
-//   node scripts/ci.ts properties-nightly    the properties, random seed (printed), more runs
+//   node scripts/ci.ts properties-weekly     the properties, random seed (printed), more runs
 //   node scripts/ci.ts oracles               build, then the browser oracles (fixed seed, small budgets)
-//   node scripts/ci.ts oracles-nightly       the same, random seed (printed), more runs
+//   node scripts/ci.ts oracles-weekly        the same, random seed (printed), more runs
 //   node scripts/ci.ts gates                 build, every benchmark gate (pnpm bench --check)
 //   node scripts/ci.ts bench-diff            head vs base (reports), and the speed gate: head vs the proof of concept (bench/speed-reference.json)
-//   node scripts/ci.ts bench-nightly         the library comparison and the full memory report, to bench/results/
+//   node scripts/ci.ts bench-weekly          the library comparison and the full memory report, to bench/results/
 //   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
 //   node scripts/ci.ts overlay               head's tests and benchmarks on the proof of concept's src/; only reports
 //
@@ -64,17 +64,17 @@ const JOBS: Record<string, () => void> = {
     // The oldest Node package.json supports, fetched by npx (the `node` package), so this runs the same locally.
     tests('Package, Node 22.12', ['test/package/package.test.ts'], ['npx', '--yes', 'node@22.12.0', '--experimental-strip-types', '--no-warnings'])
   },
-  'properties-nightly'() {
+  'properties-weekly'() {
     // One seed for the whole run, printed, so a failure reruns with FC_SEED=<it>.
     process.env.FC_SEED ??= String((Math.random() * 2 ** 31) | 0)
     process.env.FC_RUNS ??= '5000'
     console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS}`)
-    tests('Properties, nightly', ['test/properties/*.test.ts'])
+    tests('Properties, weekly', ['test/properties/*.test.ts'])
   },
   oracles() {
     oracles()
   },
-  'oracles-nightly'() {
+  'oracles-weekly'() {
     process.env.FC_SEED ??= String((Math.random() * 2 ** 31) | 0)
     process.env.FC_RUNS ??= '2000'
     console.log(`FC_SEED=${process.env.FC_SEED} FC_RUNS=${process.env.FC_RUNS}`)
@@ -92,7 +92,7 @@ const JOBS: Record<string, () => void> = {
     run(process.execPath, 'bench/diff.ts', '--head', 'poc', '--base', 'poc', '--repeats', '5', '--check')
     run(process.execPath, 'bench/diff.ts', '--base', 'poc', '--repeats', '5', '--reference', 'bench/speed-reference.json', '--check')
   },
-  'bench-nightly'() {
+  'bench-weekly'() {
     run('pnpm', 'build')
     run(process.execPath, 'bench/compare.ts', '--json')
     run(process.execPath, 'bench/run.ts', '--gates', 'memory', '--json')

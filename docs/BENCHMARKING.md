@@ -315,16 +315,16 @@ runs the same way locally; the workflow only sets up Node and pnpm, caches
 | Job | When | Runs |
 |---|---|---|
 | `gates` | Every pull request and push to `main` | `pnpm build`, `pnpm bench --check` |
-| `bench-diff` | Every pull request | Checks base out beside head (a git worktree) and runs head's speed cases on both `src/index.ts`, interleaved in alternating order (ABBA), in one process, 3 repeats; a table of every case that changed by more than 5%, and those slower in at least 4 of every 5 repeats, goes to the job summary. Cases that throw on either side are left out and listed. It then runs the speed gate (decided on PR #31): the proof of concept against itself, which must pass, and head against the proof of concept, 5 repeats, against `bench/speed-reference.json` (each case's highest ratio over four CI runs at the end of M6, and a 1.4× ceiling): a case blocks when, in at least 4 of the 5 repeats, it is more than 5% slower than its recorded ratio or past the ceiling (`bench/diff.ts --reference … --check`). A case not in the file has ratio 1. A sample of only a few calls (the 1 MB cases) starts with a full GC, and both sides get the same call count. The head-vs-base comparison never fails |
-| `bench-nightly` | Nightly | `pnpm bench:compare` and the full memory report, uploaded as an artifact |
+| `speed-weekly` | Weekly, and `workflow_dispatch` | The speed gate (decided on PR #31): head against the proof of concept on one runner, 5 repeats, against `bench/speed-reference.json` (each case's highest ratio over four CI runs at the end of M6, and a 1.4× ceiling): a case fails when, in at least 4 of the 5 repeats, it is more than 5% slower than its recorded ratio or past the ceiling (`bench/diff.ts --base poc --reference … --check`). A case not in the file has ratio 1. A sample of only a few calls (the 1 MB cases) starts with a full GC, and both sides get the same call count. Not on pull requests, to save Actions minutes: run `pnpm bench:diff --base poc --repeats 5 --reference bench/speed-reference.json --check` locally before a speed-sensitive change, or `pnpm bench:diff` for head against `main` |
+| `bench-weekly` | Weekly | `pnpm bench:compare` and the full memory report, uploaded as an artifact |
 | `bench-reference` | `workflow_dispatch` | `pnpm bench --check --update-baseline` on CI's machine, and `pnpm bench:impl`; uploads the reference files and results as an artifact, to commit by hand |
 
-- The gate is wide (2×) so it never flakes. The diff job is where a 10%
-  regression shows up: it compares head with base on the same machine in
+- The gate is wide (2×) so it never flakes. `bench/diff.ts` is where a 10%
+  regression shows up: it compares two commits on the same machine in
   the same minute, which is far more precise than a reference file.
 - The `gates` job uses the same pinned Node version as `check`, and a
   `timeout-minutes` of 60 as a backstop only.
-- No history dashboard: the nightly artifacts are enough until trends are
+- No history dashboard: the weekly artifacts are enough until trends are
   wanted.
 
 ## The rewrite

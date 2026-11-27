@@ -1,7 +1,6 @@
 // The proof of concept (docs/REWRITE.md): the last commit before M0 deleted
-// it. The overlay job runs head's tests and benchmarks on its src/, and
-// `bench/diff.ts --base poc` compares with it. A commit, not a tag, so
-// nothing but this branch's history has to be pushed.
+// it. `bench/diff.ts --base poc` (the speed gate) compares with it. A
+// commit, not a tag, so nothing but this branch's history has to be pushed.
 import { execFileSync } from 'node:child_process'
 
 export const POC_COMMIT = '9ba767a7584f4ceeb9d3fa50c79c1e93615cb975'

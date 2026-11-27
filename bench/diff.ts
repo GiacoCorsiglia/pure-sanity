@@ -1,4 +1,4 @@
-// The head-vs-base speed report (docs/BENCHMARKING.md, "CI", `bench-diff`).
+// The head-vs-base speed report (docs/BENCHMARKING.md, "CI", `speed-weekly`).
 // Checks the base out beside head (a git worktree under .cache/), imports
 // both src/index.ts, and runs head's speed cases on both in one process,
 // interleaved, so both see the same machine in the same minute. Prints (and

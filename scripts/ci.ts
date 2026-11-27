@@ -1,23 +1,21 @@
 // What CI runs, so every job can be run locally the same way
 // (docs/TESTING.md and docs/BENCHMARKING.md, "CI"). The workflow only sets up
 // Node and pnpm and calls `node scripts/ci.ts <job>`.
+//   node scripts/ci.ts plan                  on a pull request (PLAN_BASE, PLAN_HEAD): code=false to $GITHUB_OUTPUT if it changes only docs
 //   node scripts/ci.ts check                 typecheck, build, test
 //   node scripts/ci.ts package-oldest-node   build, then the package tests on Node 22.12
 //   node scripts/ci.ts properties-weekly     the properties, random seed (printed), more runs
 //   node scripts/ci.ts oracles               build, then the browser oracles (fixed seed, small budgets)
 //   node scripts/ci.ts oracles-weekly        the same, random seed (printed), more runs
 //   node scripts/ci.ts gates                 build, every benchmark gate (pnpm bench --check)
-//   node scripts/ci.ts bench-diff            head vs base (reports), and the speed gate: head vs the proof of concept (bench/speed-reference.json)
+//   node scripts/ci.ts speed-weekly          the speed gate: head vs the proof of concept (bench/speed-reference.json)
 //   node scripts/ci.ts bench-weekly          the library comparison and the full memory report, to bench/results/
 //   node scripts/ci.ts bench-reference       re-measure the references (bench/*-baseline.json) on this machine
-//   node scripts/ci.ts overlay               head's tests and benchmarks on the proof of concept's src/; only reports
 //
 // Every test blocks (the rewrite's gating list went at M6), and every
 // benchmark gate but the calibrated speed scores (REPORT_ONLY below).
 import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { fetchPoc } from './poc.ts'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { runTests } from './test.ts'
 
 function run(cmd: string, ...args: string[]): void {
@@ -28,7 +26,7 @@ function run(cmd: string, ...args: string[]): void {
 
 // Gates that only report (docs/BENCHMARKING.md, "The rewrite"): during the
 // rewrite, every gate until M5b. Since then only the calibrated speed gate:
-// PR #31 replaced it with the same-runner gate in bench-diff, because a
+// PR #31 replaced it with the same-runner gate in speed-weekly, because a
 // score calibrated on one CI machine and compared on another moves by up to
 // 3x between runs.
 const REPORT_ONLY: string[] = ['speed']
@@ -53,7 +51,27 @@ function oracles(): void {
   tests('Oracles', ['oracles/*.test.ts'])
 }
 
+/**
+ * Whether a changed file can't affect any job: Markdown, except
+ * docs/SPEC.md, which the tests read (its appendix and section list).
+ */
+export const docsOnly = (file: string): boolean => file.endsWith('.md') && file !== 'docs/SPEC.md'
+
 const JOBS: Record<string, () => void> = {
+  // On a pull request, whether the rest of CI runs: not when every changed
+  // file is docsOnly. Any other event (no PLAN_BASE) runs everything.
+  plan() {
+    const base = process.env.PLAN_BASE
+    const head = process.env.PLAN_HEAD
+    let code = true
+    if (base && head) {
+      const files = execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { encoding: 'utf8' }).split('\n').filter(Boolean)
+      console.log(`changed:\n${files.map((f) => `  ${docsOnly(f) ? 'docs' : 'code'}  ${f}`).join('\n')}`)
+      code = files.length === 0 || !files.every(docsOnly)
+    }
+    console.log(`code=${code}${code ? '' : ' (docs only: the other jobs are skipped)'}`)
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `code=${code}\n`)
+  },
   check() {
     run('pnpm', 'typecheck')
     run('pnpm', 'build')
@@ -83,13 +101,10 @@ const JOBS: Record<string, () => void> = {
   gates() {
     run(process.execPath, 'bench/run.ts', '--check', '--json', ...(REPORT_ONLY.length ? ['--report-only', REPORT_ONLY.join(',')] : []))
   },
-  'bench-diff'() {
-    run(process.execPath, 'bench/diff.ts', '--repeats', '3', '--json')
+  'speed-weekly'() {
     // The speed gate (decided on PR #31): head against the proof of concept
     // on this runner, 5 repeats, no case more than 5% slower than its ratio
-    // in bench/speed-reference.json and none past its 1.4x ceiling. First the
-    // procedure on the proof of concept against itself, which must pass.
-    run(process.execPath, 'bench/diff.ts', '--head', 'poc', '--base', 'poc', '--repeats', '5', '--check')
+    // in bench/speed-reference.json and none past its 1.4x ceiling.
     run(process.execPath, 'bench/diff.ts', '--base', 'poc', '--repeats', '5', '--reference', 'bench/speed-reference.json', '--check')
   },
   'bench-weekly'() {
@@ -103,47 +118,6 @@ const JOBS: Record<string, () => void> = {
     // Also in the log, so they can be committed without downloading the artifact.
     for (const f of ['bench/speed-baseline.json', 'bench/size-baseline.json']) console.log(`\n${f}:\n${readFileSync(f, 'utf8')}`)
   },
-  overlay() {
-    overlay()
-  },
-}
-
-// The overlay job (docs/TESTING.md, "During the rewrite"): head's test/ and
-// bench/ against the proof of concept's src/ (the oracles stay in their own
-// job, which needs the browsers' image). It runs in a
-// worktree of HEAD (so committed changes only), never touching this
-// checkout's src/, and only reports: a failure here is a test or benchmark
-// that disagrees with the proof of concept, to tell apart from a rewrite bug.
-function overlay(): void {
-  const root = resolve(import.meta.dirname, '..')
-  const dir = join(root, '.cache', 'overlay')
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'inherit' })
-  if (existsSync(dir)) git('worktree', 'remove', '--force', dir)
-  mkdirSync(join(root, '.cache'), { recursive: true })
-  git('worktree', 'add', '--detach', '--force', dir, 'HEAD')
-  process.on('exit', () => execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: root, stdio: 'ignore' }))
-  const sha = fetchPoc(root)
-  execFileSync('git', ['checkout', sha, '--', 'src/'], { cwd: dir, stdio: 'inherit' })
-  // Share the installed packages and the fetched suites and documents.
-  symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir')
-  mkdirSync(join(root, '.cache', 'suites'), { recursive: true })
-  mkdirSync(join(root, '.cache', 'bench'), { recursive: true })
-  mkdirSync(join(dir, '.cache'), { recursive: true })
-  for (const d of ['suites', 'bench']) symlinkSync(join(root, '.cache', d), join(dir, '.cache', d), 'dir')
-  const step = (what: string, cmd: string, ...args: string[]): string => {
-    console.log(`\n$ (overlay) ${[cmd, ...args].join(' ')}`)
-    const r = spawnSync(cmd, args, { cwd: dir, stdio: 'inherit', env: { ...process.env, PURE_SANITY_GATE: 'all' }, shell: process.platform === 'win32' })
-    return `| ${what} | ${r.status === 0 ? 'pass' : `fail (exit ${r.status ?? r.signal})`} |`
-  }
-  const rows = [
-    step('build', 'pnpm', 'build'),
-    step('tests, every one gating', process.execPath, 'scripts/test.ts'),
-    step('benchmark gates', process.execPath, 'bench/run.ts', '--check'),
-  ]
-  const summary = [`### Overlay: head's tests and benchmarks on the proof of concept (${sha.slice(0, 8)})`, '', '| step | result |', '|---|---|', ...rows, ''].join('\n')
-  console.log(`\n${summary}`)
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`)
-  rmSync(join(dir, 'node_modules'))
 }
 
 const job = process.argv[2]

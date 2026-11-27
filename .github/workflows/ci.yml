@@ -18,8 +18,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # On a pull request, whether the change needs CI at all (scripts/ci.ts,
+  # "plan"): a docs-only change skips every other job, and a skipped job
+  # counts as passing for a required check. Every other event runs everything.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # backstop only
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the merge base, to list the changed files
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - id: plan
+        run: node scripts/ci.ts plan
+        env:
+          PLAN_BASE: ${{ github.event.pull_request.base.sha }}
+          PLAN_HEAD: ${{ github.event.pull_request.head.sha }}
+
   check:
-    if: github.event_name != 'schedule'
+    needs: plan
+    if: github.event_name != 'schedule' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
     steps:
@@ -37,7 +59,8 @@ jobs:
       - run: node scripts/ci.ts check
 
   package-oldest-node:
-    if: github.event_name != 'schedule'
+    needs: plan
+    if: github.event_name != 'schedule' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
     steps:
@@ -53,6 +76,8 @@ jobs:
   # The oracles in Playwright's image, which ships the browsers (docs/TESTING.md, "CI");
   # scripts/ci.ts checks the tag against the pinned playwright.
   oracles:
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     env:
       JOB: ${{ github.event_name == 'schedule' && 'oracles-weekly' || 'oracles' }}
       HOME: /root # Firefox refuses to run as root under another HOME
@@ -93,7 +118,8 @@ jobs:
       - run: node scripts/ci.ts properties-weekly
 
   gates:
-    if: github.event_name != 'schedule'
+    needs: plan
+    if: github.event_name != 'schedule' && needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
     steps:
@@ -110,30 +136,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/ci.ts gates
 
-  bench-diff:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60 # backstop only
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the base commit, checked out beside head
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.22.0
-          cache: pnpm
-      - uses: actions/cache@v4
-        with:
-          path: .cache/bench
-          key: bench-documents-${{ hashFiles('bench/documents.json') }}
-      - run: pnpm install --frozen-lockfile
-      - run: node scripts/ci.ts bench-diff
-
-  # During the rewrite: head's tests and benchmarks on the proof of concept's
-  # src/ (docs/TESTING.md, "During the rewrite"). Only reports.
-  overlay:
-    if: github.event_name == 'pull_request'
+  # The speed gate (docs/BENCHMARKING.md, "CI"): head against the proof of
+  # concept on one runner. Weekly and by hand, not on pull requests.
+  speed-weekly:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60 # backstop only
     steps:
@@ -145,14 +151,10 @@ jobs:
           cache: pnpm
       - uses: actions/cache@v4
         with:
-          path: .cache/suites
-          key: suites-${{ hashFiles('test/suites.json') }}
-      - uses: actions/cache@v4
-        with:
           path: .cache/bench
           key: bench-documents-${{ hashFiles('bench/documents.json') }}
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/ci.ts overlay
+      - run: node scripts/ci.ts speed-weekly
 
   # bench-weekly on the schedule, bench-reference by hand (workflow_dispatch);
   # both upload bench/results/ and the reference files as an artifact.

@@ -553,13 +553,13 @@ different major version is reported.
 
 | Job | When | Runs |
 |---|---|---|
+| `plan` | Every run | On a pull request, lists the changed files; when every one is Markdown other than `docs/SPEC.md` (which the tests read), every other job is skipped. A skipped job counts as passing for a required check |
 | `check` | Every pull request and push to `main` | `pnpm typecheck`, `pnpm build`, `pnpm test` (gated by `test/milestones.json` during the rewrite: "During the rewrite") |
 | `package-oldest-node` | Every pull request and push to `main` | `pnpm build`, then the package tests on Node 22.12 |
 | `oracles`, `oracles-weekly` | Every pull request and push to `main`; weekly | `pnpm build`, then the oracles in all three browsers. A fixed seed and small budgets on pull requests; weekly a random seed (printed) and 2,000 runs per property |
 | `properties-weekly` | Weekly | The properties with a random seed (printed) and more runs |
 | `suites-latest` | Weekly | The conformance layer against each suite's latest commit; reports to the job summary, fails only if it can't run |
-| `gates`, `bench-diff`, `bench-weekly`, `bench-reference` | See [`BENCHMARKING.md`](BENCHMARKING.md), "CI" | The benchmark gates and reports |
-| `overlay` | Every pull request, during the rewrite | Head's tests and benchmarks on the proof of concept's `src/`; only reports ("During the rewrite") |
+| `gates`, `speed-weekly`, `bench-weekly`, `bench-reference` | See [`BENCHMARKING.md`](BENCHMARKING.md), "CI" | The benchmark gates and reports |
 
 - The fetched suites are cached, keyed on the hash of `test/suites.json`,
   so a run downloads them only when the pins change.
@@ -595,7 +595,7 @@ keep CI meaningful meanwhile; both are deleted at M6.
   active, properties report their first counterexample unshrunk
   (`FC_SHRINK=0`, set by `scripts/test.ts`), since shrinking a property
   that fails on a stub takes minutes; set `FC_SHRINK=1` to shrink one.
-- **The overlay job** (`node scripts/ci.ts overlay`, every pull request):
+- **The overlay job** (deleted after M6; it ran on every pull request):
   head's `test/` and `bench/` run against the proof of concept's `src/`,
   in a worktree of `HEAD` with `src/` checked out from the proof of
   concept's commit (`POC_COMMIT` in `scripts/poc.ts`, the last commit
@@ -603,7 +603,7 @@ keep CI meaningful meanwhile; both are deleted at M6.
   does every benchmark gate, but the job only reports, to the job
   summary: a failure there is a test or benchmark that disagrees with the
   proof of concept, which tells a test bug from a rewrite bug. The
-  oracles stay in their own job.
+  oracles stayed in their own job.
 
 ## Not covered yet
 

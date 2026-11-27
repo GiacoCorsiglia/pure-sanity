@@ -69,10 +69,10 @@ export interface SanitizerAttributeNamespace {
   /** Default: no namespace (`null`). */
   namespace?: string | null
   /**
-   * Extension: how to read and filter the value (docs/SPEC.md,
-   * "`$value`: attribute value rules"). The attribute must first be
-   * allowed by the config; the rule can only remove it or narrow its
-   * value. One entry per attribute, so at most one rule per attribute.
+   * Extension: how to read and filter the value (see `ValueRule`). The
+   * attribute must first be allowed by the config; the rule can only remove
+   * it or narrow its value. One entry per attribute, so at most one rule
+   * per attribute.
    */
   $value?: ValueRule
 }
@@ -81,8 +81,8 @@ export interface SanitizerAttributeNamespace {
  * A processing instruction, by target: a string, or `{ target }`.
  *
  * Accepted and validated as in the WHATWG `SanitizerConfig`, but processing
- * instructions are never output (docs/SPEC.md, "Deviations from the specs"
- * §2).
+ * instructions are never output: today's browsers parse `<?target data?>`
+ * as a comment, so keeping one would not survive the round trip.
  */
 export type SanitizerPI = string | { target: string }
 
@@ -107,11 +107,10 @@ export interface SanitizerElementNamespaceWithAttributes extends SanitizerElemen
   /** Attributes removed from this element. */
   removeAttributes?: List<SanitizerAttribute>
   /**
-   * Extension: attributes to set on every kept element of this name,
-   * after filtering (docs/SPEC.md, "`$setAttributes`: attributes to set").
-   * They are set whether or not they are allowed; a parsed attribute of the
-   * same name is replaced, never merged with; and they come after the
-   * element's other attributes, in the order given: with
+   * Extension: attributes to set on every kept element of this name, after
+   * filtering. They are set whether or not they are allowed; a parsed
+   * attribute of the same name is replaced, never merged with; and they
+   * come after the element's other attributes, in the order given: with
    * `{ rel: 'noopener' }`, `<a rel="nofollow" href="/y">` becomes
    * `<a href="/y" rel="noopener">`.
    *
@@ -141,8 +140,7 @@ export interface SanitizerElementNamespaceWithAttributes extends SanitizerElemen
  * a literal `*` and `\\` a literal `\`; a `\` before anything else, or at
  * the end, throws a `TypeError` (so a pattern's meaning is never ambiguous).
  * A pattern whose only `*`s are escaped is exact. Case-sensitive; there is
- * no RegExp, so configs stay data and matching stays linear (docs/SPEC.md,
- * "Extensions", Patterns).
+ * no RegExp, so configs stay data and matching stays linear.
  *
  * @example
  * 'btn'      // exactly "btn"
@@ -166,7 +164,7 @@ export type Pattern = string
  * default, is that port (`'example.com:443'` matches
  * `https://example.com/`). An entry with a scheme, path, query, fragment,
  * credentials, a `*` other than a leading `*.`, or a bad port throws a
- * `TypeError` (docs/SPEC.md, "`$urls`: a URL policy", Host lists).
+ * `TypeError`.
  *
  * @example
  * ['example.com', '*.example.com', 'localhost:8080']
@@ -174,10 +172,9 @@ export type Pattern = string
 export type HostList = List<string>
 
 /**
- * A URL policy: which URL values to keep (docs/SPEC.md, "`$urls`: a URL
- * policy"). Used as `SanitizerConfig.$urls`, as a `url` value rule and as a
- * `style` rule's `urls`. Members left unset take their defaults. A failing
- * attribute is removed.
+ * A URL policy: which URL values to keep. Used as `SanitizerConfig.$urls`,
+ * as a `url` value rule and as a `style` rule's `urls`. Members left unset
+ * take their defaults. A failing attribute is removed.
  *
  * A single-URL attribute value is first whitespace-normalized as the URL
  * parser reads it (ends trimmed, tabs and newlines removed, spaces and form
@@ -232,8 +229,7 @@ export interface UrlPolicy {
 }
 
 /**
- * A `style` value rule's policy: which CSS declarations to keep
- * (docs/SPEC.md, "`$value`: attribute value rules", `style` rule). The value
+ * A `style` value rule's policy: which CSS declarations to keep. The value
  * is parsed as a list of declarations; the output is the kept declarations
  * re-serialized canonically, never the source text. If none is kept, the
  * attribute is removed.
@@ -262,9 +258,10 @@ export interface StylePolicy {
 }
 
 /**
- * An attribute value rule, a union tagged by `type` (docs/SPEC.md,
- * "`$value`: attribute value rules"). A missing or unknown `type` throws a
- * `TypeError`; members of other types are ignored.
+ * An attribute value rule, a union tagged by `type`. A rule can only remove
+ * its attribute or narrow its value, never allow an attribute the config
+ * removes. A missing or unknown `type` throws a `TypeError`; members of
+ * other types are ignored.
  *
  * @example
  * { type: 'exact', allow: ['ltr', 'rtl'] }
@@ -300,9 +297,8 @@ export type ValueRule =
 
 /**
  * The WHATWG `SanitizerConfig`, spec keys unchanged, plus extensions under
- * `$` keys, which the spec can never define (docs/SPEC.md, "API" and
- * "Extensions"). The same object can be passed to a browser's `setHTML`,
- * which ignores the `$` keys.
+ * `$` keys, which the spec can never define. The same object can be passed
+ * to a browser's `setHTML`, which ignores the `$` keys.
  *
  * Converted as WebIDL converts a dictionary: lists take any iterable object
  * (a string throws), and unknown keys are ignored at every level, `$` keys
@@ -361,12 +357,11 @@ export interface SanitizerConfig {
   // ---- Extensions ----
   /**
    * Attributes whose names start with `on` that are not event handlers and
-   * may be kept (docs/SPEC.md, "`$safeOnAttributes`: on* names that are not
-   * event handlers"). Absent: `sanitizeUnsafe()` follows the attribute
-   * lists, as the spec does. Present: every null-namespace attribute whose
-   * name starts with `on` and that the list doesn't name is removed, listed
-   * or not, in both methods. `sanitize()` always behaves as if it were
-   * present (`[]` when absent; "remove unsafe" sets that without a global
+   * may be kept. Absent: `sanitizeUnsafe()` follows the attribute lists, as
+   * the spec does. Present: every null-namespace attribute whose name
+   * starts with `on` and that the list doesn't name is removed, listed or
+   * not, in both methods. `sanitize()` always behaves as if it were present
+   * (`[]` when absent; "remove unsafe" sets that without a global
    * `attributes` list, where nothing unlisted is kept anyway), so it keeps
    * an `on*` attribute (other than `one`) only when it is both allowed by
    * the attribute lists and named here.
@@ -384,10 +379,9 @@ export interface SanitizerConfig {
   /**
    * The default URL policy for every URL-valued attribute (`href`, `src`,
    * `action`, `formaction`, `cite`, `poster`, `xlink:href`, `srcset`
-   * candidates, …) on any element, and for URLs in `style` values
-   * (docs/SPEC.md, "`$urls`: a URL policy", which lists the attributes).
-   * A `url` value rule replaces it for its attribute. Unset: only the spec's
-   * rule (`javascript:` URLs removed).
+   * candidates, …) on any element, and for URLs in `style` values. A `url`
+   * value rule replaces it for its attribute. Unset: only the spec's rule
+   * (`javascript:` URLs removed).
    *
    * @example
    * $urls: { schemes: { https: true, mailto: true }, schemeRelative: false }
@@ -399,18 +393,19 @@ export interface SanitizerConfig {
 
 /**
  * A sanitizer configuration and the spec's methods to read and modify it,
- * like the browser's `Sanitizer` (docs/SPEC.md, "`Sanitizer`"). Pass it to
- * `sanitize()` / `sanitizeUnsafe()` as the `sanitizer` option; its compiled
- * tables are kept until a modifier changes it. A `Sanitizer` is mutable.
+ * like the browser's `Sanitizer`. Pass it to `sanitize()` /
+ * `sanitizeUnsafe()` as the `sanitizer` option; its compiled tables are
+ * kept until a modifier changes it. A `Sanitizer` is mutable.
  *
  * Each method runs the spec's algorithm of the same name and returns what
  * it returns: modifiers return `true` if the configuration changed. Their
  * arguments take the config's entry shapes, `$` members included, are
  * validated the same way (a `TypeError` if invalid) and are copied. A
  * modifier that takes an entry replaces the existing entry of that name
- * wholesale, its `$` data included; removing an entry removes its data
- * (docs/SPEC.md, "Extensions and the modifiers"). Every `Sanitizer`
- * carries the non-enumerable registered symbol
+ * wholesale, its `$` data included; removing an entry removes its data.
+ * `$urls` and `$safeOnAttributes` have no modifiers: to change one, build a
+ * new `Sanitizer`, e.g. `new Sanitizer({ ...s.get(), $urls: … })`. Every
+ * `Sanitizer` carries the non-enumerable registered symbol
  * `Symbol.for('pure-sanity.Sanitizer')`, so another copy of this library
  * recognizes it.
  *

@@ -10,10 +10,9 @@ import type { Sanitizer, SanitizerConfig } from './sanitizer.ts'
 
 /**
  * Options for `sanitize()` and `sanitizeUnsafe()`, like the browser's
- * `SetHTMLOptions` (docs/SPEC.md, "`sanitize` and `sanitizeUnsafe`").
- * `null` or `undefined` means the defaults; another non-object throws a
- * `TypeError`. Unknown keys are ignored (TypeScript still flags them in
- * object literals).
+ * `SetHTMLOptions`. `null` or `undefined` means the defaults; another
+ * non-object throws a `TypeError`. Unknown keys are ignored (TypeScript
+ * still flags them in object literals).
  */
 export interface SanitizeOptions {
   /**
@@ -50,13 +49,13 @@ export interface SanitizeOptions {
   /**
    * The element the output will be inserted into (HTML namespace): the
    * input is parsed as its children, and the output is guaranteed to parse
-   * back to the checked tree there (docs/SPEC.md, "Context"). Default
-   * `'body'`; every element not listed (`div`, `p`, `li`, custom elements,
-   * …) parses exactly like `body`, so use `'body'` for it. `'td'`, `'th'`
-   * and `'caption'` also parse exactly like `body`; they're listed so you
-   * can name the element you have. `'select'`: `<input>` and `<select>`
-   * start tags are ignored. SVG and MathML containers aren't supported
-   * contexts: the round-trip guarantee doesn't cover output inserted there.
+   * back to the checked tree there. Default `'body'`; every element not
+   * listed (`div`, `p`, `li`, custom elements, …) parses exactly like
+   * `body`, so use `'body'` for it. `'td'`, `'th'` and `'caption'` also
+   * parse exactly like `body`; they're listed so you can name the element
+   * you have. `'select'`: `<input>` and `<select>` start tags are ignored.
+   * SVG and MathML containers aren't supported contexts: the round-trip
+   * guarantee doesn't cover output inserted there.
    *
    * `'html'`: the output is `<head>…</head><body>…</body>` when the
    * sanitizer keeps both. `'form'`: nested `<form>` start tags are ignored
@@ -78,15 +77,14 @@ export interface SanitizeOptions {
 // ---- Functions ----
 
 /**
- * Sanitizes an HTML fragment, like `element.setHTML(html, options)`
- * (docs/SPEC.md, "`sanitize` and `sanitizeUnsafe`"): parses `html` as the
- * children of `options.context`, applies the configuration (default: the
- * built-in safe default config) and then "remove unsafe", whatever the
- * configuration says, and returns the serialized result. The output never
- * contains scripts, event handlers or `javascript:` URLs in navigating
- * attributes (other attributes, such as `title` or `blockquote` `cite`,
- * may hold `javascript:` text, which nothing runs), and parses back to the
- * checked tree in that context.
+ * Sanitizes an HTML fragment, like `element.setHTML(html, options)`: parses
+ * `html` as the children of `options.context`, applies the configuration
+ * (default: the built-in safe default config) and then "remove unsafe",
+ * whatever the configuration says, and returns the serialized result. The
+ * output never contains scripts, event handlers or `javascript:` URLs in
+ * navigating attributes (other attributes, such as `title` or `blockquote`
+ * `cite`, may hold `javascript:` text, which nothing runs), and parses back
+ * to the checked tree in that context.
  *
  * Returns `''` when the output can't be verified to round-trip, or for
  * hostile input (more than 256 levels deep is cut; more than 16 × the
@@ -104,11 +102,10 @@ export interface SanitizeOptions {
 export declare function sanitize(html: string, options?: SanitizeOptions): string
 
 /**
- * Like `element.setHTMLUnsafe(html, options)` (docs/SPEC.md, "`sanitize`
- * and `sanitizeUnsafe`"): parses `html` as the children of
- * `options.context`, applies the configuration as written (a dictionary
- * gets the spec's permissive defaults: `{}` removes nothing) and returns
- * the serialized result. Without a `sanitizer`, it only parses and
+ * Like `element.setHTMLUnsafe(html, options)`: parses `html` as the
+ * children of `options.context`, applies the configuration as written (a
+ * dictionary gets the spec's permissive defaults: `{}` removes nothing) and
+ * returns the serialized result. Without a `sanitizer`, it only parses and
  * re-serializes. The output can execute when rendered, scripts included:
  * use it only with a configuration that is safe for where the output goes.
  * Failures as for `sanitize()`.

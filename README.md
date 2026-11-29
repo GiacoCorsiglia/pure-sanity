@@ -231,19 +231,21 @@ list.
 
 ## Development
 
-Requires Node ≥ 22.18 (tsdown's minimum) and pnpm (version pinned in
+Requires Node ≥ 22.18 (Vite+'s minimum) and pnpm (version pinned in
 `packageManager`; pnpm ≥ 9.7 or Corepack switches to it automatically).
-TypeScript 7 (the native compiler) type-checks; tsdown builds ESM into
+TypeScript 7 (the native compiler) type-checks; Vite+ (`vp pack`, configured in `vite.config.ts`) builds ESM into
 `dist/index.js` and `dist/index.d.ts` from `src/interfaces/public.ts`, the hand-written
 public interface. The parser is internal; `pure-sanity` exports only the
 sanitizer.
 
 ```sh
 pnpm install          # install from the lockfile
+pnpm check            # vp check: format, lint, type-aware checks
+pnpm fix              # the same, fixing what it can
 pnpm typecheck        # tsc 7, no emit
 pnpm test             # fetch the pinned suites, then node --test
 pnpm baseline         # rewrite test/baselines/ from the current results
-pnpm build            # tsdown
+pnpm build            # vp pack
 pnpm bench            # every benchmark gate, with a report (docs/BENCHMARKING.md)
 pnpm bench --check    # the gates: speed, complexity, memory, bundle size (CI)
 pnpm bench:compare    # vs. sanitize-html, DOMPurify, parse5, htmlparser2

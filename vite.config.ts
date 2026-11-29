@@ -38,5 +38,19 @@ export default defineConfig({
   },
   lint: {
     options: { typeAware: true, typeCheck: true },
+    rules: {
+      // node:test's test() and describe() return promises the runner awaits.
+      'typescript/no-floating-promises': ['error', { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test', 'describe'] }] }],
+    },
+    overrides: [
+      // Benchmarks: comma expressions in timed loops, deliberate allocations, and a character-range test.
+      { files: ['bench/**'], rules: { 'no-unused-expressions': 'off', 'unicorn/no-new-array': 'off', 'no-control-regex': 'off' } },
+      // The shims that run the upstream suites evaluate their code.
+      { files: ['test/support/**'], rules: { 'typescript/no-implied-eval': 'off' } },
+      // Type-level assertions are declared and never used.
+      { files: ['**/*.test-d.ts'], rules: { 'no-unused-vars': 'off' } },
+      // `declare class` with `#private` makes the type nominal.
+      { files: ['src/interfaces/**'], rules: { 'no-unused-private-class-members': 'off' } },
+    ],
   },
 })

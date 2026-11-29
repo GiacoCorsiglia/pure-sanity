@@ -2,7 +2,7 @@
 // (docs/TESTING.md and docs/BENCHMARKING.md, "CI"). The workflow only sets up
 // Node and pnpm and calls `node scripts/ci.ts <job>`.
 //   node scripts/ci.ts plan                  on a pull request (PLAN_BASE, PLAN_HEAD): code=false to $GITHUB_OUTPUT if it changes only docs
-//   node scripts/ci.ts check                 typecheck, build, test
+//   node scripts/ci.ts check                 format, lint, typecheck, build, test
 //   node scripts/ci.ts package-oldest-node   build, then the package tests on Node 22.12
 //   node scripts/ci.ts properties-weekly     the properties, random seed (printed), more runs
 //   node scripts/ci.ts oracles               build, then the browser oracles (fixed seed, small budgets)
@@ -75,6 +75,7 @@ const JOBS: Record<string, () => void> = {
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `code=${code}\n`)
   },
   check() {
+    run('pnpm', 'check')
     run('pnpm', 'typecheck')
     run('pnpm', 'build')
     run(process.execPath, 'scripts/test.ts')

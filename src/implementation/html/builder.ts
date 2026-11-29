@@ -2448,7 +2448,6 @@ export class TreeBuilder {
     if (!this.hasTemplateOnStack()) return
     this.generateImpliedEndTagsThoroughly()
     if (this.patches.size > 0) {
-      const t = this.tree
       const n = this.stNode[this.topHtml(G.TEMPLATE)]!
       const patch = this.patches.get(n)
       if (patch !== undefined) {

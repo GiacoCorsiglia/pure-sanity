@@ -554,7 +554,7 @@ different major version is reported.
 | Job | When | Runs |
 |---|---|---|
 | `plan` | Every run | On a pull request, lists the changed files; when every one is Markdown other than `docs/SPEC.md` (which the tests read), every other job is skipped. A skipped job counts as passing for a required check |
-| `check` | Every pull request and push to `main` | `pnpm typecheck`, `pnpm build`, `pnpm test` (gated by `test/milestones.json` during the rewrite: "During the rewrite") |
+| `check` | Every pull request and push to `main` | `pnpm check` (format, lint, types), `pnpm typecheck`, `pnpm build`, `pnpm test` (gated by `test/milestones.json` during the rewrite: "During the rewrite") |
 | `package-oldest-node` | Every pull request and push to `main` | `pnpm build`, then the package tests on Node 22.12 |
 | `oracles`, `oracles-weekly` | Every pull request and push to `main`; weekly | `pnpm build`, then the oracles in all three browsers. A fixed seed and small budgets on pull requests; weekly a random seed (printed) and 2,000 runs per property |
 | `properties-weekly` | Weekly | The properties with a random seed (printed) and more runs |

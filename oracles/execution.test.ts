@@ -14,7 +14,7 @@ import { sanitize, type SanitizeOptions, type SanitizerConfig } from '../src/ind
 import { configArbitrary, htmlArbitrary } from '../test/support/arbitraries.ts'
 import { check, root, useBrowsers, type Engine } from './support/harness.ts'
 import { CONTEXTS, prepare, run, type Mode } from './support/execution.ts'
-import { ALL_VECTORS, CATEGORIES, VECTORS, type Category } from './vectors.ts'
+import { ALL_VECTORS, CATEGORIES, VECTORS } from './vectors.ts'
 
 const pages = useBrowsers()
 

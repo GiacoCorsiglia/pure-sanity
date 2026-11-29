@@ -169,6 +169,7 @@ export function valueRule(v: unknown, attrName: string, attrNs: string | null, w
       return out
     }
   }
+  // oxlint-disable-next-line typescript/no-base-to-string -- any value, only to name it in the error
   return fail(where, `unknown type ${JSON.stringify(typeof type === 'string' ? type : String(type))}`)
 }
 

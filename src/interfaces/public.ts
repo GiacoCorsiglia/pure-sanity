@@ -12,7 +12,7 @@
 //   functions src/index.ts exports match these declarations exactly
 //   (`pnpm typecheck` fails on any difference).
 // - The published dist/index.d.ts is generated from these files alone
-//   (tsdown.config.ts), doc comments included.
+//   (vite.config.ts), doc comments included.
 //
 // A rewrite must not change it (nor ./parser.ts, the internal parser
 // interface). Change it only on purpose, together with docs/SPEC.md.
@@ -38,7 +38,7 @@ export { sanitize, sanitizeUnsafe, type SanitizeOptions } from './sanitize.ts'
 
 /**
  * @internal For the implementation only: the published dist/index.d.ts
- * strips this export (tsdown.config.ts, `stripInternal`), so the package
+ * strips this export (vite.config.ts, `stripInternal`), so the package
  * exports only the five names above.
  */
 export type {

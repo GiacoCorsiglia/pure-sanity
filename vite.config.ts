@@ -37,7 +37,7 @@ export default defineConfig({
     ignorePatterns: ['**/*.json', '**/*.md', '**/*.yml', '**/*.yaml', 'src/implementation/html/entities.ts'],
   },
   lint: {
-    options: { typeAware: true, typeCheck: true },
+    options: { typeAware: true, typeCheck: true, denyWarnings: true },
     rules: {
       // node:test's test() and describe() return promises the runner awaits.
       'typescript/no-floating-promises': ['error', { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test', 'describe'] }] }],

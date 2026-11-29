@@ -8,8 +8,8 @@
 //   node bench/diff.ts [--base <ref>] [--head <ref>] [--repeats <n>] [--only <text>] [--threshold 0.05] [--reference <json>] [--check]
 //
 // --reference (the M6 speed gate against poc, bench/speed-reference.json): a
-// case is slower past its recorded ratio plus the threshold, or past the
-// file's ceiling, instead of past 1 plus the threshold.
+// case is slower past its recorded ratio plus the threshold (the file's,
+// unless --threshold is given), or past the file's ceiling, instead of past 1 plus the threshold.
 //
 // --check exits 1 when a case is slower (the M6 speed gate, decided on PR
 // #31: head against `poc` on one runner). --head runs a checked-out ref in
@@ -43,7 +43,7 @@ const { values: opts } = parseArgs({
     base: { type: 'string', default: process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : 'main' },
     repeats: { type: 'string', default: '1' },
     only: { type: 'string' },
-    threshold: { type: 'string', default: '0.05' },
+    threshold: { type: 'string' },
     json: { type: 'string' },
     head: { type: 'string' },
     check: { type: 'boolean', default: false },
@@ -52,10 +52,13 @@ const { values: opts } = parseArgs({
   strict: true,
 })
 const repeats = Number(opts.repeats)
-const threshold = Number(opts.threshold)
-/** --reference: per-case ratios a case may not exceed by more than the threshold, and a ceiling (bench/speed-reference.json). */
+/** --reference: per-case ratios a case may not exceed by more than the threshold, the threshold, and a ceiling (bench/speed-reference.json). */
 const reference =
-  opts.reference === undefined ? undefined : (JSON.parse(readFileSync(opts.reference, 'utf8')) as { ratios: Record<string, number>; ceiling: number })
+  opts.reference === undefined
+    ? undefined
+    : (JSON.parse(readFileSync(opts.reference, 'utf8')) as { ratios: Record<string, number>; threshold: number; ceiling: number })
+/** --threshold, else the reference's, else 5%. */
+const threshold = Number(opts.threshold ?? reference?.threshold ?? 0.05)
 /** The ratio above which a repeat counts as slower. */
 const limit = (key: string): number => (reference === undefined ? 1 + threshold : Math.min((reference.ratios[key] ?? 1) * (1 + threshold), reference.ceiling))
 

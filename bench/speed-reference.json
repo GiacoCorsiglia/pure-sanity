@@ -1,7 +1,8 @@
 {
-  "comment": "The M6 speed reference (decided on PR #31): each case's median head ÷ proof-of-concept ratio on CI (5 repeats, bench-diff), the highest of four runs at the end of M6 (ef8fe7f, 51f48ff, 5418bb9, 88c1ec2; one run's ratios differ from another's by up to 16% on sub-microsecond cases, so the reference is CI's upper mode). bench/diff.ts --reference fails a case more than 5% slower than its ratio here, and any case above the ceiling. A case not listed has ratio 1. Re-record only on purpose (a faster head may lower a ratio; a slower one needs a decision).",
+  "comment": "The M6 speed reference (decided on PR #31): each case's median head ÷ proof-of-concept ratio on CI (5 repeats, bench-diff), the highest of four runs at the end of M6 (ef8fe7f, 51f48ff, 5418bb9, 88c1ec2; one run's ratios differ from another's by up to 16% on sub-microsecond cases, so the reference is CI's upper mode). bench/diff.ts --reference fails a case more than the threshold slower than its ratio here, and any case above the ceiling. A case not listed has ratio 1. The threshold and ceiling were 5% and 1.4 until 2026-11-29, when unchanged code failed the gate in two CI runs (different cases, up to 7% past its ratio). Re-record only on purpose (a faster head may lower a ratio; a slower one needs a decision).",
   "commit": "ef8fe7f, 51f48ff, 5418bb9, 88c1ec2",
-  "ceiling": 1.4,
+  "threshold": 0.1,
+  "ceiling": 1.55,
   "ratios": {
     "sanitize default / document: comments": 0.928,
     "sanitize default / document: email": 0.843,

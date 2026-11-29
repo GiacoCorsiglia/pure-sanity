@@ -106,8 +106,8 @@ const JOBS: Record<string, () => void> = {
   },
   'speed-weekly'() {
     // The speed gate (decided on PR #31): head against the proof of concept
-    // on this runner, 5 repeats, no case more than 5% slower than its ratio
-    // in bench/speed-reference.json and none past its 1.4x ceiling.
+    // on this runner, 5 repeats, within the threshold and ceiling of
+    // bench/speed-reference.json.
     run(process.execPath, 'bench/diff.ts', '--base', 'poc', '--repeats', '5', '--reference', 'bench/speed-reference.json', '--check')
   },
   'bench-weekly'() {

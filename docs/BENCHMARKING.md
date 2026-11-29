@@ -315,7 +315,7 @@ runs the same way locally; the workflow only sets up Node and pnpm, caches
 | Job | When | Runs |
 |---|---|---|
 | `gates` | Every pull request and push to `main` | `pnpm build`, `pnpm bench --check` |
-| `speed-weekly` | Weekly, and `workflow_dispatch` | The speed gate (decided on PR #31): head against the proof of concept on one runner, 5 repeats, against `bench/speed-reference.json` (each case's highest ratio over four CI runs at the end of M6, and a 1.4× ceiling): a case fails when, in at least 4 of the 5 repeats, it is more than 5% slower than its recorded ratio or past the ceiling (`bench/diff.ts --base poc --reference … --check`). A case not in the file has ratio 1. A sample of only a few calls (the 1 MB cases) starts with a full GC, and both sides get the same call count. Not on pull requests, to save Actions minutes: run `pnpm bench:diff --base poc --repeats 5 --reference bench/speed-reference.json --check` locally before a speed-sensitive change, or `pnpm bench:diff` for head against `main` |
+| `speed-weekly` | Weekly, and `workflow_dispatch` | The speed gate (decided on PR #31): head against the proof of concept on one runner, 5 repeats, against `bench/speed-reference.json` (each case's highest ratio over four CI runs at the end of M6, with a 10% threshold and a 1.55× ceiling): a case fails when, in at least 4 of the 5 repeats, it is more than 10% slower than its recorded ratio or past the ceiling (`bench/diff.ts --base poc --reference … --check`). A case not in the file has ratio 1. A sample of only a few calls (the 1 MB cases) starts with a full GC, and both sides get the same call count. Not on pull requests, to save Actions minutes: run `pnpm bench:diff --base poc --repeats 5 --reference bench/speed-reference.json --check` locally before a speed-sensitive change, or `pnpm bench:diff` for head against `main` |
 | `bench-weekly` | Weekly | `pnpm bench:compare` and the full memory report, uploaded as an artifact |
 | `bench-reference` | `workflow_dispatch` | `pnpm bench --check --update-baseline` on CI's machine, and `pnpm bench:impl`; uploads the reference files and results as an artifact, to commit by hand |
 
@@ -350,7 +350,8 @@ The plan is [`REWRITE.md`](REWRITE.md). For the benchmarks:
    against a `poc` checkout must report no case first. At M6 the rewrite
    was faster on 28 of 58 cases and 1.07–1.37× on the rest; the bar was
    then set (PR #31) to no regression from those ratios, recorded in
-   `bench/speed-reference.json`, under a 1.4× ceiling. That same-runner
+   `bench/speed-reference.json`, under a 1.4× ceiling (since widened, with
+   the threshold, for runner noise: "CI", `speed-weekly`). That same-runner
    gate replaces the calibrated speed scores of the `gates` job, which
    stay report-only: across CI machines they moved by up to 3× between
    runs, more than their 2× limit.

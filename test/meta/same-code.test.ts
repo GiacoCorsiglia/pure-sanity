@@ -73,7 +73,9 @@ const css: string[] = []
 
 const tokenizer = new SuiteFiles('html5lib-tests')
 for (const file of claimFiles(tokenizer, 'tokenizer')) {
-  for (const c of (JSON.parse(tokenizer.read(file)) as { tests?: { input: string; initialStates?: HtmlTokenizerState[]; lastStartTag?: string; doubleEscaped?: boolean }[] }).tests ?? []) {
+  for (const c of (
+    JSON.parse(tokenizer.read(file)) as { tests?: { input: string; initialStates?: HtmlTokenizerState[]; lastStartTag?: string; doubleEscaped?: boolean }[] }
+  ).tests ?? []) {
     const html = c.doubleEscaped ? c.input.replace(/\\u([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : c.input
     for (const state of c.initialStates ?? ['Data state']) htmlInputs.push({ html, state, lastStartTag: c.lastStartTag })
   }
@@ -91,9 +93,19 @@ for (const file of claimFiles(cssSuite, 'css-parsing-tests')) {
 // Where the public API's tokenizer meets each initial state.
 const WRAP: Record<HtmlTokenizerState, (s: string) => { html: string; context: string }[]> = {
   'Data state': (s) => [{ html: s, context: 'body' }],
-  'RCDATA state': (s) => [{ html: `<textarea>${s}`, context: 'body' }, { html: s, context: 'textarea' }, { html: s, context: 'title' }],
-  'RAWTEXT state': (s) => [{ html: `<style>${s}`, context: 'body' }, { html: `<xmp>${s}`, context: 'body' }],
-  'Script data state': (s) => [{ html: `<script>${s}`, context: 'body' }, { html: s, context: 'script' }],
+  'RCDATA state': (s) => [
+    { html: `<textarea>${s}`, context: 'body' },
+    { html: s, context: 'textarea' },
+    { html: s, context: 'title' },
+  ],
+  'RAWTEXT state': (s) => [
+    { html: `<style>${s}`, context: 'body' },
+    { html: `<xmp>${s}`, context: 'body' },
+  ],
+  'Script data state': (s) => [
+    { html: `<script>${s}`, context: 'body' },
+    { html: s, context: 'script' },
+  ],
   'PLAINTEXT state': (s) => [{ html: `<plaintext>${s}`, context: 'body' }],
   'CDATA section state': (s) => [{ html: `<svg><![CDATA[${s}`, context: 'body' }],
 }

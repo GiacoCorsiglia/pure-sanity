@@ -30,7 +30,10 @@ describe('API', () => {
     // The Sanitizer's permissive defaults keep other attributes and comments; an element's
     // attributes list limits that element (target goes); sanitize removes the unsafe ones.
     assertFormatting(sanitize(input, { sanitizer }), '<p title="t" data-x="1">Hi <b>there</b><!--c--><a href="https://a.example/">l</a></p>')
-    assertFormatting(sanitizeUnsafe(input, { sanitizer }), '<p title="t" data-x="1" onclick="x()">Hi <b>there</b><!--c--><a href="https://a.example/">l</a></p>')
+    assertFormatting(
+      sanitizeUnsafe(input, { sanitizer }),
+      '<p title="t" data-x="1" onclick="x()">Hi <b>there</b><!--c--><a href="https://a.example/">l</a></p>',
+    )
     assertFormatting(sanitize('<td>x</td>', { context: 'tr' }), '<td>x</td>')
   })
 
@@ -212,7 +215,7 @@ describe('API > sanitize and sanitizeUnsafe', () => {
     assertFormatting(sanitizeUnsafe(html, { sanitizer: c }), '<p title="a" data-x="1" onclick="x()">x<!--c--><script>s()</script></p>')
   })
 
-  test("a Sanitizer: its configuration, then remove unsafe on a copy in sanitize; s never changes", () => {
+  test('a Sanitizer: its configuration, then remove unsafe on a copy in sanitize; s never changes', () => {
     const s = new Sanitizer({ elements: ['p', 'script'], attributes: ['title', 'onclick'] })
     const before = got(s)
     assertFormatting(sanitize(html, { sanitizer: s }), '<p title="a" data-x="1">x<!--c--></p>')
@@ -280,22 +283,31 @@ describe('API > sanitize and sanitizeUnsafe', () => {
         throw boom
       },
     }
-    assert.throws(() => sanitize('x', { sanitizer: config }), (e) => e === boom)
+    assert.throws(
+      () => sanitize('x', { sanitizer: config }),
+      (e) => e === boom,
+    )
     const options = {
       get sanitizer(): SanitizerConfig {
         throw boom
       },
     }
-    assert.throws(() => sanitizeUnsafe('x', options), (e) => e === boom)
+    assert.throws(
+      () => sanitizeUnsafe('x', options),
+      (e) => e === boom,
+    )
     const iter = {
       [Symbol.iterator]() {
         throw boom
       },
     }
-    assert.throws(() => new Sanitizer({ elements: iter as unknown as string[] }), (e) => e === boom)
+    assert.throws(
+      () => new Sanitizer({ elements: iter as unknown as string[] }),
+      (e) => e === boom,
+    )
   })
 
-  test("all arguments are converted and validated first: with the script context, an invalid sanitizer still throws", () => {
+  test('all arguments are converted and validated first: with the script context, an invalid sanitizer still throws', () => {
     assert.equal(sanitize('<b>x</b>', { context: 'script' }), '')
     assertTypeError(() => sanitize('x', { context: 'script', sanitizer: { elements: ['p'], removeElements: ['p'] } }))
     assertTypeError(() => sanitize('x', { context: 'script', sanitizer: 'nope' as 'default' }))
@@ -322,9 +334,15 @@ describe('API > sanitize and sanitizeUnsafe', () => {
         return { elements: ['p', 'script'], attributes: ['onclick'] }
       },
     }
-    assertFormatting(sanitizeUnsafe('<p onclick="x" title="t">a<!--c--><script>s</script></p><b>b</b>', { sanitizer: other as unknown as Sanitizer }), '<p onclick="x">a<!--c--><script>s</script></p>')
+    assertFormatting(
+      sanitizeUnsafe('<p onclick="x" title="t">a<!--c--><script>s</script></p><b>b</b>', { sanitizer: other as unknown as Sanitizer }),
+      '<p onclick="x">a<!--c--><script>s</script></p>',
+    )
     // sanitize applies remove unsafe; the comment stays (permissive default).
-    assertFormatting(sanitize('<p onclick="x" title="t">a<!--c--><script>s</script></p><b>b</b>', { sanitizer: other as unknown as Sanitizer }), '<p>a<!--c--></p>')
+    assertFormatting(
+      sanitize('<p onclick="x" title="t">a<!--c--><script>s</script></p><b>b</b>', { sanitizer: other as unknown as Sanitizer }),
+      '<p>a<!--c--></p>',
+    )
     // Inherited, any value.
     const inherited = Object.create({ [marker]: 0 }) as { get?: () => SanitizerConfig }
     inherited.get = () => ({ elements: ['b'] })

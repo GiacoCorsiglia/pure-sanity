@@ -6,7 +6,24 @@
 
 import { decodeText } from '../html/canon.ts'
 import * as G from '../html/tags.ts'
-import { A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ANS_NONE, ANS_XLINK, ANS_XML, ANS_XMLNS, ATTR_STRIDE, ELEMENT, isWellFormed, NS_HTML, NS_MATH, NS_SVG, type Tree } from '../html/tree.ts'
+import {
+  A_ADJ_SHIFT,
+  A_RAW,
+  A_REFS,
+  A_REMOVED,
+  A_STR,
+  ANS_NONE,
+  ANS_XLINK,
+  ANS_XML,
+  ANS_XMLNS,
+  ATTR_STRIDE,
+  ELEMENT,
+  isWellFormed,
+  NS_HTML,
+  NS_MATH,
+  NS_SVG,
+  type Tree,
+} from '../html/tree.ts'
 import { Out } from './out.ts'
 import { type Context, emittedAttr, firstUnit, isVoid, type Sink, Walker } from './walk.ts'
 
@@ -75,7 +92,32 @@ const INTEGRATION_CLEAR = S_P | S_LI | S_DD | S_NOBR | S_BUTTON | S_SELECT | S_H
 
 /** The "in body" start tag groups that can be plain (the rest never are). */
 const PLAIN_GROUP = new Uint8Array(G.B_IGNORE + 1)
-for (const g of [G.B_OTHER, G.B_FORMATTING, G.B_VOID, G.B_INPUT, G.B_PARAM, G.B_BLOCK, G.B_HEADING, G.B_PRE, G.B_FORM, G.B_LI, G.B_DD_DT, G.B_BUTTON, G.B_A, G.B_NOBR, G.B_APPLET, G.B_HR, G.B_TEXTAREA, G.B_NOSCRIPT, G.B_SELECT, G.B_OPTION, G.B_OPTGROUP, G.B_IFRAME, G.B_NOEMBED, G.B_XMP]) {
+for (const g of [
+  G.B_OTHER,
+  G.B_FORMATTING,
+  G.B_VOID,
+  G.B_INPUT,
+  G.B_PARAM,
+  G.B_BLOCK,
+  G.B_HEADING,
+  G.B_PRE,
+  G.B_FORM,
+  G.B_LI,
+  G.B_DD_DT,
+  G.B_BUTTON,
+  G.B_A,
+  G.B_NOBR,
+  G.B_APPLET,
+  G.B_HR,
+  G.B_TEXTAREA,
+  G.B_NOSCRIPT,
+  G.B_SELECT,
+  G.B_OPTION,
+  G.B_OPTGROUP,
+  G.B_IFRAME,
+  G.B_NOEMBED,
+  G.B_XMP,
+]) {
   PLAIN_GROUP[g] = 1
 }
 

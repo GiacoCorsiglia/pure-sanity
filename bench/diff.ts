@@ -54,7 +54,8 @@ const { values: opts } = parseArgs({
 const repeats = Number(opts.repeats)
 const threshold = Number(opts.threshold)
 /** --reference: per-case ratios a case may not exceed by more than the threshold, and a ceiling (bench/speed-reference.json). */
-const reference = opts.reference === undefined ? undefined : (JSON.parse(readFileSync(opts.reference, 'utf8')) as { ratios: Record<string, number>; ceiling: number })
+const reference =
+  opts.reference === undefined ? undefined : (JSON.parse(readFileSync(opts.reference, 'utf8')) as { ratios: Record<string, number>; ceiling: number })
 /** The ratio above which a repeat counts as slower. */
 const limit = (key: string): number => (reference === undefined ? 1 + threshold : Math.min((reference.ratios[key] ?? 1) * (1 + threshold), reference.ceiling))
 
@@ -108,7 +109,7 @@ const gc = runInNewContext('gc') as () => void
 /** Median over interleaved samples of head time ÷ base time. */
 function ratio(h: () => unknown, b: () => unknown): number {
   // Warm up until both sides have run for 100 ms, so both are optimized before the first sample.
-  for (const t0 = performance.now(); performance.now() - t0 < 200; ) h(), b()
+  for (const t0 = performance.now(); performance.now() - t0 < 200;) (h(), b())
   // One call count for both sides, and, where a sample is only a few calls (the 1 MB cases), a full GC
   // before each timing: there, garbage one side left was collected in the other's time, which made poc
   // up to 12% slower than itself. Not for the rest: thousands of GCs age out code V8 then recompiles.
@@ -133,13 +134,18 @@ function ratio(h: () => unknown, b: () => unknown): number {
   return rs[SAMPLES >> 1]!
 }
 
-console.log(`# Speed, head ${opts.head === undefined ? git('rev-parse', '--short', 'HEAD') : `${opts.head} (${headSha!.slice(0, 8)})`} vs base ${opts.base} (${sha.slice(0, 8)}): head time ÷ base time\n`)
+console.log(
+  `# Speed, head ${opts.head === undefined ? git('rev-parse', '--short', 'HEAD') : `${opts.head} (${headSha!.slice(0, 8)})`} vs base ${opts.base} (${sha.slice(0, 8)}): head time ÷ base time\n`,
+)
 const results: Record<string, number[]> = {}
 for (let r = 0; r < repeats; r++)
   for (const c of cases) {
     const input = flatten(c.input)
     const b = baseCases.get(c.key)!
-    const x = ratio(() => c.fn(input), () => b.fn(input))
+    const x = ratio(
+      () => c.fn(input),
+      () => b.fn(input),
+    )
     ;(results[c.key] ??= []).push(x)
     console.log(`${c.key.padEnd(72)} ${x.toFixed(3)}${repeats > 1 ? ` (repeat ${r + 1})` : ''}`)
   }
@@ -148,8 +154,13 @@ const changed = Object.entries(results).filter(([k, xs]) => Math.abs(median(xs) 
 const slowerIn = (k: string, xs: number[]) => xs.filter((x) => x > limit(k)).length
 /** Slower: past the limit in at least 4 of every 5 repeats (rounded up). */
 const needed = Math.ceil((repeats * 4) / 5)
-const slower = Object.entries(results).filter(([k, xs]) => repeats > 1 && slowerIn(k, xs) >= needed).map(([k]) => k)
-const past = reference === undefined ? `more than ${threshold * 100}% slower` : `more than ${threshold * 100}% slower than ${opts.reference}, or past ${reference.ceiling}×,`
+const slower = Object.entries(results)
+  .filter(([k, xs]) => repeats > 1 && slowerIn(k, xs) >= needed)
+  .map(([k]) => k)
+const past =
+  reference === undefined
+    ? `more than ${threshold * 100}% slower`
+    : `more than ${threshold * 100}% slower than ${opts.reference}, or past ${reference.ceiling}×,`
 const summary = [
   `### Speed: head vs ${opts.base}`,
   '',
@@ -157,7 +168,15 @@ const summary = [
   '',
   changed.length === 0
     ? '(none)'
-    : table(['case', 'head ÷ base', ...(reference ? ['limit'] : []), ...(repeats > 1 ? ['repeats past it', 'verdict'] : [])], changed.map(([k, xs]) => [k, median(xs).toFixed(3), ...(reference ? [limit(k).toFixed(3)] : []), ...(repeats > 1 ? [`${slowerIn(k, xs)} of ${xs.length}`, slower.includes(k) ? 'slower' : ''] : [])])),
+    : table(
+        ['case', 'head ÷ base', ...(reference ? ['limit'] : []), ...(repeats > 1 ? ['repeats past it', 'verdict'] : [])],
+        changed.map(([k, xs]) => [
+          k,
+          median(xs).toFixed(3),
+          ...(reference ? [limit(k).toFixed(3)] : []),
+          ...(repeats > 1 ? [`${slowerIn(k, xs)} of ${xs.length}`, slower.includes(k) ? 'slower' : ''] : []),
+        ]),
+      ),
   '',
   ...(repeats > 1 ? [`Slower (${past} in at least ${needed} of ${repeats} repeats): ${slower.length === 0 ? 'none' : slower.join('; ')}.`, ''] : []),
   ...(skipped.length ? [`Left out, because they throw on head or base: ${skipped.map((s) => `${s.key} (${s.why})`).join('; ')}.`, ''] : []),

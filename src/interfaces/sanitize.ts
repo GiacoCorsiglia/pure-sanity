@@ -70,8 +70,25 @@ export interface SanitizeOptions {
    * @example
    * sanitize('<td>x</td>', { context: 'tr' }) // '<td>x</td>'
    */
-  context?: 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot'
-    | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script' | undefined
+  context?:
+    | 'body'
+    | 'html'
+    | 'form'
+    | 'table'
+    | 'caption'
+    | 'colgroup'
+    | 'tbody'
+    | 'thead'
+    | 'tfoot'
+    | 'tr'
+    | 'td'
+    | 'th'
+    | 'select'
+    | 'template'
+    | 'textarea'
+    | 'title'
+    | 'script'
+    | undefined
 }
 
 // ---- Functions ----
@@ -117,4 +134,3 @@ export declare function sanitize(html: string, options?: SanitizeOptions): strin
  * sanitizeUnsafe('<p>a<p>b') // '<p>a</p><p>b</p>'
  */
 export declare function sanitizeUnsafe(html: string, options?: SanitizeOptions): string
-

@@ -43,7 +43,9 @@ for (const file of claimFiles(suite, 'css-wpt')) {
         const result =
           loadError ??
           outcome(() => {
-            const sanitizer = { elements: [{ name: 'div', attributes: [{ name: 'style', $value: { type: 'style' as const, properties: ['content', 'color'] } }] }] }
+            const sanitizer = {
+              elements: [{ name: 'div', attributes: [{ name: 'style', $value: { type: 'style' as const, properties: ['content', 'color'] } }] }],
+            }
             for (const source of css) {
               parseCssDeclarationList(source)
               sanitize(`<div style="${source.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></div>`, { sanitizer, context: 'body' })

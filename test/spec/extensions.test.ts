@@ -92,7 +92,9 @@ describe('Extensions', () => {
     assertTypeError(() => new Sanitizer({ $urls: { schemes: { https: 1 } } } as unknown as SanitizerConfig))
     assertTypeError(() => new Sanitizer({ $urls: { schemes: { https: [1] } } } as unknown as SanitizerConfig))
     assertTypeError(() => new Sanitizer({ elements: [{ name: 'a', $setAttributes: { rel: 1 } }] } as unknown as SanitizerConfig))
-    assertTypeError(() => new Sanitizer({ elements: [{ name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: [1] } }] }] } as unknown as SanitizerConfig))
+    assertTypeError(
+      () => new Sanitizer({ elements: [{ name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: [1] } }] }] } as unknown as SanitizerConfig),
+    )
   })
 
   test('types: undefined members are absent; null as a dictionary is empty; null elsewhere throws', () => {
@@ -108,7 +110,9 @@ describe('Extensions', () => {
     assertTypeError(() => on({ allow: ['x'] }))
     assertTypeError(() => on({ type: 'exact' }))
     assertTypeError(() => on({ type: 'tokens' }))
-    assertTypeError(() => new Sanitizer({ elements: [{ name: 'div', attributes: [{ name: 'style', $value: { type: 'style' } }] }] } as unknown as SanitizerConfig))
+    assertTypeError(
+      () => new Sanitizer({ elements: [{ name: 'div', attributes: [{ name: 'style', $value: { type: 'style' } }] }] } as unknown as SanitizerConfig),
+    )
   })
 
   test('URLs: the scheme is found as the URL parser finds it', () => {
@@ -199,7 +203,7 @@ describe('Extensions > $urls: a URL policy', () => {
   })
 
   test('host entries are canonicalized with the URL parser', () => {
-    const hosts = (entries: string[]) => (new Sanitizer({ $urls: { schemes: { https: entries } } }).get().$urls!.schemes!.https as string[])
+    const hosts = (entries: string[]) => new Sanitizer({ $urls: { schemes: { https: entries } } }).get().$urls!.schemes!.https as string[]
     assert.deepEqual(hosts(['WWW.Example.COM', 'bücher.de', '0x7f.1', 'a.example:08080', '[::1]:8080', '*.Sub.Example']), [
       'www.example.com',
       'xn--bcher-kva.de',
@@ -211,7 +215,20 @@ describe('Extensions > $urls: a URL policy', () => {
   })
 
   test('invalid host entries throw TypeError', () => {
-    for (const e of ['https://a.example', 'a.example/x', 'a.example?q', 'a.example#f', 'u@a.example', 'a.*.example', 'a*.example', '*', 'a.example:', 'a.example:x', 'a.example:65536', '']) {
+    for (const e of [
+      'https://a.example',
+      'a.example/x',
+      'a.example?q',
+      'a.example#f',
+      'u@a.example',
+      'a.*.example',
+      'a*.example',
+      '*',
+      'a.example:',
+      'a.example:x',
+      'a.example:65536',
+      '',
+    ]) {
       assertTypeError(() => new Sanitizer({ $urls: { schemes: { https: [e] } } }), e)
     }
   })
@@ -248,7 +265,23 @@ describe('Extensions > $urls: a URL policy', () => {
   })
 
   test('where it applies: the one-URL attributes, on any element', () => {
-    const attrs = ['href', 'src', 'action', 'formaction', 'cite', 'poster', 'background', 'longdesc', 'data', 'codebase', 'manifest', 'dynsrc', 'lowsrc', 'classid', 'icon']
+    const attrs = [
+      'href',
+      'src',
+      'action',
+      'formaction',
+      'cite',
+      'poster',
+      'background',
+      'longdesc',
+      'data',
+      'codebase',
+      'manifest',
+      'dynsrc',
+      'lowsrc',
+      'classid',
+      'icon',
+    ]
     for (const a of attrs) {
       const out = sanitizeUnsafe(`<span ${a}="http://x.example/">x</span>`, { sanitizer: { $urls: { schemes: { https: true } } } })
       assertFormatting(out, '<span>x</span>', a)
@@ -257,12 +290,18 @@ describe('Extensions > $urls: a URL policy', () => {
       sanitizeUnsafe('<svg><a xlink:href="http://x.example/"></a></svg>', { sanitizer: { $urls: { schemes: { https: true } } } }),
       '<svg><a></a></svg>',
     )
-    assertFormatting(sanitizeUnsafe('<span title="http://x.example/">x</span>', { sanitizer: { $urls: { schemes: { https: true } } } }), '<span title="http://x.example/">x</span>')
+    assertFormatting(
+      sanitizeUnsafe('<span title="http://x.example/">x</span>', { sanitizer: { $urls: { schemes: { https: true } } } }),
+      '<span title="http://x.example/">x</span>',
+    )
   })
 
   test('where it applies: URL lists; any failing URL removes the whole attribute', () => {
     const c = { sanitizer: { $urls: { schemes: { https: true }, relative: false } } }
-    assertFormatting(sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">', c), '<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">')
+    assertFormatting(
+      sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">', c),
+      '<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">',
+    )
     assertFormatting(sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, http://a.example/2.png 2x">', c), '<img>')
     assertFormatting(sanitizeUnsafe('<link imagesrcset="https://a.example/1.png 1x">', c), '<link imagesrcset="https://a.example/1.png 1x">')
     assertFormatting(sanitizeUnsafe('<link imagesrcset="https://a.example/1.png 1x, http://a.example/2.png 2x">', c), '<link>')
@@ -277,7 +316,11 @@ describe('Extensions > $urls: a URL policy', () => {
     assertFormatting(sanitizeUnsafe('<div style="background: url(http://x.example/a.png); color: red">x</div>', c), '<div style="color: red;">x</div>')
     for (const a of ['fill', 'stroke', 'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'cursor']) {
       assertFormatting(sanitizeUnsafe(`<svg><rect ${a}="url(http://x.example/#a)"></rect></svg>`, c), '<svg><rect></rect></svg>', a)
-      assertFormatting(sanitizeUnsafe(`<svg><rect ${a}="url(https://x.example/#a)"></rect></svg>`, c), `<svg><rect ${a}="url(https://x.example/#a)"></rect></svg>`, a)
+      assertFormatting(
+        sanitizeUnsafe(`<svg><rect ${a}="url(https://x.example/#a)"></rect></svg>`, c),
+        `<svg><rect ${a}="url(https://x.example/#a)"></rect></svg>`,
+        a,
+      )
     }
     // Containing `;`, `{` or `}`: removed.
     assertFormatting(sanitizeUnsafe('<svg><rect fill="red; x: y"></rect></svg>', c), '<svg><rect></rect></svg>')
@@ -291,7 +334,11 @@ describe('Extensions > $urls: a URL policy', () => {
         assertFormatting(sanitizeUnsafe(`<svg><${el} attributeName="${name}" to="x"></${el}></svg>`, c), `<svg><${el} to="x"></${el}></svg>`, `${el} ${name}`)
       }
       for (const name of ['HREF', ' href', 'a:b:href', 'hrefx', 'x']) {
-        assertFormatting(sanitizeUnsafe(`<svg><${el} attributeName="${name}"></${el}></svg>`, c), `<svg><${el} attributeName="${name}"></${el}></svg>`, `${el} ${name}`)
+        assertFormatting(
+          sanitizeUnsafe(`<svg><${el} attributeName="${name}"></${el}></svg>`, c),
+          `<svg><${el} attributeName="${name}"></${el}></svg>`,
+          `${el} ${name}`,
+        )
       }
     }
     // Without a URL policy, sanitizeUnsafe keeps them.
@@ -301,7 +348,10 @@ describe('Extensions > $urls: a URL policy', () => {
   test('whitespace in one URL is normalized, and written out normalized', () => {
     const c = { sanitizer: { elements: [{ name: 'a', attributes: ['href'] }], $urls: { schemes: { https: true } } } }
     assertFormatting(sanitizeUnsafe('<a href="https://a.example/my file.pdf">x</a>', c), '<a href="https://a.example/my%20file.pdf">x</a>')
-    assertFormatting(sanitizeUnsafe('<a href="https://ok.example/x javascript:alert(1)">x</a>', c), '<a href="https://ok.example/x%20javascript:alert(1)">x</a>')
+    assertFormatting(
+      sanitizeUnsafe('<a href="https://ok.example/x javascript:alert(1)">x</a>', c),
+      '<a href="https://ok.example/x%20javascript:alert(1)">x</a>',
+    )
     assertFormatting(sanitizeUnsafe('<a href=" \x01https://a.example/a\tb\nc\rd \x0c%41 ">x</a>', c), '<a href="https://a.example/abcd%20%0C%41">x</a>')
     // A space in a host fails a host list.
     assert.equal(hrefKept('https://a .example/', { schemes: { https: ['a.example'] } }), false)

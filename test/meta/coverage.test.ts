@@ -47,7 +47,10 @@ test('every SPEC heading has a spec test', () => {
 
 test('every top-level spec describe names a SPEC heading', () => {
   const headings = new Set(specHeadings())
-  assert.deepEqual([...describedNames()].filter((n) => !headings.has(n)), [])
+  assert.deepEqual(
+    [...describedNames()].filter((n) => !headings.has(n)),
+    [],
+  )
 })
 
 test('the nothing-to-test list names headings that exist', () => {

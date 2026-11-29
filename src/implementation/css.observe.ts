@@ -1,15 +1,18 @@
 // The parser interface's CSS functions (../interfaces/parser.ts): the CSS
 // parser's results in the css-parsing-tests JSON format.
 import type { CssJson } from '../interfaces/parser.ts'
-import {
-  AT_RULE, DECLARATION, ERR_EMPTY, ERR_EXTRA, Parser, V_EOF, V_HASH_ID, V_INTEGER, type Values,
-} from './css/parser.ts'
+import { AT_RULE, DECLARATION, ERR_EMPTY, ERR_EXTRA, Parser, V_EOF, V_HASH_ID, V_INTEGER, type Values } from './css/parser.ts'
 import * as T from './css/tokenizer.ts'
 
 const parser = new Parser()
 
 const PUNCTUATION: Record<number, string> = {
-  [T.WHITESPACE]: ' ', [T.CDO]: '<!--', [T.CDC]: '-->', [T.COLON]: ':', [T.SEMICOLON]: ';', [T.COMMA]: ',',
+  [T.WHITESPACE]: ' ',
+  [T.CDO]: '<!--',
+  [T.CDC]: '-->',
+  [T.COLON]: ':',
+  [T.SEMICOLON]: ';',
+  [T.COMMA]: ',',
 }
 const BLOCKS: Record<number, string> = { [T.OPEN_CURLY]: '{}', [T.OPEN_SQUARE]: '[]', [T.OPEN_PAREN]: '()' }
 const CLOSERS: Record<number, string> = { [T.CLOSE_CURLY]: '}', [T.CLOSE_SQUARE]: ']', [T.CLOSE_PAREN]: ')' }

@@ -49,7 +49,11 @@ test('*.observe.ts modules are imported only by src/parser.ts, and import only w
 
 test('neither entry reaches a package dependency or a dynamic import()', () => {
   for (const [f, imports] of [...index, ...parser]) {
-    assert.deepEqual(imports.bare.filter((s) => !s.startsWith('node:')), [], `${rel(f)} imports a package`)
+    assert.deepEqual(
+      imports.bare.filter((s) => !s.startsWith('node:')),
+      [],
+      `${rel(f)} imports a package`,
+    )
     assert.equal(imports.dynamic, false, `${rel(f)} uses import()`)
   }
   for (const f of globSync('src/**/*.ts', { cwd: repoRoot })) {
@@ -65,7 +69,10 @@ const contractFiles = ['test/**/*.ts', 'oracles/**/*.ts', 'scripts/**/*.ts', 'be
 const SPECIFIER = /(?:^|[\s;])(?:import|export)\s(?:[^'"`;]*?\sfrom\s*)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g
 
 test('contract code imports src/ only through src/index.ts and src/parser.ts, types and dynamic imports included', () => {
-  assert.ok(contractFiles.some((f) => f.startsWith('bench/')), 'bench files exist to check')
+  assert.ok(
+    contractFiles.some((f) => f.startsWith('bench/')),
+    'bench files exist to check',
+  )
   const allowed = new Set(['src/index.ts', 'src/parser.ts'])
   for (const f of contractFiles) {
     for (const m of readFileSync(resolve(repoRoot, f), 'utf8').matchAll(SPECIFIER)) {

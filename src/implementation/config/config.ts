@@ -7,12 +7,8 @@
 // name and namespace, since the spec compares entries by those (SPEC,
 // "Deviations" §5) and only get() exposes an order, which it sorts.
 
-import {
-  onRuleRemoves, safeOnAttributes, setAttributes, urlPolicy, type UrlPolicyC, valueRule, type ValueRuleC,
-} from './extensions.ts'
-import {
-  BASELINE_REMOVE_ELEMENTS, DEFAULT_ATTRIBUTES, DEFAULT_ELEMENTS, EVENT_HANDLERS, NON_REPLACEABLE, NS_HTML,
-} from './tables.ts'
+import { onRuleRemoves, safeOnAttributes, setAttributes, urlPolicy, type UrlPolicyC, valueRule, type ValueRuleC } from './extensions.ts'
+import { BASELINE_REMOVE_ELEMENTS, DEFAULT_ATTRIBUTES, DEFAULT_ELEMENTS, EVENT_HANDLERS, NON_REPLACEABLE, NS_HTML } from './tables.ts'
 import { dict, fail, isObject, seq, toStr } from './webidl.ts'
 
 // ---- Entries ----
@@ -708,4 +704,3 @@ export function removeUnsafe(c: Config): boolean {
   }
   return result
 }
-

@@ -9,7 +9,12 @@ export const NS_XLINK = 'http://www.w3.org/1999/xlink'
 
 const words = (s: string): string[] => s.split(/\s+/).filter(Boolean)
 /** Lines of "element attribute…". */
-const entries = (s: string): [string, string[]][] => s.split('\n').map((l) => words(l)).filter((w) => w.length > 0).map((w) => [w[0]!, w.slice(1)])
+const entries = (s: string): [string, string[]][] =>
+  s
+    .split('\n')
+    .map((l) => words(l))
+    .filter((w) => w.length > 0)
+    .map((w) => [w[0]!, w.slice(1)])
 
 /**
  * The built-in safe default configuration's elements, by namespace: each
@@ -18,7 +23,9 @@ const entries = (s: string): [string, string[]][] => s.split('\n').map((l) => wo
  * list).
  */
 export const DEFAULT_ELEMENTS: [namespace: string, entries: [string, string[]][]][] = [
-  [NS_HTML, entries(`
+  [
+    NS_HTML,
+    entries(`
   a href hreflang type
   abbr
   address
@@ -94,8 +101,11 @@ export const DEFAULT_ELEMENTS: [namespace: string, entries: [string, string[]][]
   ul
   var
   wbr
-`)],
-  [NS_MATHML, entries(`
+`),
+  ],
+  [
+    NS_MATHML,
+    entries(`
   a href hreflang type
   math
   merror
@@ -124,8 +134,11 @@ export const DEFAULT_ELEMENTS: [namespace: string, entries: [string, string[]][]
   munder accentunder
   munderover accent accentunder
   semantics
-`)],
-  [NS_SVG, entries(`
+`),
+  ],
+  [
+    NS_SVG,
+    entries(`
   a href hreflang type
   circle cx cy pathLength r
   defs
@@ -145,7 +158,8 @@ export const DEFAULT_ELEMENTS: [namespace: string, entries: [string, string[]][]
   textPath lengthAdjust method path side spacing startOffset textLength
   title
   tspan dx dy lengthAdjust rotate textLength x y
-`)],
+`),
+  ],
 ]
 
 /** The built-in safe default configuration's global attributes (null namespace). */
@@ -171,7 +185,11 @@ export const BASELINE_REMOVE_ELEMENTS: [string, string][] = [
 ]
 
 /** The built-in non-replaceable elements list. */
-export const NON_REPLACEABLE: [string, string][] = [['html', NS_HTML], ['svg', NS_SVG], ['math', NS_MATHML]]
+export const NON_REPLACEABLE: [string, string][] = [
+  ['html', NS_HTML],
+  ['svg', NS_SVG],
+  ['math', NS_MATHML],
+]
 
 /** Event handler content attributes, which "remove unsafe" removes (SPEC appendix: HTML, other specs and Chromium). */
 export const EVENT_HANDLERS = words(`

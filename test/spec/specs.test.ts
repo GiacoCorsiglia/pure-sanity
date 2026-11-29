@@ -12,7 +12,15 @@ const INDEX = fileURLToPath(new URL('../../src/index.ts', import.meta.url))
 
 describe('The specs', () => {
   test('URL checks use the runtime URL parser: what it reads as javascript: is javascript:', () => {
-    for (const href of ['javascript:x', 'JavaScript:x', ' javascript:x', 'java&#9;script:x', 'java&#10;scr&#13;ipt:x', '&#1;javascript:x', 'javascript&colon;x']) {
+    for (const href of [
+      'javascript:x',
+      'JavaScript:x',
+      ' javascript:x',
+      'java&#9;script:x',
+      'java&#10;scr&#13;ipt:x',
+      '&#1;javascript:x',
+      'javascript&colon;x',
+    ]) {
       assertFormatting(sanitize(`<a href="${href}">x</a>`), '<a>x</a>', href)
     }
     assertFormatting(sanitize('<a href="javascripts:x">x</a>'), '<a href="javascripts:x">x</a>')

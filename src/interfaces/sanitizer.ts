@@ -20,9 +20,11 @@ export type List<T> = readonly T[]
  * A config type with every list a mutable array, as `get()` returns it (a
  * fresh copy, as WebIDL converts a returned sequence).
  */
-export type WithArrays<T> = T extends string | number | boolean | null | undefined ? T
-  : T extends readonly (infer U)[] ? WithArrays<U>[]
-  : { -readonly [K in keyof T]: WithArrays<T[K]> }
+export type WithArrays<T> = T extends string | number | boolean | null | undefined
+  ? T
+  : T extends readonly (infer U)[]
+    ? WithArrays<U>[]
+    : { -readonly [K in keyof T]: WithArrays<T[K]> }
 
 // ---- Entries ----
 
@@ -513,4 +515,3 @@ export declare class Sanitizer {
    */
   removeUnsafe(): boolean
 }
-

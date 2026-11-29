@@ -35,7 +35,10 @@ describe('Deviations from the specs > 1. Because the output is a string', () => 
   test('the round-trip check compares template contents, and ignores template for and reparsed selectedcontent children', () => {
     assertFormatting(u('<template><td>x</td></template>'), '<template><td>x</td></template>')
     assertFormatting(u('<template for="a">x</template>'), '<template>x</template>')
-    assertFormatting(u('<select><button><selectedcontent></selectedcontent></button><option selected>o</option></select>'), '<select><button><selectedcontent></selectedcontent></button><option selected="">o</option></select>')
+    assertFormatting(
+      u('<select><button><selectedcontent></selectedcontent></button><option selected>o</option></select>'),
+      '<select><button><selectedcontent></selectedcontent></button><option selected="">o</option></select>',
+    )
   })
 
   test('serializer: CR is written &#13; in text and attribute values', () => {
@@ -80,7 +83,12 @@ describe('Deviations from the specs > 1. Because the output is a string', () => 
     assertFormatting(u('<math><mi><mglyph></mglyph><b>x</b></mi></math>'), '<math><mi><mglyph></mglyph><b>x</b></mi></math>')
     assertFormatting(u('<math><annotation-xml><svg></svg></annotation-xml></math>'), '<math><annotation-xml><svg></svg></annotation-xml></math>')
     // A config that unwraps foreignObject would leave <b> as a child of <svg>: the element is dropped.
-    assertFormatting(u('<svg><foreignObject><b>x</b></foreignObject></svg>', { sanitizer: { replaceWithChildrenElements: [{ name: 'foreignObject', namespace: 'http://www.w3.org/2000/svg' }] } }), '<svg></svg>')
+    assertFormatting(
+      u('<svg><foreignObject><b>x</b></foreignObject></svg>', {
+        sanitizer: { replaceWithChildrenElements: [{ name: 'foreignObject', namespace: 'http://www.w3.org/2000/svg' }] },
+      }),
+      '<svg></svg>',
+    )
   })
 
   test('serializer: <plaintext>: its text, then the output ends', () => {
@@ -89,7 +97,10 @@ describe('Deviations from the specs > 1. Because the output is a string', () => 
   })
 
   test('serializer: style, xmp, iframe, noembed, noframes and plaintext are dropped under a select', () => {
-    assertFormatting(u('<select><xmp>x</xmp><style>s</style><iframe>i</iframe><noembed>n</noembed><noframes>f</noframes><script>s</script><textarea>t</textarea></select>'), '<select><script>s</script><textarea>t</textarea></select>')
+    assertFormatting(
+      u('<select><xmp>x</xmp><style>s</style><iframe>i</iframe><noembed>n</noembed><noframes>f</noframes><script>s</script><textarea>t</textarea></select>'),
+      '<select><script>s</script><textarea>t</textarea></select>',
+    )
     assertFormatting(u('<select><template><style>t</style></template></select>'), '<select><template><style>t</style></template></select>')
     assertFormatting(u('<style>s</style><xmp>x</xmp>', { context: 'select' }), '')
     assertFormatting(u('<select><plaintext>x</plaintext></select>'), '<select></select>')
@@ -97,7 +108,10 @@ describe('Deviations from the specs > 1. Because the output is a string', () => 
     assertFormatting(u('<select><div><xmp><input autofocus onfocus=alert(1)></xmp></div></select>'), '<select><div></div></select>')
     assertFormatting(u('<select><span><style>s</style><script>x</script></span></select>'), '<select><span><script>x</script></span></select>')
     assertFormatting(u('<i><plaintext>x', { context: 'select' }), '<i></i>')
-    assertFormatting(u('<select><template><div><style>t</style></div></template></select>'), '<select><template><div><style>t</style></div></template></select>')
+    assertFormatting(
+      u('<select><template><div><style>t</style></div></template></select>'),
+      '<select><template><div><style>t</style></div></template></select>',
+    )
   })
 
   test('not provided: no script runs, document.write does nothing, custom elements are plain', () => {
@@ -127,10 +141,16 @@ describe('Deviations from the specs > 2. Because we must assume the worst about 
 
   test('navigating URL attributes: javascript: is removed unless sanitizeUnsafe with javascriptURLs: true', () => {
     assertFormatting(
-      u('<a href="javascript:x">a</a><area href="javascript:x"><form action="javascript:x"><button formaction="javascript:x">b</button><input formaction="javascript:x"></form>', noJs),
+      u(
+        '<a href="javascript:x">a</a><area href="javascript:x"><form action="javascript:x"><button formaction="javascript:x">b</button><input formaction="javascript:x"></form>',
+        noJs,
+      ),
       '<a>a</a><area><form><button>b</button><input></form>',
     )
-    assertFormatting(u('<svg><a href="javascript:x" xlink:href="javascript:y"></a></svg><math><mi href="javascript:x" xlink:href="javascript:x"></mi></math>', noJs), '<svg><a></a></svg><math><mi></mi></math>')
+    assertFormatting(
+      u('<svg><a href="javascript:x" xlink:href="javascript:y"></a></svg><math><mi href="javascript:x" xlink:href="javascript:x"></mi></math>', noJs),
+      '<svg><a></a></svg><math><mi></mi></math>',
+    )
     assertFormatting(u('<a href="javascript:x">a</a>', { sanitizer: { javascriptURLs: true } }), '<a href="javascript:x">a</a>')
     assertFormatting(sanitize('<a href="javascript:x">a</a>', { sanitizer: { javascriptURLs: true } }), '<a>a</a>')
     // Not a navigating attribute: the spec keeps it.
@@ -164,7 +184,10 @@ describe('Deviations from the specs > 2. Because we must assume the worst about 
   })
 
   test('<selectedcontent> is written empty; <command> without children', () => {
-    assertFormatting(u('<select><button><selectedcontent>z</selectedcontent></button><option selected>o</option></select>'), '<select><button><selectedcontent></selectedcontent></button><option selected="">o</option></select>')
+    assertFormatting(
+      u('<select><button><selectedcontent>z</selectedcontent></button><option selected>o</option></select>'),
+      '<select><button><selectedcontent></selectedcontent></button><option selected="">o</option></select>',
+    )
     assertFormatting(u('<command>x</command>'), '<command></command>')
   })
 })

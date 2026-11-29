@@ -22,7 +22,10 @@ describe('Extensions > $setAttributes: attributes to set', () => {
 
   test('replacing, never merging; at the end, in the order given', () => {
     const c = setOn('a', { rel: 'noopener' })
-    assertFormatting(sanitize('<a rel="nofollow">l</a>', { sanitizer: { elements: [{ name: 'a', attributes: ['rel'], $setAttributes: { rel: 'noopener' } }] } }), '<a rel="noopener">l</a>')
+    assertFormatting(
+      sanitize('<a rel="nofollow">l</a>', { sanitizer: { elements: [{ name: 'a', attributes: ['rel'], $setAttributes: { rel: 'noopener' } }] } }),
+      '<a rel="noopener">l</a>',
+    )
     assertFormatting(sanitize('<a rel="nofollow" href="/y">l</a>', c), '<a href="/y" rel="noopener">l</a>')
     assertFormatting(sanitize('<a>l</a>', setOn('a', { b: '2', a: '1' })), '<a b="2" a="1">l</a>')
   })
@@ -41,7 +44,14 @@ describe('Extensions > $setAttributes: attributes to set', () => {
   })
 
   test('trusted: not checked against $value or $urls', () => {
-    const c = { sanitizer: { elements: [{ name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ok'] } }], $setAttributes: { title: 'set', href: 'http://x.example/' } }], $urls: { schemes: { https: true } } } as SanitizerConfig }
+    const c = {
+      sanitizer: {
+        elements: [
+          { name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ok'] } }], $setAttributes: { title: 'set', href: 'http://x.example/' } },
+        ],
+        $urls: { schemes: { https: true } },
+      } as SanitizerConfig,
+    }
     assertFormatting(sanitize('<a>l</a>', c), '<a title="set" href="http://x.example/">l</a>')
   })
 
@@ -52,7 +62,14 @@ describe('Extensions > $setAttributes: attributes to set', () => {
     const safeOn = { sanitizer: { elements: [{ name: 'a', $setAttributes: { onboarding: 'x' } }], $safeOnAttributes: ['onboarding'] } as SanitizerConfig }
     assertFormatting(sanitize('<a>l</a>', safeOn), '<a onboarding="x">l</a>')
     for (const v of ['href', 'xlink:href', 'zlink:href']) {
-      const anim = { sanitizer: { elements: [{ name: 'svg', namespace: SVG }, { name: 'set', namespace: SVG, $setAttributes: { attributename: v } }] } as SanitizerConfig }
+      const anim = {
+        sanitizer: {
+          elements: [
+            { name: 'svg', namespace: SVG },
+            { name: 'set', namespace: SVG, $setAttributes: { attributename: v } },
+          ],
+        } as SanitizerConfig,
+      }
       assertFormatting(sanitize('<svg><set></set></svg>', anim), '<svg><set></set></svg>', v)
       assertFormatting(sanitizeUnsafe('<svg><set></set></svg>', anim), `<svg><set attributeName="${v}"></set></svg>`, v)
     }
@@ -76,7 +93,10 @@ describe('Extensions > $safeOnAttributes: on* names that are not event handlers'
   })
 
   test('absent: sanitizeUnsafe follows the attribute lists exactly', () => {
-    assertFormatting(sanitizeUnsafe('<b onclick="x" onboarding="y">x</b>', { sanitizer: { attributes: ['onclick', 'onboarding'] } }), '<b onclick="x" onboarding="y">x</b>')
+    assertFormatting(
+      sanitizeUnsafe('<b onclick="x" onboarding="y">x</b>', { sanitizer: { attributes: ['onclick', 'onboarding'] } }),
+      '<b onclick="x" onboarding="y">x</b>',
+    )
     assertFormatting(sanitizeUnsafe('<b onclick="x" onboarding="y">x</b>'), '<b onclick="x" onboarding="y">x</b>')
   })
 
@@ -155,7 +175,14 @@ describe('Extensions > Extensions and the modifiers', () => {
   })
 
   test('get(): omitted extension members stay omitted; pattern lists keep order and duplicates', () => {
-    const g = got(new Sanitizer({ attributes: [{ name: 'href', $value: { type: 'url' } }, { name: 'class', $value: { type: 'tokens', allow: ['b', 'a', 'b'] } }] }))
+    const g = got(
+      new Sanitizer({
+        attributes: [
+          { name: 'href', $value: { type: 'url' } },
+          { name: 'class', $value: { type: 'tokens', allow: ['b', 'a', 'b'] } },
+        ],
+      }),
+    )
     assert.deepEqual(g.attributes!.find((a) => a.name === 'href')!.$value, { type: 'url' })
     assert.deepEqual(g.attributes!.find((a) => a.name === 'class')!.$value, { type: 'tokens', allow: ['b', 'a', 'b'] })
     assert.equal('$setAttributes' in got(new Sanitizer({ elements: [{ name: 'a', $setAttributes: {} }] })).elements![0]!, false)
@@ -190,7 +217,10 @@ describe('Extensions > Extensions and the modifiers', () => {
     const s = new Sanitizer({
       elements: [
         { name: 'a', attributes: [{ name: 'href', $value: { type: 'url', schemes: { javascript: true } } }] },
-        { name: 'div', attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { schemes: { javascript: true, https: true } } } }] },
+        {
+          name: 'div',
+          attributes: [{ name: 'style', $value: { type: 'style', properties: ['background'], urls: { schemes: { javascript: true, https: true } } } }],
+        },
       ],
       $urls: { schemes: { javascript: true, https: true } },
     })

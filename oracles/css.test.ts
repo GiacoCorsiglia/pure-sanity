@@ -16,7 +16,8 @@ const pages = useBrowsers()
 const deviations = new Deviations<string>('css', CSS_DEVIATIONS)
 
 const config: SanitizerConfig = { elements: [{ name: 'div', attributes: [{ name: 'style', $value: { type: 'style', properties: CSS_RULE_PROPERTIES } }] }] }
-const unescape = (s: string): string => s.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#13;', '\r').replaceAll('&nbsp;', ' ').replaceAll('&amp;', '&')
+const unescape = (s: string): string =>
+  s.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#13;', '\r').replaceAll('&nbsp;', ' ').replaceAll('&amp;', '&')
 
 /** The filtered value, or null when the attribute is removed. */
 function filtered(style: string): string | null {
@@ -74,24 +75,44 @@ test('the browser reads custom properties, !important and named colors as our pa
         const out = filtered(style)
         assert.ok(out !== null, `css: the probe ${JSON.stringify(style)} must survive the filter`)
         const w = [...winners(out)]
-        const got = await read(out, w.map(([n]) => n))
-        return w.some(([n, { value, important }], i) => n.startsWith('--') && (JSON.stringify(parseCssComponentValueList(got[i]![0])) !== JSON.stringify(trimmed(value)) || (got[i]![1] === 'important') !== important))
+        const got = await read(
+          out,
+          w.map(([n]) => n),
+        )
+        return w.some(
+          ([n, { value, important }], i) =>
+            n.startsWith('--') &&
+            (JSON.stringify(parseCssComponentValueList(got[i]![0])) !== JSON.stringify(trimmed(value)) || (got[i]![1] === 'important') !== important),
+        )
       })
       let compared = 0
-      await check('css', engine, fc.oneof(cssArbitrary, cssListArbitrary(['--x', '--X', '--a-b', 'color', 'COLOR'])), async (style) => {
-        const out = filtered(style)
-        if (out === null || deviations.covers(engine, out)) return
-        const names = [...winners(out)].filter(([name, { value }]) => name.startsWith('--') || (name === 'color' && value.length === 1 && Array.isArray(value[0]) && value[0][0] === 'ident' && NAMED.has(String(value[0][1]).toLowerCase())))
-        if (names.length === 0) return
-        compared++
-        const got = await read(out, names.map(([n]) => n))
-        names.forEach(([name, { value, important }], i) => {
-          const [theirs, priority] = got[i]!
-          if (name.startsWith('--')) assert.deepEqual(trimmed(parseCssComponentValueList(theirs)), trimmed(value), `${name} in ${JSON.stringify(out)}`)
-          else assert.equal(theirs, String((value[0] as CssJson[])[1]).toLowerCase(), `${name} in ${JSON.stringify(out)}`)
-          assert.equal(priority === 'important', important, `${name}'s priority in ${JSON.stringify(out)}`)
-        })
-      }, 300)
+      await check(
+        'css',
+        engine,
+        fc.oneof(cssArbitrary, cssListArbitrary(['--x', '--X', '--a-b', 'color', 'COLOR'])),
+        async (style) => {
+          const out = filtered(style)
+          if (out === null || deviations.covers(engine, out)) return
+          const names = [...winners(out)].filter(
+            ([name, { value }]) =>
+              name.startsWith('--') ||
+              (name === 'color' && value.length === 1 && Array.isArray(value[0]) && value[0][0] === 'ident' && NAMED.has(String(value[0][1]).toLowerCase())),
+          )
+          if (names.length === 0) return
+          compared++
+          const got = await read(
+            out,
+            names.map(([n]) => n),
+          )
+          names.forEach(([name, { value, important }], i) => {
+            const [theirs, priority] = got[i]!
+            if (name.startsWith('--')) assert.deepEqual(trimmed(parseCssComponentValueList(theirs)), trimmed(value), `${name} in ${JSON.stringify(out)}`)
+            else assert.equal(theirs, String((value[0] as CssJson[])[1]).toLowerCase(), `${name} in ${JSON.stringify(out)}`)
+            assert.equal(priority === 'important', important, `${name}'s priority in ${JSON.stringify(out)}`)
+          })
+        },
+        300,
+      )
       if (process.env.ORACLE_DEVIATIONS_LOG) console.log(`css: ${engine} compared ${compared} values`)
       assert.ok(compared > 0, `css: ${engine} compared nothing`)
     })

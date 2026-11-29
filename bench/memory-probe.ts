@@ -258,8 +258,12 @@ const outputLength = (r: unknown) => (typeof r === 'string' ? r.length : null)
 async function leak(task: Extract<Task, { kind: 'leak' }>): Promise<LeakResult> {
   const fns = await Promise.all(task.subjects.map(load))
   const fixed = [
-    ...htmlCorpus(loadDocuments()).filter((c) => c.html.length < 100_000).map((c) => c.html),
-    ...styleCorpus().filter((c) => c.html.length < 100_000).map((c) => c.html),
+    ...htmlCorpus(loadDocuments())
+      .filter((c) => c.html.length < 100_000)
+      .map((c) => c.html),
+    ...styleCorpus()
+      .filter((c) => c.html.length < 100_000)
+      .map((c) => c.html),
   ]
   // The warm-up and the measured run see different generated documents, so a
   // cache keyed by input that fills during the run shows as growth.
@@ -343,7 +347,10 @@ async function footprint(task: Extract<Task, { kind: 'footprint' }>): Promise<Fo
   // Ours: the module alone (dist/), and its sanitize() with the default config.
   const fn =
     task.subject.kind === 'ours' && task.subject.from
-      ? (((m: import('./cases.ts').PublicApi) => (s: string) => m.sanitize(s))(await import(task.subject.from)))
+      ? (
+          (m: import('./cases.ts').PublicApi) => (s: string) =>
+            m.sanitize(s)
+        )(await import(task.subject.from))
       : await load(task.subject)
   const importMs = performance.now() - t0
   await settle()
@@ -378,7 +385,16 @@ process.once('message', async (task: Task) => {
             const input = flatten(findInput(name))
             const r = await measureAlloc(fn, input)
             const out = fn(input)
-            await send({ type: 'result', data: { case: name, inputLength: input.length, outputLength: outputLength(out), twoByte: typeof out === 'string' && /[^\u0000-\u00ff]/.test(out), ...r } satisfies AllocResult })
+            await send({
+              type: 'result',
+              data: {
+                case: name,
+                inputLength: input.length,
+                outputLength: outputLength(out),
+                twoByte: typeof out === 'string' && /[^\u0000-\u00ff]/.test(out),
+                ...r,
+              } satisfies AllocResult,
+            })
           } catch (e) {
             await send({ type: 'error', case: name, message: String(e) })
           }

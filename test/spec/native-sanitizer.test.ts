@@ -62,7 +62,7 @@ describe('API > sanitize and sanitizeUnsafe', () => {
     assert.equal(sanitizeUnsafe('<p>a</p><b>b</b>', { sanitizer: s }), '<b>b</b>')
   })
 
-  test("the constructor skips step 3: a native Sanitizer passed to it reads as {}", () => {
+  test('the constructor skips step 3: a native Sanitizer passed to it reads as {}', () => {
     const native = new NativeSanitizer({ elements: ['b'] })
     assert.deepEqual(new Sanitizer(native as unknown as Pkg.SanitizerConfig).get(), new Sanitizer({}).get())
   })

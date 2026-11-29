@@ -226,7 +226,23 @@ export const K_SPACED = 3
 export const K_STYLE = 4
 export const K_PRESENTATION = 5
 
-const ONE = new Set(['href', 'src', 'action', 'formaction', 'cite', 'poster', 'background', 'longdesc', 'data', 'codebase', 'manifest', 'dynsrc', 'lowsrc', 'classid', 'icon'])
+const ONE = new Set([
+  'href',
+  'src',
+  'action',
+  'formaction',
+  'cite',
+  'poster',
+  'background',
+  'longdesc',
+  'data',
+  'codebase',
+  'manifest',
+  'dynsrc',
+  'lowsrc',
+  'classid',
+  'icon',
+])
 const PRESENTATION = new Set(['fill', 'stroke', 'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'cursor'])
 
 /** How `$urls` reads a null-namespace attribute named `name` (or an XLink one, `xlink`). */
@@ -324,7 +340,7 @@ export function valueCheck(r: ValueRuleC, urls: UrlCheck | null): ValueCheck {
       const props = r.properties
       const rule: CssRule = {
         properties: Array.isArray(props) ? new Set(props) : new Map(Object.entries(props).map(([k, p]) => [k, patterns(p)])),
-        url: r.urls !== undefined ? urlPolicy(r.urls) : urls ?? DEFAULT_POLICY,
+        url: r.urls !== undefined ? urlPolicy(r.urls) : (urls ?? DEFAULT_POLICY),
         important: r.important ?? true,
       }
       return Object.assign((_k: number, v: string) => filterStyle(v, rule), { css: true as const })
@@ -364,7 +380,7 @@ function tokensInPlace(s: string, from: number, to: number, m: Matcher): number 
   let kept = 0
   let dropped = false
   let spaced = true
-  for (let p = from; ; ) {
+  for (let p = from; ;) {
     const ws = p
     while (p < to && isWs(s.charCodeAt(p))) p++
     if (p > ws && (ws === from || p === to || p - ws !== 1 || s.charCodeAt(ws) !== 0x20)) spaced = false

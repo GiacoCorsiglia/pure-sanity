@@ -29,7 +29,11 @@ describe('Appendix: event handler attributes', () => {
       assertFormatting(sanitize(`<b ${name}="x">y</b>`, { sanitizer: { attributes: [name] } }), '<b>y</b>', name)
       const s = new Sanitizer({ attributes: [name, 'title'] })
       s.removeUnsafe()
-      assert.deepEqual(got(s).attributes?.map((a) => a.name), ['title'], name)
+      assert.deepEqual(
+        got(s).attributes?.map((a) => a.name),
+        ['title'],
+        name,
+      )
     }
   })
 

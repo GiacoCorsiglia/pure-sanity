@@ -103,7 +103,12 @@ export function runTests(args: string[], env: NodeJS.ProcessEnv = process.env, o
     const failing = results.filter((x) => !x.ok)
     const gatedFailing = failing.filter((x) => gated(x.name))
     for (const x of gatedFailing) problems.push(`failed (gated): ${x.name}`)
-    summary.push([rel, String(results.length - failing.length), String(failing.length), gate === undefined ? 'all' : String(results.filter((x) => gated(x.name)).length)])
+    summary.push([
+      rel,
+      String(results.length - failing.length),
+      String(failing.length),
+      gate === undefined ? 'all' : String(results.filter((x) => gated(x.name)).length),
+    ])
   }
   if (gate !== undefined && !filtered && given.length === 0) {
     // An entry that gates nothing is stale (renamed test) or wrong.

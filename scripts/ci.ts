@@ -65,7 +65,9 @@ const JOBS: Record<string, () => void> = {
     const head = process.env.PLAN_HEAD
     let code = true
     if (base && head) {
-      const files = execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { encoding: 'utf8' }).split('\n').filter(Boolean)
+      const files = execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { encoding: 'utf8' })
+        .split('\n')
+        .filter(Boolean)
       console.log(`changed:\n${files.map((f) => `  ${docsOnly(f) ? 'docs' : 'code'}  ${f}`).join('\n')}`)
       code = files.length === 0 || !files.every(docsOnly)
     }

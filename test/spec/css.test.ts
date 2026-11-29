@@ -49,7 +49,16 @@ describe('Deviations from the specs > 4. CSS', () => {
   })
 
   test('filter: expression() and attr(), escape-decoded, any case, any prefix, any depth, custom properties included', () => {
-    for (const v of ['expression(1)', 'attr(title)', 'ATTR(x)', '\\61ttr(x)', '-webkit-attr(x)', '-x-Expression(1)', 'calc(1px + attr(x type(<length>)))', 'a [b (attr(c))]']) {
+    for (const v of [
+      'expression(1)',
+      'attr(title)',
+      'ATTR(x)',
+      '\\61ttr(x)',
+      '-webkit-attr(x)',
+      '-x-Expression(1)',
+      'calc(1px + attr(x type(<length>)))',
+      'a [b (attr(c))]',
+    ]) {
       assert.equal(css(`width: ${v}`, ['width']), null, v)
       assert.equal(css(`--x: ${v}`, ['--x']), null, `--x: ${v}`)
     }
@@ -64,7 +73,16 @@ describe('Deviations from the specs > 4. CSS', () => {
   })
 
   test('filter: url tokens and string arguments of url(), src(), image(), image-set() follow the URL policy, at any depth', () => {
-    for (const v of ['url(javascript:x)', 'url("javascript:x")', 'src("javascript:x")', 'image("javascript:x")', 'image-set("javascript:x" 1x)', '-webkit-image-set("javascript:x" 1x)', 'image(image-set("javascript:x" 1x))', 'linear-gradient(red, red), url(javascript:x)']) {
+    for (const v of [
+      'url(javascript:x)',
+      'url("javascript:x")',
+      'src("javascript:x")',
+      'image("javascript:x")',
+      'image-set("javascript:x" 1x)',
+      '-webkit-image-set("javascript:x" 1x)',
+      'image(image-set("javascript:x" 1x))',
+      'linear-gradient(red, red), url(javascript:x)',
+    ]) {
       assert.equal(css(`background: ${v}`, ['background']), null, v)
     }
     assertStable(css('background: image-set("a.png" 1x)', ['background']) ?? '', 'background: image-set("a.png" 1x);')
@@ -131,7 +149,27 @@ describe('Deviations from the specs > 4. CSS', () => {
       'width: calc(1px+2px); --e: 1e; --f: 1.0e-3em',
       '--a: {x: [y]}; --b: a/**/b; --c: #-\\31 x',
     ]
-    const props = { type: 'style', properties: ['margin', 'color', '--x', '--y', '--z', 'width', 'height', 'opacity', 'font-family', 'content', 'background', '--e', '--f', '--a', '--b', '--c'] }
+    const props = {
+      type: 'style',
+      properties: [
+        'margin',
+        'color',
+        '--x',
+        '--y',
+        '--z',
+        'width',
+        'height',
+        'opacity',
+        'font-family',
+        'content',
+        'background',
+        '--e',
+        '--f',
+        '--a',
+        '--b',
+        '--c',
+      ],
+    }
     for (const input of inputs) {
       const out = css(input, props.properties)
       assert.notEqual(out, null, input)

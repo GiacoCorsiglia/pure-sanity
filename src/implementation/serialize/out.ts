@@ -121,7 +121,7 @@ export class Out {
   }
 
   range(s: string, from: number, to: number): void {
-    for (let i = from; i < to; ) {
+    for (let i = from; i < to;) {
       const end = Math.min(to, i + BLOCK)
       const b = this.room(end - i)
       let l = this.len
@@ -140,7 +140,7 @@ export class Out {
       return
     }
     const special = attr ? SPECIAL_ATTR : SPECIAL_TEXT
-    for (let i = from; i < to; ) {
+    for (let i = from; i < to;) {
       const end = Math.min(to, i + BLOCK)
       // Worst case, every unit becomes `&nbsp;`.
       const b = this.room(6 * (end - i))
@@ -169,7 +169,7 @@ export class Out {
   escapedText(s: string, from: number, to: number, attr = false): void {
     const r = this.ref
     let seg = from
-    for (let i = from; i < to; ) {
+    for (let i = from; i < to;) {
       const c = s.charCodeAt(i)
       if (c === 0) {
         // Only in an A_REFS value (raw text has none).
@@ -201,7 +201,8 @@ export class Out {
         const v = r.code - 0x10000
         this.unit(0xd800 + (v >> 10))
         this.unit(0xdc00 + (v & 0x3ff))
-      } else if (r.code === 0x26 || r.code === 0x3c || r.code === 0x3e || r.code === 0xa0 || r.code === 0x0d || (r.code === 0x22 && attr)) this.escaped(String.fromCharCode(r.code), 0, 1, attr)
+      } else if (r.code === 0x26 || r.code === 0x3c || r.code === 0x3e || r.code === 0xa0 || r.code === 0x0d || (r.code === 0x22 && attr))
+        this.escaped(String.fromCharCode(r.code), 0, 1, attr)
       else this.unit(r.code)
       i = seg = r.end
     }

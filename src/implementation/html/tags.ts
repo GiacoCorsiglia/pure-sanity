@@ -15,21 +15,96 @@ function id(name: string): number {
 /** Ids of the names tree construction mentions, by upper-case name ("-" as "_"). */
 export const T = Object.fromEntries(TAG_NAMES.map((n, i) => [n.toUpperCase().replace(/-/g, '_'), i])) as Record<string, number>
 
-export const A = T.A!, ADDRESS = T.ADDRESS!, ANNOTATION_XML = T.ANNOTATION_XML!, APPLET = T.APPLET!, AREA = T.AREA!
-export const B = T.B!, BASE = T.BASE!, BODY = T.BODY!, BR = T.BR!, BUTTON = T.BUTTON!, CAPTION = T.CAPTION!, COL = T.COL!
-export const COLGROUP = T.COLGROUP!, DATALIST = T.DATALIST!, DD = T.DD!, DESC = T.DESC!, DIV = T.DIV!, DT = T.DT!
-export const FONT = T.FONT!, FOREIGNOBJECT = T.FOREIGNOBJECT!, FORM = T.FORM!, FRAMESET = T.FRAMESET!, H1 = T.H1!, H6 = T.H6!
-export const HEAD = T.HEAD!, HR = T.HR!, HTML = T.HTML!, IFRAME = T.IFRAME!, IMAGE = T.IMAGE!, IMG = T.IMG!, INPUT = T.INPUT!
-export const LI = T.LI!, MALIGNMARK = T.MALIGNMARK!, MATH = T.MATH!, MGLYPH = T.MGLYPH!, MI = T.MI!, MN = T.MN!, MO = T.MO!
-export const MS = T.MS!, MTEXT = T.MTEXT!, NOBR = T.NOBR!, NOEMBED = T.NOEMBED!, NOFRAMES = T.NOFRAMES!, NOSCRIPT = T.NOSCRIPT!
-export const OBJECT = T.OBJECT!, OPTGROUP = T.OPTGROUP!, OPTION = T.OPTION!, P = T.P!, PLAINTEXT = T.PLAINTEXT!, PRE = T.PRE!
-export const RB = T.RB!, RP = T.RP!, RT = T.RT!, RTC = T.RTC!, RUBY = T.RUBY!, SCRIPT = T.SCRIPT!, SELECT = T.SELECT!
-export const SELECTEDCONTENT = T.SELECTEDCONTENT!, STYLE = T.STYLE!, SVG = T.SVG!, TABLE = T.TABLE!, TBODY = T.TBODY!
-export const TD = T.TD!, TEMPLATE = T.TEMPLATE!, TEXTAREA = T.TEXTAREA!, TFOOT = T.TFOOT!, TH = T.TH!, THEAD = T.THEAD!
-export const TITLE = T.TITLE!, TR = T.TR!, XMP = T.XMP!, LISTING = T.LISTING!, MENU = T.MENU!, KEYGEN = T.KEYGEN!
-export const FRAME = T.FRAME!, HGROUP = T.HGROUP!, MARQUEE = T.MARQUEE!, META = T.META!, LINK = T.LINK!, BASEFONT = T.BASEFONT!
-export const BGSOUND = T.BGSOUND!, PARAM = T.PARAM!, SOURCE = T.SOURCE!, TRACK = T.TRACK!, EMBED = T.EMBED!, WBR = T.WBR!
-export const SPAN = T.SPAN!, I = T.I!, OL = T.OL!, UL = T.UL!
+export const A = T.A!,
+  ADDRESS = T.ADDRESS!,
+  ANNOTATION_XML = T.ANNOTATION_XML!,
+  APPLET = T.APPLET!,
+  AREA = T.AREA!
+export const B = T.B!,
+  BASE = T.BASE!,
+  BODY = T.BODY!,
+  BR = T.BR!,
+  BUTTON = T.BUTTON!,
+  CAPTION = T.CAPTION!,
+  COL = T.COL!
+export const COLGROUP = T.COLGROUP!,
+  DATALIST = T.DATALIST!,
+  DD = T.DD!,
+  DESC = T.DESC!,
+  DIV = T.DIV!,
+  DT = T.DT!
+export const FONT = T.FONT!,
+  FOREIGNOBJECT = T.FOREIGNOBJECT!,
+  FORM = T.FORM!,
+  FRAMESET = T.FRAMESET!,
+  H1 = T.H1!,
+  H6 = T.H6!
+export const HEAD = T.HEAD!,
+  HR = T.HR!,
+  HTML = T.HTML!,
+  IFRAME = T.IFRAME!,
+  IMAGE = T.IMAGE!,
+  IMG = T.IMG!,
+  INPUT = T.INPUT!
+export const LI = T.LI!,
+  MALIGNMARK = T.MALIGNMARK!,
+  MATH = T.MATH!,
+  MGLYPH = T.MGLYPH!,
+  MI = T.MI!,
+  MN = T.MN!,
+  MO = T.MO!
+export const MS = T.MS!,
+  MTEXT = T.MTEXT!,
+  NOBR = T.NOBR!,
+  NOEMBED = T.NOEMBED!,
+  NOFRAMES = T.NOFRAMES!,
+  NOSCRIPT = T.NOSCRIPT!
+export const OBJECT = T.OBJECT!,
+  OPTGROUP = T.OPTGROUP!,
+  OPTION = T.OPTION!,
+  P = T.P!,
+  PLAINTEXT = T.PLAINTEXT!,
+  PRE = T.PRE!
+export const RB = T.RB!,
+  RP = T.RP!,
+  RT = T.RT!,
+  RTC = T.RTC!,
+  RUBY = T.RUBY!,
+  SCRIPT = T.SCRIPT!,
+  SELECT = T.SELECT!
+export const SELECTEDCONTENT = T.SELECTEDCONTENT!,
+  STYLE = T.STYLE!,
+  SVG = T.SVG!,
+  TABLE = T.TABLE!,
+  TBODY = T.TBODY!
+export const TD = T.TD!,
+  TEMPLATE = T.TEMPLATE!,
+  TEXTAREA = T.TEXTAREA!,
+  TFOOT = T.TFOOT!,
+  TH = T.TH!,
+  THEAD = T.THEAD!
+export const TITLE = T.TITLE!,
+  TR = T.TR!,
+  XMP = T.XMP!,
+  LISTING = T.LISTING!,
+  MENU = T.MENU!,
+  KEYGEN = T.KEYGEN!
+export const FRAME = T.FRAME!,
+  HGROUP = T.HGROUP!,
+  MARQUEE = T.MARQUEE!,
+  META = T.META!,
+  LINK = T.LINK!,
+  BASEFONT = T.BASEFONT!
+export const BGSOUND = T.BGSOUND!,
+  PARAM = T.PARAM!,
+  SOURCE = T.SOURCE!,
+  TRACK = T.TRACK!,
+  EMBED = T.EMBED!,
+  WBR = T.WBR!
+export const SPAN = T.SPAN!,
+  I = T.I!,
+  OL = T.OL!,
+  UL = T.UL!
 
 for (let h = H1; h <= H6; h++) if (!/^h[1-6]$/.test(TAG_NAMES[h]!)) throw new Error('h1–h6 must be contiguous')
 
@@ -90,11 +165,41 @@ export const category = (i: number): number => (i < KNOWN_TAGS ? CATEGORY[i]! : 
 
 // ---- "in body" start tag groups ----
 
-export const B_OTHER = 0, B_HTML = 1, B_HEAD_RULES = 2, B_BODY = 3, B_FRAMESET = 4, B_BLOCK = 5, B_HEADING = 6
-export const B_PRE = 7, B_FORM = 8, B_LI = 9, B_DD_DT = 10, B_PLAINTEXT = 11, B_BUTTON = 12, B_A = 13
-export const B_FORMATTING = 14, B_NOBR = 15, B_APPLET = 16, B_TABLE = 17, B_VOID = 18, B_INPUT = 19, B_PARAM = 20
-export const B_HR = 21, B_IMAGE = 22, B_TEXTAREA = 23, B_XMP = 24, B_IFRAME = 25, B_NOEMBED = 26, B_NOSCRIPT = 27
-export const B_SELECT = 28, B_OPTION = 29, B_OPTGROUP = 30, B_RB_RTC = 31, B_RP_RT = 32, B_MATH = 33, B_SVG = 34
+export const B_OTHER = 0,
+  B_HTML = 1,
+  B_HEAD_RULES = 2,
+  B_BODY = 3,
+  B_FRAMESET = 4,
+  B_BLOCK = 5,
+  B_HEADING = 6
+export const B_PRE = 7,
+  B_FORM = 8,
+  B_LI = 9,
+  B_DD_DT = 10,
+  B_PLAINTEXT = 11,
+  B_BUTTON = 12,
+  B_A = 13
+export const B_FORMATTING = 14,
+  B_NOBR = 15,
+  B_APPLET = 16,
+  B_TABLE = 17,
+  B_VOID = 18,
+  B_INPUT = 19,
+  B_PARAM = 20
+export const B_HR = 21,
+  B_IMAGE = 22,
+  B_TEXTAREA = 23,
+  B_XMP = 24,
+  B_IFRAME = 25,
+  B_NOEMBED = 26,
+  B_NOSCRIPT = 27
+export const B_SELECT = 28,
+  B_OPTION = 29,
+  B_OPTGROUP = 30,
+  B_RB_RTC = 31,
+  B_RP_RT = 32,
+  B_MATH = 33,
+  B_SVG = 34
 export const B_IGNORE = 35
 
 export const BODY_START = new Uint8Array(KNOWN_TAGS)
@@ -142,8 +247,19 @@ mark(BODY_START, B_IGNORE, 'caption col colgroup frame head tbody td tfoot th th
 
 // ---- "in body" end tag groups ----
 
-export const E_OTHER = 0, E_TEMPLATE = 1, E_BODY = 2, E_HTML = 3, E_BLOCK = 4, E_FORM = 5, E_P = 6, E_LI = 7
-export const E_DD_DT = 8, E_HEADING = 9, E_FORMATTING = 10, E_APPLET = 11, E_BR = 12
+export const E_OTHER = 0,
+  E_TEMPLATE = 1,
+  E_BODY = 2,
+  E_HTML = 3,
+  E_BLOCK = 4,
+  E_FORM = 5,
+  E_P = 6,
+  E_LI = 7
+export const E_DD_DT = 8,
+  E_HEADING = 9,
+  E_FORMATTING = 10,
+  E_APPLET = 11,
+  E_BR = 12
 
 export const BODY_END = new Uint8Array(KNOWN_TAGS)
 mark(BODY_END, E_TEMPLATE, 'template', false)

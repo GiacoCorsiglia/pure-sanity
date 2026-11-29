@@ -58,7 +58,7 @@ export function decodeRaw(s: string, from: number, to: number): string {
   if (b !== null) {
     let n = 0
     let wf = true
-    for (let i = from; i < to; ) {
+    for (let i = from; i < to;) {
       const c = s.charCodeAt(i)
       if (c === 0x26) {
         b[n++] = refUnit(s, i)
@@ -73,7 +73,7 @@ export function decodeRaw(s: string, from: number, to: number): string {
   }
   let out = ''
   let seg = from
-  for (let i = first; i < to; ) {
+  for (let i = first; i < to;) {
     if (s.charCodeAt(i) !== 0x26) {
       i++
       continue
@@ -108,7 +108,7 @@ export function decodeAttr(s: string, from: number, to: number, css = false): st
   // A reference's decoding is never longer than the reference.
   let n = 0
   let wf = true
-  for (let i = from; i < to; ) {
+  for (let i = from; i < to;) {
     const c = s.charCodeAt(i)
     if (c === 0x26) {
       matchReference(s, i, true, ref)
@@ -159,7 +159,7 @@ function cssPreprocessed(b: Uint16Array, n: number): number {
 function decodeAttrJoined(s: string, from: number, to: number): string {
   let out = ''
   let seg = from
-  for (let i = from; i < to; ) {
+  for (let i = from; i < to;) {
     const c = s.charCodeAt(i)
     if (c === 0x26) {
       matchReference(s, i, true, ref)
@@ -185,7 +185,7 @@ function decodeAttrJoined(s: string, from: number, to: number): string {
 export function decodeText(s: string, from: number, to: number): string {
   let out = ''
   let seg = from
-  for (let i = from; i < to; ) {
+  for (let i = from; i < to;) {
     const c = s.charCodeAt(i)
     if (c === 0x0d) {
       out += s.slice(seg, i) + '\n'
@@ -230,7 +230,15 @@ export function refsInert(s: string, from: number, to: number): boolean {
 }
 
 const inertUnit = (c: number): boolean =>
-  c > 0x20 && !((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a) && !(c >= 0x30 && c <= 0x39) && c !== 0x2b && c !== 0x2d && c !== 0x2e && c !== 0x3a && c !== 0x2f && c !== 0x5c
+  c > 0x20 &&
+  !((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a) &&
+  !(c >= 0x30 && c <= 0x39) &&
+  c !== 0x2b &&
+  c !== 0x2d &&
+  c !== 0x2e &&
+  c !== 0x3a &&
+  c !== 0x2f &&
+  c !== 0x5c
 
 /** Reads raw text (or any text, with `raw` false) unit by unit, decoded. */
 export class TextCursor {

@@ -26,7 +26,8 @@ function convert(nodes: readonly P5Node[]): DumpNode[] {
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       const ns = NS[el.namespaceURI] ?? 'html'
       const node: DumpNode = { type: 'element', ns, name: el.tagName, attrs, children: convert(el.childNodes) }
-      if (ns === 'html' && el.tagName === 'template') node.content = convert((defaultTreeAdapter.getTemplateContent(el as DefaultTreeAdapterMap['template']) as P5Parent).childNodes)
+      if (ns === 'html' && el.tagName === 'template')
+        node.content = convert((defaultTreeAdapter.getTemplateContent(el as DefaultTreeAdapterMap['template']) as P5Parent).childNodes)
       out.push(node)
     }
   }

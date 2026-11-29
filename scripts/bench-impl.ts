@@ -13,7 +13,10 @@ const { values } = parseArgs({ options: { only: { type: 'string' }, json: { type
 const files = globSync('src/implementation/**/*.bench.ts').sort()
 let failed = 0
 for (const file of files) {
-  const name = file.replace(/^src\/implementation\//, '').replace(/\.bench\.ts$/, '').replace(/\//g, '-')
+  const name = file
+    .replace(/^src\/implementation\//, '')
+    .replace(/\.bench\.ts$/, '')
+    .replace(/\//g, '-')
   const env = {
     ...process.env,
     ...(values.only === undefined ? {} : { BENCH_ONLY: values.only }),

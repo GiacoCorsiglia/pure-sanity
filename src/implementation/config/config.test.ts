@@ -12,9 +12,23 @@ import { isValid } from './config.ts'
 const json = (x: unknown): string => JSON.stringify(x)
 
 const NAMESPACES = [null, 'http://www.w3.org/1999/xhtml', 'http://www.w3.org/2000/svg', 'http://www.w3.org/1998/Math/MathML']
-const name = fc.oneof(fc.constantFrom(...TAGS, ...ATTR_NAMES), fc.record({ name: fc.constantFrom(...TAGS, ...ATTR_NAMES), namespace: fc.constantFrom(...NAMESPACES) }))
+const name = fc.oneof(
+  fc.constantFrom(...TAGS, ...ATTR_NAMES),
+  fc.record({ name: fc.constantFrom(...TAGS, ...ATTR_NAMES), namespace: fc.constantFrom(...NAMESPACES) }),
+)
 const op = fc.oneof(
-  fc.tuple(fc.constantFrom('allowElement', 'removeElement', 'replaceElementWithChildren', 'allowAttribute', 'removeAttribute', 'allowProcessingInstruction', 'removeProcessingInstruction'), name),
+  fc.tuple(
+    fc.constantFrom(
+      'allowElement',
+      'removeElement',
+      'replaceElementWithChildren',
+      'allowAttribute',
+      'removeAttribute',
+      'allowProcessingInstruction',
+      'removeProcessingInstruction',
+    ),
+    name,
+  ),
   fc.tuple(fc.constantFrom('setComments', 'setDataAttributes', 'setJavascriptURLs'), fc.boolean()),
   fc.tuple(fc.constant('removeUnsafe'), fc.constant(undefined)),
 )
@@ -28,10 +42,16 @@ type Any = Record<string, (a: unknown) => unknown>
  * We follow the algorithms as written (so do WPT and the proof of concept).
  */
 function dataAttributesGap(s: Sanitizer): boolean {
-  const g = s.get() as { attributes?: { name: string; namespace: string | null }[]; dataAttributes?: boolean; elements?: { removeAttributes?: { name: string; namespace: string | null }[] }[] }
+  const g = s.get() as {
+    attributes?: { name: string; namespace: string | null }[]
+    dataAttributes?: boolean
+    elements?: { removeAttributes?: { name: string; namespace: string | null }[] }[]
+  }
   if (g.dataAttributes !== true || g.attributes === undefined) return false
   const global = new Set(g.attributes.map((a) => `${a.namespace}:${a.name}`))
-  return (g.elements ?? []).some((e) => (e.removeAttributes ?? []).some((a) => a.namespace === null && a.name.startsWith('data-') && !global.has(`null:${a.name}`)))
+  return (g.elements ?? []).some((e) =>
+    (e.removeAttributes ?? []).some((a) => a.namespace === null && a.name.startsWith('data-') && !global.has(`null:${a.name}`)),
+  )
 }
 
 test('every modifier sequence leaves a valid config that get() round-trips', () => {
@@ -77,7 +97,10 @@ test('removeUnsafe() is idempotent: the second call returns false', () => {
 
 test('extension data is copied: mutating the input or a get() result changes nothing', () => {
   const urls = { schemes: { https: ['*.example.com'] }, relative: true }
-  const config = { elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', ...urls } }], $setAttributes: { rel: 'noopener' } }], $urls: urls }
+  const config = {
+    elements: [{ name: 'a', attributes: [{ name: 'href', $value: { type: 'url', ...urls } }], $setAttributes: { rel: 'noopener' } }],
+    $urls: urls,
+  }
   const s = new Sanitizer(config as SanitizerConfig)
   const t = new Sanitizer(s.get())
   const first = json(s.get())

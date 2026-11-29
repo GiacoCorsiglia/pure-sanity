@@ -38,10 +38,16 @@ for (const [name, inputs, runs, probes] of cases) {
           page.evaluate(([h, c]) => (window as unknown as { __parse(h: string, c: string): string }).__parse(h, c), [html, context] as [string, Context])
         const ours = (html: string, context: Context): string => parseHtmlFragment(html, context, { scripting: true })
         if (probes) await deviations.confirmProbes(engine, async ({ html, context }) => (await theirs(html, context)) !== ours(html, context))
-        await check('tree', engine, inputs, async ({ html, context }) => {
-          if (deviations.covers(engine, { html, context })) return
-          assert.equal(await theirs(html, context), ours(html, context))
-        }, runs)
+        await check(
+          'tree',
+          engine,
+          inputs,
+          async ({ html, context }) => {
+            if (deviations.covers(engine, { html, context })) return
+            assert.equal(await theirs(html, context), ours(html, context))
+          },
+          runs,
+        )
       })
     }
   })

@@ -6,7 +6,9 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const data = JSON.parse(readFileSync(new URL('data/entities.json', import.meta.url), 'utf8')) as Record<string, { characters: string }>
-const names = Object.keys(data).map((k) => k.slice(1)).sort()
+const names = Object.keys(data)
+  .map((k) => k.slice(1))
+  .sort()
 for (const n of names) if (!/^[A-Za-z0-9]+;?$/.test(n)) throw new Error(`unexpected entity name ${n}`)
 // A legacy reference ("amp") is also listed with its semicolon ("amp;") and
 // the same value; the pair is written once, as "amp*".

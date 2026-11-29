@@ -170,8 +170,7 @@ class ShimNode {
     const d = this.dump
     if (d.type === 'doctype') return null
     if (d.type !== 'element') return d.data
-    const text = (nodes: DumpNode[]): string =>
-      nodes.map((n) => (n.type === 'text' ? n.data : n.type === 'element' ? text(n.children) : '')).join('')
+    const text = (nodes: DumpNode[]): string => nodes.map((n) => (n.type === 'text' ? n.data : n.type === 'element' ? text(n.children) : '')).join('')
     return text(d.children)
   }
   get innerHTML(): string | undefined {
@@ -560,7 +559,16 @@ export function loadWptPage(path: string): WptPage {
     setup: () => {},
     Sanitizer,
     document,
-    Node: { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 },
+    Node: {
+      ELEMENT_NODE: 1,
+      ATTRIBUTE_NODE: 2,
+      TEXT_NODE: 3,
+      PROCESSING_INSTRUCTION_NODE: 7,
+      COMMENT_NODE: 8,
+      DOCUMENT_NODE: 9,
+      DOCUMENT_TYPE_NODE: 10,
+      DOCUMENT_FRAGMENT_NODE: 11,
+    },
     // No server: a test that fetches fails, instead of reaching Node's fetch.
     fetch: () => {
       throw new AssertionError('the shim has no server to fetch from')

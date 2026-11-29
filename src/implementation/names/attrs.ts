@@ -8,4 +8,6 @@ export const ATTR_NAMES: readonly string[] = `
   action method for form formaction srcset srcdoc ping data cite background poster
   encoding color face size xmlns xlink:href definitionurl is shadowrootmode
   selected disabled checked open hidden tabindex role colspan rowspan
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)

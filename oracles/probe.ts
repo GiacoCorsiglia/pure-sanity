@@ -37,14 +37,23 @@ for (const name of values.browsers.split(',')) {
       await prepare(page)
       const out = sanitize(html, { context } as SanitizeOptions)
       console.log(`sanitized: ${JSON.stringify(out)}`)
-      for (const [label, h] of [['raw', html], ['sanitized', out]] as const) {
+      for (const [label, h] of [
+        ['raw', html],
+        ['sanitized', out],
+      ] as const) {
         console.log(`${label}, innerHTML in <${context}>: ${JSON.stringify(await run(page, h, context, 'innerHTML'))}`)
       }
-      for (const [label, h] of [['raw', html], ['sanitized', sanitize(html)]] as const) {
+      for (const [label, h] of [
+        ['raw', html],
+        ['sanitized', sanitize(html)],
+      ] as const) {
         console.log(`${label}, as page source: ${JSON.stringify(await run(page, h, 'body', 'source'))}`)
       }
     } else {
-      const theirs = await page.evaluate(([h, c]) => (window as unknown as { __parse(h: string, c: string): string }).__parse(h, c), [html, context] as [string, string])
+      const theirs = await page.evaluate(([h, c]) => (window as unknown as { __parse(h: string, c: string): string }).__parse(h, c), [html, context] as [
+        string,
+        string,
+      ])
       const ours = parseHtmlFragment(html, context, { scripting: true })
       console.log(theirs === ours ? 'same tree:' : 'browser:')
       console.log(theirs)

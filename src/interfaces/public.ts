@@ -42,6 +42,18 @@ export { sanitize, sanitizeUnsafe, type SanitizeOptions } from './sanitize.ts'
  * exports only the five names above.
  */
 export type {
-  HostList, List, Pattern, SanitizerAttribute, SanitizerAttributeNamespace, SanitizerElementWithAttributes, SanitizerElementNamespace, SanitizerElementNamespaceWithAttributes, SanitizerElement, SanitizerPI, StylePolicy,
-  UrlPolicy, ValueRule, WithArrays,
+  HostList,
+  List,
+  Pattern,
+  SanitizerAttribute,
+  SanitizerAttributeNamespace,
+  SanitizerElementWithAttributes,
+  SanitizerElementNamespace,
+  SanitizerElementNamespaceWithAttributes,
+  SanitizerElement,
+  SanitizerPI,
+  StylePolicy,
+  UrlPolicy,
+  ValueRule,
+  WithArrays,
 } from './sanitizer.ts'

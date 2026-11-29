@@ -30,10 +30,21 @@ if (import.meta.main) {
   const ref = reference[KEY]
   const failures: { what: string }[] = []
   console.log('# Bundle size\n')
-  console.log(table(['dist/index.js', 'raw', 'minified', 'minified + gzipped (gated)', 'reference', 'limits'], [[
-    'bundled alone (rolldown)', bytes(sizes.raw), bytes(sizes.minified), `${sizes.gzipped} B`, ref === undefined ? '—' : `${ref} B`,
-    ref === undefined ? '—' : `${Math.ceil(ref * MIN)}–${Math.floor(ref * MAX)} B`,
-  ]]))
+  console.log(
+    table(
+      ['dist/index.js', 'raw', 'minified', 'minified + gzipped (gated)', 'reference', 'limits'],
+      [
+        [
+          'bundled alone (rolldown)',
+          bytes(sizes.raw),
+          bytes(sizes.minified),
+          `${sizes.gzipped} B`,
+          ref === undefined ? '—' : `${ref} B`,
+          ref === undefined ? '—' : `${Math.ceil(ref * MIN)}–${Math.floor(ref * MAX)} B`,
+        ],
+      ],
+    ),
+  )
   if (ref === undefined) failures.push({ what: `no "${KEY}" reference in bench/size-baseline.json` })
   else if (sizes.gzipped > ref * MAX) failures.push({ what: `${sizes.gzipped} B > ${MAX} × the reference ${ref} B` })
   else if (sizes.gzipped < ref * MIN) failures.push({ what: `${sizes.gzipped} B < ${MIN} × the reference ${ref} B: lower the reference to keep the saving` })

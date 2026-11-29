@@ -3,8 +3,23 @@
 
 /** SPEC's 17 contexts. */
 export const CONTEXTS = [
-  'body', 'td', 'th', 'caption', 'html', 'form', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup',
-  'select', 'template', 'textarea', 'title', 'script',
+  'body',
+  'td',
+  'th',
+  'caption',
+  'html',
+  'form',
+  'table',
+  'tbody',
+  'thead',
+  'tfoot',
+  'tr',
+  'colgroup',
+  'select',
+  'template',
+  'textarea',
+  'title',
+  'script',
 ] as const
 export type Context = (typeof CONTEXTS)[number]
 

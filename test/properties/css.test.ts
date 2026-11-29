@@ -8,7 +8,8 @@ import { parseCssDeclarationList, type CssJson } from '../../src/parser.ts'
 import { CSS_RULE_PROPERTIES, cssArbitrary, fcParams } from '../support/arbitraries.ts'
 
 const escapeAttr = (s: string): string => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
-const unescapeAttr = (s: string): string => s.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#13;', '\r').replaceAll('&nbsp;', ' ').replaceAll('&amp;', '&')
+const unescapeAttr = (s: string): string =>
+  s.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&#13;', '\r').replaceAll('&nbsp;', ' ').replaceAll('&amp;', '&')
 
 /** The filtered `style` value, or null when the attribute is removed. */
 function filter(style: string, config: SanitizerConfig): string | null {
@@ -33,8 +34,7 @@ const lower = ([name, value, important]: Decl): Decl => [name.startsWith('--') ?
  * two of them leaves, and what SPEC's canonical value collapses ("runs of
  * whitespace collapse to one space").
  */
-const collapse = (v: CssJson): CssJson =>
-  Array.isArray(v) ? v.filter((x, i) => !(x === ' ' && v[i - 1] === ' ') && !isEofNote(x)).map(collapse) : v
+const collapse = (v: CssJson): CssJson => (Array.isArray(v) ? v.filter((x, i) => !(x === ' ' && v[i - 1] === ' ') && !isEofNote(x)).map(collapse) : v)
 /**
  * css-parsing-tests' note after a string or URL closed by the end of input:
  * a parse error, not a token, so invariant 1 doesn't compare it (the output

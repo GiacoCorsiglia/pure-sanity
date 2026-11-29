@@ -57,7 +57,8 @@ export const GAPS: Gap[] = [
   {
     reason: 'a character reference to U+000D is classed as a non-whitespace character in tree construction',
     example: 'none in the suite: "&#13;" in a colgroup context (parse5 drops it), or as a whole document (parse5 inserts it into <body>)',
-    browsers: 'the spec makes &#13; a U+000D character token, which the insertion modes treat as whitespace (ignored before <head>, inserted in a column group)',
+    browsers:
+      'the spec makes &#13; a U+000D character token, which the insertion modes treat as whitespace (ignored before <head>, inserted in a column group)',
     maxShare: 0.08,
     matches: (h, w) => !w.tokenizer && /&#(0*13|x0*d)(?![0-9a-f])/i.test(h),
   },

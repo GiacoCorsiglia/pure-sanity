@@ -20,12 +20,17 @@ const outcome = (f: () => string): string => {
 
 test('safe is unsafe after "remove unsafe" (SPEC "sanitize and sanitizeUnsafe"), in every context but script', () => {
   fc.assert(
-    fc.property(htmlArbitrary, fc.option(configArbitrary, { nil: undefined }), contextArbitrary.filter((c) => c !== 'script'), (html, config, context) => {
-      const s = new Sanitizer(config)
-      const copy = new Sanitizer(s.get())
-      copy.removeUnsafe()
-      assert.equal(sanitize(html, { sanitizer: s, context } as SanitizeOptions), sanitizeUnsafe(html, { sanitizer: copy, context } as SanitizeOptions))
-    }),
+    fc.property(
+      htmlArbitrary,
+      fc.option(configArbitrary, { nil: undefined }),
+      contextArbitrary.filter((c) => c !== 'script'),
+      (html, config, context) => {
+        const s = new Sanitizer(config)
+        const copy = new Sanitizer(s.get())
+        copy.removeUnsafe()
+        assert.equal(sanitize(html, { sanitizer: s, context } as SanitizeOptions), sanitizeUnsafe(html, { sanitizer: copy, context } as SanitizeOptions))
+      },
+    ),
     fcParams(),
   )
 })
@@ -67,7 +72,12 @@ function reshape(value: unknown, shape: Shape, key = ''): unknown {
   if (Array.isArray(value)) {
     const items = value.map((v) => reshape(v, shape))
     if (shape.lists === 'set' && new Set(items).size === items.length) return new Set(items)
-    if (shape.lists === 'generator') return { *[Symbol.iterator]() { yield* items } }
+    if (shape.lists === 'generator')
+      return {
+        *[Symbol.iterator]() {
+          yield* items
+        },
+      }
     return items
   }
   if (value === null || typeof value !== 'object') return value
@@ -82,13 +92,19 @@ function reshape(value: unknown, shape: Shape, key = ''): unknown {
   return Object.fromEntries(entries)
 }
 
-const shapeArbitrary: fc.Arbitrary<Shape> = fc.record({ lists: fc.constantFrom('array', 'set', 'generator'), dicts: fc.constantFrom('plain', 'class', 'inherited') })
+const shapeArbitrary: fc.Arbitrary<Shape> = fc.record({
+  lists: fc.constantFrom('array', 'set', 'generator'),
+  dicts: fc.constantFrom('plain', 'class', 'inherited'),
+})
 
 test('WebIDL: lists as any iterable, dictionaries as class instances or with inherited members, give the same result', () => {
   fc.assert(
     fc.property(htmlArbitrary, configArbitrary, shapeArbitrary, fnArbitrary, (html, config, shape, fn) => {
       const want = outcome(() => fns[fn](html, { sanitizer: config }))
-      assert.equal(outcome(() => fns[fn](html, { sanitizer: reshape(config, shape) as SanitizerConfig })), want)
+      assert.equal(
+        outcome(() => fns[fn](html, { sanitizer: reshape(config, shape) as SanitizerConfig })),
+        want,
+      )
       assert.deepEqual(new Sanitizer(reshape(config, shape) as SanitizerConfig).get(), new Sanitizer(config).get())
     }),
     fcParams(),

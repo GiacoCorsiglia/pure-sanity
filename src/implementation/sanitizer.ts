@@ -4,12 +4,36 @@
 // in front of ./run.ts.
 
 import type {
-  SanitizerAttribute, SanitizerElementWithAttributes, SanitizeOptions, SanitizerConfig, SanitizerElement, SanitizerPI, WithArrays,
+  SanitizerAttribute,
+  SanitizerElementWithAttributes,
+  SanitizeOptions,
+  SanitizerConfig,
+  SanitizerElement,
+  SanitizerPI,
+  WithArrays,
 } from '../interfaces/public.ts'
 import {
-  allowAttribute, allowElement, allowProcessingInstruction, attribute, attributeName, cloneConfig, type Config, configOut, configure,
-  defaultConfig, elementName, elementWithAttributes, piTarget, removeAttribute, removeElement, removeProcessingInstruction,
-  removeUnsafe, replaceElementWithChildren, setComments, setDataAttributes, setJavascriptURLs,
+  allowAttribute,
+  allowElement,
+  allowProcessingInstruction,
+  attribute,
+  attributeName,
+  cloneConfig,
+  type Config,
+  configOut,
+  configure,
+  defaultConfig,
+  elementName,
+  elementWithAttributes,
+  piTarget,
+  removeAttribute,
+  removeElement,
+  removeProcessingInstruction,
+  removeUnsafe,
+  replaceElementWithChildren,
+  setComments,
+  setDataAttributes,
+  setJavascriptURLs,
 } from './config/config.ts'
 import { CompiledConfig } from './config/compile.ts'
 import { fail, isObject, toStr } from './config/webidl.ts'
@@ -161,7 +185,8 @@ function configFor(fn: string, v: unknown, safe: boolean): CompiledConfig | null
     }
   } else if (v !== null) {
     // 4. 'default'; any other primitive is a TypeError.
-    if (v === 'default') return safe ? (defaultSafe ??= compileSafe(cloneConfig(defaultConfig()))) : (defaultUnsafe ??= new CompiledConfig(defaultConfig(), false))
+    if (v === 'default')
+      return safe ? (defaultSafe ??= compileSafe(cloneConfig(defaultConfig()))) : (defaultUnsafe ??= new CompiledConfig(defaultConfig(), false))
     fail(where, 'expected a Sanitizer, a SanitizerConfig or "default"')
   }
   // 5. A dictionary, with the function's defaults.

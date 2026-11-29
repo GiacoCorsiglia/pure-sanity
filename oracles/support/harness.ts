@@ -93,7 +93,9 @@ const PAGE = '<!DOCTYPE html><html><head><title>oracle</title></head><body></bod
 export async function freshPage(browser: Browser, engine: Engine, options: { pkg?: boolean } = {}): Promise<Page> {
   const page = await browser.newPage()
   // Nothing leaves the page: every request fails at once (an <img src> errors, a navigation stays put).
-  await page.route('**/*', (route) => (route.request().url() === 'https://oracle.invalid/' ? route.fulfill({ contentType: 'text/html', body: PAGE }) : route.abort()))
+  await page.route('**/*', (route) =>
+    route.request().url() === 'https://oracle.invalid/' ? route.fulfill({ contentType: 'text/html', body: PAGE }) : route.abort(),
+  )
   await page.goto('https://oracle.invalid/')
   assert.equal(await page.evaluate(() => document.compatMode), 'CSS1Compat', `${engine}: the oracle page must be no-quirks`)
   await page.addScriptTag({ content: IN_PAGE })
@@ -182,7 +184,11 @@ export class Deviations<I> {
   async confirmProbes(engine: Engine, differs: (input: I) => Promise<boolean>): Promise<void> {
     for (const d of this.#list.filter((d) => d.engines.includes(engine))) {
       assert.ok(d.matches(d.probe), `${this.#name}: a probe its own predicate doesn't cover: ${d.reason}`)
-      if (!d.spec) assert.ok(await differs(d.probe), `${this.#name}: ${engine} now agrees on the probe ${JSON.stringify(d.probe)}: the deviation is fixed, remove it: ${d.reason}`)
+      if (!d.spec)
+        assert.ok(
+          await differs(d.probe),
+          `${this.#name}: ${engine} now agrees on the probe ${JSON.stringify(d.probe)}: the deviation is fixed, remove it: ${d.reason}`,
+        )
     }
   }
 

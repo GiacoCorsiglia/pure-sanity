@@ -27,7 +27,6 @@ export function checkOutput(html: string, context: string, expected: string): st
   return `unrepresentable tree, and the output ${JSON.stringify(output)} is neither '' nor a fixed point`
 }
 
-
 /**
  * Whether `html` may hold an attribute whose name starts with `"`, which the
  * dump format can't tell from a text node (`|   "=""` is both), so its dump

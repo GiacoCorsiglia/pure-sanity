@@ -19,11 +19,31 @@ const nameOf = (e: unknown): string => (typeof e === 'string' ? e : (e as { name
 const names = (l: readonly unknown[] | undefined): Set<string> | undefined => (l ? new Set(l.map(nameOf)) : undefined)
 
 /** The attributes `$urls` checks as one URL, by local name (SPEC "Where `$urls` applies"). */
-const ONE_URL = new Set(['href', 'src', 'action', 'formaction', 'cite', 'poster', 'background', 'longdesc', 'data', 'codebase', 'manifest', 'dynsrc', 'lowsrc', 'classid', 'icon'])
+const ONE_URL = new Set([
+  'href',
+  'src',
+  'action',
+  'formaction',
+  'cite',
+  'poster',
+  'background',
+  'longdesc',
+  'data',
+  'codebase',
+  'manifest',
+  'dynsrc',
+  'lowsrc',
+  'classid',
+  'icon',
+])
 
 /** Navigating URL attributes, as `ns element` → attribute dump names (a MathML element's href on any). */
 const NAVIGATING: Record<string, string[]> = {
-  'html a': ['href'], 'html area': ['href'], 'html form': ['action'], 'html button': ['formaction'], 'html input': ['formaction'],
+  'html a': ['href'],
+  'html area': ['href'],
+  'html form': ['action'],
+  'html button': ['formaction'],
+  'html input': ['formaction'],
   'svg a': ['href', 'xlink href'],
 }
 
@@ -59,7 +79,8 @@ export class ConfigModel {
     const namespaced = dumpName.includes(' ')
     const local = namespaced ? '' : dumpName // config entries are in the null namespace: a namespaced attribute matches none
     const entry = el.ns === 'html' ? this.#elements?.get(el.name) : undefined
-    if (this.#safe && !namespaced && local.startsWith('on') && local !== 'one' && !(this.#c.$safeOnAttributes ?? []).some((n) => n.toLowerCase() === local)) return false
+    if (this.#safe && !namespaced && local.startsWith('on') && local !== 'one' && !(this.#c.$safeOnAttributes ?? []).some((n) => n.toLowerCase() === local))
+      return false
     if (!namespaced && entry?.removeAttributes?.includes(local)) return false
     if (this.#attributes) {
       if (namespaced) return false

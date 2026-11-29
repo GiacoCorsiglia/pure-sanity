@@ -53,7 +53,26 @@ for (const id of [G.STYLE, G.SCRIPT, G.XMP, G.IFRAME, G.NOEMBED, G.NOFRAMES, G.P
 WALK[G.NOSCRIPT] = C_NOSCRIPT
 WALK[G.TEXTAREA] = WALK[G.TITLE] = C_RCDATA
 for (const id of [G.STYLE, G.XMP, G.IFRAME, G.NOEMBED, G.NOFRAMES, G.PLAINTEXT]) WALK[id]! |= W_SELECT_RAW
-for (const id of [G.AREA, G.BASE, G.BR, G.COL, G.EMBED, G.HR, G.IMG, G.INPUT, G.LINK, G.META, G.SOURCE, G.TRACK, G.WBR, G.BASEFONT, G.BGSOUND, G.FRAME, G.KEYGEN, G.PARAM]) {
+for (const id of [
+  G.AREA,
+  G.BASE,
+  G.BR,
+  G.COL,
+  G.EMBED,
+  G.HR,
+  G.IMG,
+  G.INPUT,
+  G.LINK,
+  G.META,
+  G.SOURCE,
+  G.TRACK,
+  G.WBR,
+  G.BASEFONT,
+  G.BGSOUND,
+  G.FRAME,
+  G.KEYGEN,
+  G.PARAM,
+]) {
   WALK[id]! |= W_VOID
 }
 for (const id of [G.PRE, G.TEXTAREA, G.LISTING, G.SELECTEDCONTENT, G.PLAINTEXT, G.TEMPLATE, G.SELECT]) WALK[id]! |= W_SPECIAL
@@ -106,7 +125,8 @@ function nsFits(t: Tree, n: number, mode: number): boolean {
   else {
     // Foreign content: the breakout tags leave it (there is no foreign context to stay in).
     if ((G.category(id) & G.BREAKOUT) !== 0) return false
-    if (id === G.FONT && (emittedAttrValue(t, n, 'color') !== null || emittedAttrValue(t, n, 'face') !== null || emittedAttrValue(t, n, 'size') !== null)) return false
+    if (id === G.FONT && (emittedAttrValue(t, n, 'color') !== null || emittedAttrValue(t, n, 'face') !== null || emittedAttrValue(t, n, 'size') !== null))
+      return false
     want = mode === M_SVG ? NS_SVG : NS_MATH
   }
   return t.ns(n) === want

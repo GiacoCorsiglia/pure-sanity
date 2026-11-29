@@ -29,25 +29,37 @@ test('content: with no sanitizer, sanitizeUnsafe keeps the fragment parse (SPEC 
 
 test('round trip: sanitizeUnsafe(o) === o for any output o, in its context (SPEC "Deviations" §1)', () => {
   fc.assert(
-    fc.property(markup, configArbitrary, contextArbitrary, fc.constantFrom('sanitize', 'sanitizeUnsafe') as fc.Arbitrary<keyof typeof fns>, (html, config, context, fn) => {
-      const o = fns[fn](html, { sanitizer: config, context } as SanitizeOptions)
-      // '' is what a failed round trip gives; in the html context it reparses with an implied head and body.
-      if (o === '' && context === 'html') return
-      assert.equal(sanitizeUnsafe(o, { context } as SanitizeOptions), o)
-    }),
+    fc.property(
+      markup,
+      configArbitrary,
+      contextArbitrary,
+      fc.constantFrom('sanitize', 'sanitizeUnsafe') as fc.Arbitrary<keyof typeof fns>,
+      (html, config, context, fn) => {
+        const o = fns[fn](html, { sanitizer: config, context } as SanitizeOptions)
+        // '' is what a failed round trip gives; in the html context it reparses with an implied head and body.
+        if (o === '' && context === 'html') return
+        assert.equal(sanitizeUnsafe(o, { context } as SanitizeOptions), o)
+      },
+    ),
     fcParams(),
   )
 })
 
 test('within the config: every element, attribute, comment and URL in the output is one the config allows', () => {
   fc.assert(
-    fc.property(markup, configArbitrary, contextArbitrary.filter((c) => c !== 'script'), fc.constantFrom('sanitize', 'sanitizeUnsafe') as fc.Arbitrary<keyof typeof fns>, (html, config, context, fn) => {
-      const o = fns[fn](html, { sanitizer: config, context } as SanitizeOptions)
-      if (o === '') return
-      // Text-only contexts parse markup as text.
-      if (context === 'textarea' || context === 'title' || dumpIsAmbiguous(o)) return
-      assert.deepEqual(new ConfigModel(config, { safe: fn === 'sanitize' }).violations(reparse(o, context)), [], o)
-    }),
+    fc.property(
+      markup,
+      configArbitrary,
+      contextArbitrary.filter((c) => c !== 'script'),
+      fc.constantFrom('sanitize', 'sanitizeUnsafe') as fc.Arbitrary<keyof typeof fns>,
+      (html, config, context, fn) => {
+        const o = fns[fn](html, { sanitizer: config, context } as SanitizeOptions)
+        if (o === '') return
+        // Text-only contexts parse markup as text.
+        if (context === 'textarea' || context === 'title' || dumpIsAmbiguous(o)) return
+        assert.deepEqual(new ConfigModel(config, { safe: fn === 'sanitize' }).violations(reparse(o, context)), [], o)
+      },
+    ),
     fcParams(),
   )
 })
@@ -64,13 +76,19 @@ test('idempotence: sanitize(sanitize(x)) === sanitize(x) with the same config an
 })
 
 test(`depth: no node in the output is deeper than ${MAX_DEPTH} (SPEC "Deviations" §3)`, () => {
-  const depth = (nodes: DumpNode[]): number => Math.max(0, ...nodes.map((n) => (n.type === 'element' ? 1 + Math.max(depth(n.children), n.content ? depth(n.content) : 0) : 1)))
+  const depth = (nodes: DumpNode[]): number =>
+    Math.max(0, ...nodes.map((n) => (n.type === 'element' ? 1 + Math.max(depth(n.children), n.content ? depth(n.content) : 0) : 1)))
   fc.assert(
-    fc.property(deepHtmlArbitrary, contextArbitrary.filter((c) => c !== 'script' && c !== 'textarea' && c !== 'title'), fc.constantFrom('sanitize', 'sanitizeUnsafe') as fc.Arbitrary<keyof typeof fns>, (html, context, fn) => {
-      const o = fns[fn](html, { context } as SanitizeOptions)
-      if (dumpIsAmbiguous(o)) return
-      assert.ok(depth(reparse(o, context)) <= MAX_DEPTH)
-    }),
+    fc.property(
+      deepHtmlArbitrary,
+      contextArbitrary.filter((c) => c !== 'script' && c !== 'textarea' && c !== 'title'),
+      fc.constantFrom('sanitize', 'sanitizeUnsafe') as fc.Arbitrary<keyof typeof fns>,
+      (html, context, fn) => {
+        const o = fns[fn](html, { context } as SanitizeOptions)
+        if (dumpIsAmbiguous(o)) return
+        assert.ok(depth(reparse(o, context)) <= MAX_DEPTH)
+      },
+    ),
     fcParams(50),
   )
 })

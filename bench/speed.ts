@@ -68,10 +68,15 @@ if (import.meta.main) {
     targets.richTextMBps = rich.input.length / 1e3 / richMs
     targets.plainTextOverIndexOf = plainMs / floorMs
     console.log('\n## Targets (reported, not gated)\n')
-    console.log(table(['target', 'goal', 'measured'], [
-      ['rich text, sanitize default', '50–100 MB/s', `${(targets.richTextMBps as number).toFixed(1)} MB/s (${ms(richMs)} per call)`],
-      ['plain text, sanitize default', "near indexOf('<')", `${(targets.plainTextOverIndexOf as number).toFixed(0)}× indexOf (${ms(plainMs)} per call)`],
-    ]))
+    console.log(
+      table(
+        ['target', 'goal', 'measured'],
+        [
+          ['rich text, sanitize default', '50–100 MB/s', `${(targets.richTextMBps as number).toFixed(1)} MB/s (${ms(richMs)} per call)`],
+          ['plain text, sanitize default', "near indexOf('<')", `${(targets.plainTextOverIndexOf as number).toFixed(0)}× indexOf (${ms(plainMs)} per call)`],
+        ],
+      ),
+    )
   }
   keepCalibration()
 

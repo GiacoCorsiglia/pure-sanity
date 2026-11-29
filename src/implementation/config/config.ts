@@ -7,12 +7,8 @@
 // name and namespace, since the spec compares entries by those (SPEC,
 // "Deviations" §5) and only get() exposes an order, which it sorts.
 
-import {
-  onRuleRemoves, safeOnAttributes, setAttributes, urlPolicy, type UrlPolicyC, valueRule, type ValueRuleC,
-} from './extensions.ts'
-import {
-  BASELINE_REMOVE_ELEMENTS, DEFAULT_ATTRIBUTES, DEFAULT_ELEMENTS, EVENT_HANDLERS, NON_REPLACEABLE, NS_HTML,
-} from './tables.ts'
+import { onRuleRemoves, safeOnAttributes, setAttributes, urlPolicy, type UrlPolicyC, valueRule, type ValueRuleC } from './extensions.ts'
+import { BASELINE_REMOVE_ELEMENTS, DEFAULT_ATTRIBUTES, DEFAULT_ELEMENTS, EVENT_HANDLERS, NON_REPLACEABLE, NS_HTML } from './tables.ts'
 import { dict, fail, isObject, seq, toStr } from './webidl.ts'
 
 // ---- Entries ----
@@ -652,6 +648,7 @@ function ruleWithoutJavascript(r: ValueRuleC): ValueRuleC | undefined {
 /** Replaces `javascript` scheme keys in the attributes' rules; returns whether any was. */
 function attrsWithoutJavascript(items: Items<Attr>): boolean {
   let changed = false
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop writes to the map
   for (const a of [...items.values()]) {
     if (a.$value === undefined) continue
     const r = ruleWithoutJavascript(a.$value)
@@ -688,6 +685,7 @@ export function removeUnsafe(c: Config): boolean {
   }
   if (c.attributes !== undefined && attrsWithoutJavascript(c.attributes)) result = true
   if (c.elements !== undefined) {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop writes to the map
     for (const e of [...c.elements.values()]) {
       if (e.attributes !== undefined) {
         if (e.attributes.filterOut(onEntry)) result = true
@@ -708,4 +706,3 @@ export function removeUnsafe(c: Config): boolean {
   }
   return result
 }
-

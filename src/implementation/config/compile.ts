@@ -131,7 +131,14 @@ export class CompiledConfig implements ParserSanitizer {
   }
 
   private newElementCache(name: string, ens: number): ElementCache {
-    return { name, ens, action: this.action({ name, namespace: ELEMENT_NS[ens]! }), known: [], unknown: [new Map(), new Map(), new Map(), new Map()], set: undefined }
+    return {
+      name,
+      ens,
+      action: this.action({ name, namespace: ELEMENT_NS[ens]! }),
+      known: [],
+      unknown: [new Map(), new Map(), new Map(), new Map()],
+      set: undefined,
+    }
   }
 
   /** "Get the sanitizer action for an element name". */
@@ -218,7 +225,12 @@ export class CompiledConfig implements ParserSanitizer {
     if (!allowed) return { allowed, spec: V_NONE, rule: null, urls: K_OTHER, kind: K_OTHER }
     // The spec's value checks.
     let spec = V_NONE
-    if (ens === T_SVG && ans === ANS_NONE && name === 'attributeName' && (elementName === 'animate' || elementName === 'animateTransform' || elementName === 'set')) {
+    if (
+      ens === T_SVG &&
+      ans === ANS_NONE &&
+      name === 'attributeName' &&
+      (elementName === 'animate' || elementName === 'animateTransform' || elementName === 'set')
+    ) {
       if (!c.javascriptURLs || this.strictAnimation) spec = V_ANIMATION
     } else if (!c.javascriptURLs && isNavigating(name, ans, elementName, ens)) spec = V_NAVIGATING
     // The extensions.

@@ -49,11 +49,17 @@ export const keyedStep = (h: number, c: number): number => {
 }
 
 /** keyedHash of the decoding of raw range `s[start, end)` (../html/canon.ts), without building it. */
-export function keyedHashRaw(s: string, start: number, end: number, unitAt: (s: string, p: number) => number, lengthAt: (s: string, p: number) => number): number {
+export function keyedHashRaw(
+  s: string,
+  start: number,
+  end: number,
+  unitAt: (s: string, p: number) => number,
+  lengthAt: (s: string, p: number) => number,
+): number {
   let n = 0
   for (let i = start; i < end; n++) i += s.charCodeAt(i) === 0x26 ? lengthAt(s, i) : 1
   let h = KEY ^ n
-  for (let i = start; i < end; ) {
+  for (let i = start; i < end;) {
     let c = s.charCodeAt(i)
     if (c === 0x26) {
       c = unitAt(s, i)

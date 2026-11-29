@@ -32,4 +32,7 @@ export const TAG_NAMES: readonly string[] = `
   marker mask metadata missing-glyph mpath path pattern polygon polyline
   radialgradient rect set solidcolor stop switch symbol text textpath tref
   tspan use view vkern
-`.trim().split(/\s+/).filter((n, i, all) => all.indexOf(n) === i)
+`
+  .trim()
+  .split(/\s+/)
+  .filter((n, i, all) => all.indexOf(n) === i)

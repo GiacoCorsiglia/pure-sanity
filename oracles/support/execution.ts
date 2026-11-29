@@ -41,12 +41,15 @@ const PAGE = (body: string): string => `<!DOCTYPE html><html><head><title>oracle
 
 /** Inserts `html` (innerHTML into a `context` element, or as the page's source) and returns the `__x` calls that ran. */
 export async function run(page: Page, html: string, context: Context, mode: Mode): Promise<string[]> {
-  if (mode === 'innerHTML') return page.evaluate(([h, c]) => (window as unknown as { __insert(h: string, c: string): Promise<string[]> }).__insert(h, c), [html, context] as [string, string])
+  if (mode === 'innerHTML')
+    return page.evaluate(([h, c]) => (window as unknown as { __insert(h: string, c: string): Promise<string[]> }).__insert(h, c), [html, context] as [
+      string,
+      string,
+    ])
   await page.route('https://oracle.invalid/source', (route) => route.fulfill({ contentType: 'text/html', body: PAGE(html) }), { times: 1 })
   await page.goto('https://oracle.invalid/source')
   return page.evaluate(() => (window as unknown as { __activate(r: Element): Promise<string[]> }).__activate(document.body))
 }
-
 
 /** Adds the helpers to every document the page loads (the `source` mode navigates). */
 export async function prepare(page: Page): Promise<void> {

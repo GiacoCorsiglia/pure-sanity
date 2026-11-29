@@ -48,11 +48,22 @@ const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x09
 
 function isNonAsciiIdent(c: number): boolean {
   return (
-    c === 0xb7 || (c >= 0xc0 && c <= 0xd6) || (c >= 0xd8 && c <= 0xf6) || (c >= 0xf8 && c <= 0x37d) ||
-    (c >= 0x37f && c <= 0x1fff) || c === 0x200c || c === 0x200d || c === 0x203f || c === 0x2040 ||
-    (c >= 0x2070 && c <= 0x218f) || (c >= 0x2c00 && c <= 0x2fef) || (c >= 0x3001 && c <= 0xd7ff) ||
+    c === 0xb7 ||
+    (c >= 0xc0 && c <= 0xd6) ||
+    (c >= 0xd8 && c <= 0xf6) ||
+    (c >= 0xf8 && c <= 0x37d) ||
+    (c >= 0x37f && c <= 0x1fff) ||
+    c === 0x200c ||
+    c === 0x200d ||
+    c === 0x203f ||
+    c === 0x2040 ||
+    (c >= 0x2070 && c <= 0x218f) ||
+    (c >= 0x2c00 && c <= 0x2fef) ||
+    (c >= 0x3001 && c <= 0xd7ff) ||
     // A surrogate is half of a code point ≥ U+10000.
-    (c >= 0xd800 && c <= 0xdfff) || (c >= 0xf900 && c <= 0xfdcf) || (c >= 0xfdf0 && c <= 0xfffd)
+    (c >= 0xd800 && c <= 0xdfff) ||
+    (c >= 0xf900 && c <= 0xfdcf) ||
+    (c >= 0xfdf0 && c <= 0xfffd)
   )
 }
 
@@ -72,7 +83,6 @@ export function isIdentStart(c: number): boolean {
 export function isIdent(c: number): boolean {
   return c < 0x80 ? ASCII_IDENT[c & 0x7f]! !== 0 : isNonAsciiIdent(c)
 }
-
 
 /** "Filter code points": CR, FF and CRLF as LF; NUL and lone surrogates as U+FFFD. */
 /** Whether `s` has a CR, form feed, U+0000 or a lone surrogate (a scan, which a regex test with lookarounds would allocate for). */
@@ -467,7 +477,14 @@ export class Tokenizer {
     if (this.at(p) === 0x28) {
       p++
       // /i without the u flag folds ASCII letters only.
-      if (this.decoded !== null ? /^url$/i.test(this.decoded) : this.ve - this.vs === 3 && (s.charCodeAt(this.vs) | 0x20) === 0x75 && (s.charCodeAt(this.vs + 1) | 0x20) === 0x72 && (s.charCodeAt(this.vs + 2) | 0x20) === 0x6c) {
+      if (
+        this.decoded !== null
+          ? /^url$/i.test(this.decoded)
+          : this.ve - this.vs === 3 &&
+            (s.charCodeAt(this.vs) | 0x20) === 0x75 &&
+            (s.charCodeAt(this.vs + 1) | 0x20) === 0x72 &&
+            (s.charCodeAt(this.vs + 2) | 0x20) === 0x6c
+      ) {
         while (isWs(this.at(p)) && isWs(this.at(p + 1))) p++
         const c = this.at(p)
         const d = isWs(c) ? this.at(p + 1) : c

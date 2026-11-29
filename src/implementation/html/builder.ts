@@ -24,15 +24,59 @@
 //   code runs.
 
 import { decodeText, refLength, refUnit, TextCursor } from './canon.ts'
-import { ATTR_STRIDE as TOK_STRIDE, CDATA_SECTION, CHARS, COMMENT, DOCTYPE, END_TAG, EOF, PI, PLAINTEXT, RAW_VALUE, RAWTEXT, RCDATA, REFS_VALUE, SCRIPT_DATA, START_TAG, Tokenizer } from './tokenizer.ts'
+import {
+  ATTR_STRIDE as TOK_STRIDE,
+  CDATA_SECTION,
+  CHARS,
+  COMMENT,
+  DOCTYPE,
+  END_TAG,
+  EOF,
+  PI,
+  PLAINTEXT,
+  RAW_VALUE,
+  RAWTEXT,
+  RCDATA,
+  REFS_VALUE,
+  SCRIPT_DATA,
+  START_TAG,
+  Tokenizer,
+} from './tokenizer.ts'
 import { keyedHash, keyedHashRaw, keyedStart, keyedStep, mix } from '../names/table.ts'
 import { PosMap } from './posmap.ts'
 import { pseudoAttribute } from './pseudo-attrs.ts'
 import * as G from './tags.ts'
 import {
-  A_ADJ_SHIFT, A_RAW, A_REFS, A_REMOVED, A_STR, ADJ_FOREIGN_FIRST, ADJ_SVG_FIRST, ADJUSTED_ATTRS, ATTR_STRIDE, COMMENT as K_COMMENT, DOCTYPE as K_DOCTYPE,
-  DOCUMENT, ELEMENT, F_CLONED, F_GONE, F_HTML_IP, F_RAW, F_SAN_REMOVE, F_SAN_REPLACE, F_SC_DISABLED, F_SELECTED, F_STR, FRAGMENT, NODE_STRIDE, NS_HTML,
-  NS_MATH, NS_SVG, PI as K_PI, TEXT, Tree,
+  A_ADJ_SHIFT,
+  A_RAW,
+  A_REFS,
+  A_REMOVED,
+  A_STR,
+  ADJ_FOREIGN_FIRST,
+  ADJ_SVG_FIRST,
+  ADJUSTED_ATTRS,
+  ATTR_STRIDE,
+  COMMENT as K_COMMENT,
+  DOCTYPE as K_DOCTYPE,
+  DOCUMENT,
+  ELEMENT,
+  F_CLONED,
+  F_GONE,
+  F_HTML_IP,
+  F_RAW,
+  F_SAN_REMOVE,
+  F_SAN_REPLACE,
+  F_SC_DISABLED,
+  F_SELECTED,
+  F_STR,
+  FRAGMENT,
+  NODE_STRIDE,
+  NS_HTML,
+  NS_MATH,
+  NS_SVG,
+  PI as K_PI,
+  TEXT,
+  Tree,
 } from './tree.ts'
 
 void CDATA_SECTION
@@ -43,10 +87,27 @@ const AF_SCAN = 12
 
 // ---- Insertion modes ----
 
-const INITIAL = 0, BEFORE_HTML = 1, BEFORE_HEAD = 2, IN_HEAD = 3, IN_HEAD_NOSCRIPT = 4, AFTER_HEAD = 5, IN_BODY = 6
-const TEXT_MODE = 7, IN_TABLE = 8, IN_TABLE_TEXT = 9, IN_CAPTION = 10, IN_COLUMN_GROUP = 11, IN_TABLE_BODY = 12
-const IN_ROW = 13, IN_CELL = 14, IN_TEMPLATE = 15, AFTER_BODY = 16, IN_FRAMESET = 17, AFTER_FRAMESET = 18
-const AFTER_AFTER_BODY = 19, AFTER_AFTER_FRAMESET = 20
+const INITIAL = 0,
+  BEFORE_HTML = 1,
+  BEFORE_HEAD = 2,
+  IN_HEAD = 3,
+  IN_HEAD_NOSCRIPT = 4,
+  AFTER_HEAD = 5,
+  IN_BODY = 6
+const TEXT_MODE = 7,
+  IN_TABLE = 8,
+  IN_TABLE_TEXT = 9,
+  IN_CAPTION = 10,
+  IN_COLUMN_GROUP = 11,
+  IN_TABLE_BODY = 12
+const IN_ROW = 13,
+  IN_CELL = 14,
+  IN_TEMPLATE = 15,
+  AFTER_BODY = 16,
+  IN_FRAMESET = 17,
+  AFTER_FRAMESET = 18
+const AFTER_AFTER_BODY = 19,
+  AFTER_AFTER_FRAMESET = 20
 
 // ---- Stack chains (bit i: the element is on chain i) ----
 
@@ -130,7 +191,6 @@ export interface ParseOptions {
 }
 
 const isWs = (c: number): boolean => c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0c || c === 0x0d
-
 
 /** Foreign attribute adjustments by token name: ADJUSTED_ATTRS index + 1. */
 const ADJ_BY_NAME = new Map(ADJUSTED_ATTRS.map((a, i) => [a[0], i + 1]))
@@ -507,27 +567,48 @@ export class TreeBuilder {
   private html(k: number): boolean {
     if (k === CHARS) return this.htmlChars()
     switch (this.mode) {
-      case INITIAL: return this.initial(k)
-      case BEFORE_HTML: return this.beforeHtml(k)
-      case BEFORE_HEAD: return this.beforeHead(k)
-      case IN_HEAD: return this.inHead(k)
-      case IN_HEAD_NOSCRIPT: return this.inHeadNoscript(k)
-      case AFTER_HEAD: return this.afterHead(k)
-      case IN_BODY: return this.inBody(k)
-      case TEXT_MODE: return this.textMode(k)
-      case IN_TABLE: return this.inTable(k)
-      case IN_TABLE_TEXT: return this.inTableText()
-      case IN_CAPTION: return this.inCaption(k)
-      case IN_COLUMN_GROUP: return this.inColumnGroup(k)
-      case IN_TABLE_BODY: return this.inTableBody(k)
-      case IN_ROW: return this.inRow(k)
-      case IN_CELL: return this.inCell(k)
-      case IN_TEMPLATE: return this.inTemplate(k)
-      case AFTER_BODY: return this.afterBody(k)
-      case IN_FRAMESET: return this.inFrameset(k)
-      case AFTER_FRAMESET: return this.afterFrameset(k)
-      case AFTER_AFTER_BODY: return this.afterAfterBody(k)
-      default: return this.afterAfterFrameset(k)
+      case INITIAL:
+        return this.initial(k)
+      case BEFORE_HTML:
+        return this.beforeHtml(k)
+      case BEFORE_HEAD:
+        return this.beforeHead(k)
+      case IN_HEAD:
+        return this.inHead(k)
+      case IN_HEAD_NOSCRIPT:
+        return this.inHeadNoscript(k)
+      case AFTER_HEAD:
+        return this.afterHead(k)
+      case IN_BODY:
+        return this.inBody(k)
+      case TEXT_MODE:
+        return this.textMode(k)
+      case IN_TABLE:
+        return this.inTable(k)
+      case IN_TABLE_TEXT:
+        return this.inTableText()
+      case IN_CAPTION:
+        return this.inCaption(k)
+      case IN_COLUMN_GROUP:
+        return this.inColumnGroup(k)
+      case IN_TABLE_BODY:
+        return this.inTableBody(k)
+      case IN_ROW:
+        return this.inRow(k)
+      case IN_CELL:
+        return this.inCell(k)
+      case IN_TEMPLATE:
+        return this.inTemplate(k)
+      case AFTER_BODY:
+        return this.afterBody(k)
+      case IN_FRAMESET:
+        return this.inFrameset(k)
+      case AFTER_FRAMESET:
+        return this.afterFrameset(k)
+      case AFTER_AFTER_BODY:
+        return this.afterAfterBody(k)
+      default:
+        return this.afterAfterFrameset(k)
     }
   }
 
@@ -782,7 +863,11 @@ export class TreeBuilder {
   private growStack(n: number): void {
     let len = this.stNode.length * 2
     while (len < n) len *= 2
-    const node = this.stNode, mask = this.stMask, key = this.stKey, below = this.stKeyBelow, chain = this.stChainBelow
+    const node = this.stNode,
+      mask = this.stMask,
+      key = this.stKey,
+      below = this.stKeyBelow,
+      chain = this.stChainBelow
     this.allocStack(len)
     this.stNode.set(node)
     this.stMask.set(mask)
@@ -977,20 +1062,29 @@ export class TreeBuilder {
         case G.TH:
           if (!last) return void (this.mode = IN_CELL)
           break
-        case G.TR: return void (this.mode = IN_ROW)
+        case G.TR:
+          return void (this.mode = IN_ROW)
         case G.TBODY:
         case G.THEAD:
-        case G.TFOOT: return void (this.mode = IN_TABLE_BODY)
-        case G.CAPTION: return void (this.mode = IN_CAPTION)
-        case G.COLGROUP: return void (this.mode = IN_COLUMN_GROUP)
-        case G.TABLE: return void (this.mode = IN_TABLE)
-        case G.TEMPLATE: return void (this.mode = this.tmodes[this.tmodes.length - 1]!)
+        case G.TFOOT:
+          return void (this.mode = IN_TABLE_BODY)
+        case G.CAPTION:
+          return void (this.mode = IN_CAPTION)
+        case G.COLGROUP:
+          return void (this.mode = IN_COLUMN_GROUP)
+        case G.TABLE:
+          return void (this.mode = IN_TABLE)
+        case G.TEMPLATE:
+          return void (this.mode = this.tmodes[this.tmodes.length - 1]!)
         case G.HEAD:
           if (!last) return void (this.mode = IN_HEAD)
           break
-        case G.BODY: return void (this.mode = IN_BODY)
-        case G.FRAMESET: return void (this.mode = IN_FRAMESET)
-        case G.HTML: return void (this.mode = this.headEl === 0 ? BEFORE_HEAD : AFTER_HEAD)
+        case G.BODY:
+          return void (this.mode = IN_BODY)
+        case G.FRAMESET:
+          return void (this.mode = IN_FRAMESET)
+        case G.HTML:
+          return void (this.mode = this.headEl === 0 ? BEFORE_HEAD : AFTER_HEAD)
       }
     }
     this.mode = IN_BODY
@@ -1048,7 +1142,12 @@ export class TreeBuilder {
   private growList(n: number): void {
     let len = this.afNode.length * 2
     while (len < n) len *= 2
-    const node = this.afNode, key = this.afKey, kb = this.afKeyBelow, cls = this.afClass, cb = this.afClassBelow, mb = this.afMarkerBelow
+    const node = this.afNode,
+      key = this.afKey,
+      kb = this.afKeyBelow,
+      cls = this.afClass,
+      cb = this.afClassBelow,
+      mb = this.afMarkerBelow
     this.allocList(len)
     this.afNode.set(node)
     this.afKey.set(key)
@@ -1111,7 +1210,7 @@ export class TreeBuilder {
     let n = 0
     for (c.set(s, from, to, true, true); !c.done(); c.next()) n++
     let h = keyedStart(n)
-    for (c.set(s, from, to, true, true); !c.done(); ) h = keyedStep(h, c.next())
+    for (c.set(s, from, to, true, true); !c.done();) h = keyedStep(h, c.next())
     c.release()
     return h
   }
@@ -1124,7 +1223,14 @@ export class TreeBuilder {
     for (let i = t.attrStart(n), e = i + t.attrLength(n); i < e; i++) {
       const o = i * ATTR_STRIDE
       const f = at[o + 3]!
-      const v = (f & A_REFS) !== 0 ? this.hashRefs(t.input, at[o + 1]!, at[o + 2]!) : (f & A_STR) !== 0 ? keyedHash(t.strs[at[o + 1]!]!) : (f & A_RAW) !== 0 ? keyedHashRaw(t.input, at[o + 1]!, at[o + 2]!, refUnit, refLength) : keyedHash(t.input, at[o + 1]!, at[o + 2]!)
+      const v =
+        (f & A_REFS) !== 0
+          ? this.hashRefs(t.input, at[o + 1]!, at[o + 2]!)
+          : (f & A_STR) !== 0
+            ? keyedHash(t.strs[at[o + 1]!]!)
+            : (f & A_RAW) !== 0
+              ? keyedHashRaw(t.input, at[o + 1]!, at[o + 2]!, refUnit, refLength)
+              : keyedHash(t.input, at[o + 1]!, at[o + 2]!)
       h = (h + Math.imul(Math.imul(at[o]! * 4 + (at[o + 3]! & 3) + 1, 0x9e3779b1), v | 1)) | 0
     }
     return h
@@ -1184,7 +1290,9 @@ export class TreeBuilder {
   private sameElement(x: number, y: number): boolean {
     const t = this.tree
     if (t.key(x) !== t.key(y)) return false
-    const xs = t.attrStart(x), n = t.attrLength(x), ys = t.attrStart(y)
+    const xs = t.attrStart(x),
+      n = t.attrLength(x),
+      ys = t.attrStart(y)
     if (t.attrLength(y) !== n) return false
     if (xs === ys || n === 0) return true
     const at = t.attrs
@@ -1688,7 +1796,18 @@ export class TreeBuilder {
     const e = this.fragment && parent === this.htmlEl ? this.context : parent
     if (t.kind(e) !== ELEMENT || t.ns(e) !== NS_HTML) return true
     const id = t.id(e)
-    return !(id === G.STYLE || id === G.SCRIPT || id === G.XMP || id === G.IFRAME || id === G.NOEMBED || id === G.NOFRAMES || id === G.PLAINTEXT || id === G.NOSCRIPT || id === G.TEXTAREA || id === G.TITLE)
+    return !(
+      id === G.STYLE ||
+      id === G.SCRIPT ||
+      id === G.XMP ||
+      id === G.IFRAME ||
+      id === G.NOEMBED ||
+      id === G.NOFRAMES ||
+      id === G.PLAINTEXT ||
+      id === G.NOSCRIPT ||
+      id === G.TEXTAREA ||
+      id === G.TITLE
+    )
   }
 
   /**
@@ -1847,7 +1966,7 @@ export class TreeBuilder {
         if (id === G.SELECT) {
           r0 = r1 = sel = p
           const n = bits >>> A_SELECTS_SHIFT
-          bits = (bits & ~(3 << A_SELECTS_SHIFT | A_OPTION_OR_SC_NEAR)) | (Math.min(n + 1, 2) << A_SELECTS_SHIFT) | A_LAST
+          bits = (bits & ~((3 << A_SELECTS_SHIFT) | A_OPTION_OR_SC_NEAR)) | (Math.min(n + 1, 2) << A_SELECTS_SHIFT) | A_LAST
         } else {
           if (id === G.DATALIST || id === G.HR || id === G.OPTION) r0 = r1 = 0
           else if (id === G.OPTGROUP) {
@@ -2042,11 +2161,12 @@ export class TreeBuilder {
     // The clone roots; a leading -1 marks clones that hold an option.
     const roots: number[] = []
     this.cloneSawOption = false
-    if (opt !== 0) for (let c = t.firstChild(opt); c !== 0; c = t.next(c)) {
-      const r = this.cloneSubtree(c)
-      t.appendChild(sc, r)
-      roots.push(r)
-    }
+    if (opt !== 0)
+      for (let c = t.firstChild(opt); c !== 0; c = t.next(c)) {
+        const r = this.cloneSubtree(c)
+        t.appendChild(sc, r)
+        roots.push(r)
+      }
     if (this.cloneSawOption) roots.unshift(-1)
     this.scClones.set(sc, roots)
   }
@@ -2085,8 +2205,8 @@ export class TreeBuilder {
 
   private initial(k: number): boolean {
     const t = this.tree
-    if (k === COMMENT) return this.insertComment(t.root), false
-    if (k === PI) return this.insertPI(t.root), false
+    if (k === COMMENT) return (this.insertComment(t.root), false)
+    if (k === PI) return (this.insertPI(t.root), false)
     if (k === DOCTYPE) {
       this.insertDoctype()
       const tok = this.tok
@@ -2102,8 +2222,8 @@ export class TreeBuilder {
   private beforeHtml(k: number): boolean {
     const t = this.tree
     if (k === DOCTYPE) return false
-    if (k === COMMENT) return this.insertComment(t.root), false
-    if (k === PI) return this.insertPI(t.root), false
+    if (k === COMMENT) return (this.insertComment(t.root), false)
+    if (k === PI) return (this.insertPI(t.root), false)
     const id = this.tok.nameId
     if (k === START_TAG && id === G.HTML) {
       const n = this.createElement(NS_HTML)
@@ -2128,8 +2248,8 @@ export class TreeBuilder {
   }
 
   private beforeHead(k: number): boolean {
-    if (k === COMMENT) return this.insertComment(0), false
-    if (k === PI) return this.insertPI(0), false
+    if (k === COMMENT) return (this.insertComment(0), false)
+    if (k === PI) return (this.insertPI(0), false)
     if (k === DOCTYPE) return false
     const id = this.tok.nameId
     if (k === START_TAG) {
@@ -2146,8 +2266,8 @@ export class TreeBuilder {
   }
 
   private inHead(k: number): boolean {
-    if (k === COMMENT) return this.insertComment(0), false
-    if (k === PI) return this.insertPI(0), false
+    if (k === COMMENT) return (this.insertComment(0), false)
+    if (k === PI) return (this.insertPI(0), false)
     if (k === DOCTYPE) return false
     const tok = this.tok
     const id = tok.nameId
@@ -2284,7 +2404,7 @@ export class TreeBuilder {
     this.patches.set(template, [t.parent(start), start, end])
     if (start === end) return
     this.ancValid = 0
-    for (let n = t.next(start); n !== 0 && n !== end; ) {
+    for (let n = t.next(start); n !== 0 && n !== end;) {
       const next = t.next(n)
       if (this.inert(n)) this.removeQuietly(n)
       else t.detach(n)
@@ -2328,7 +2448,6 @@ export class TreeBuilder {
     if (!this.hasTemplateOnStack()) return
     this.generateImpliedEndTagsThoroughly()
     if (this.patches.size > 0) {
-      const t = this.tree
       const n = this.stNode[this.topHtml(G.TEMPLATE)]!
       const patch = this.patches.get(n)
       if (patch !== undefined) {
@@ -2384,8 +2503,8 @@ export class TreeBuilder {
   }
 
   private afterHead(k: number): boolean {
-    if (k === COMMENT) return this.insertComment(0), false
-    if (k === PI) return this.insertPI(0), false
+    if (k === COMMENT) return (this.insertComment(0), false)
+    if (k === PI) return (this.insertPI(0), false)
     if (k === DOCTYPE) return false
     const id = this.tok.nameId
     if (k === START_TAG) {
@@ -2953,7 +3072,13 @@ export class TreeBuilder {
 
   /** "In table text", anything else: flush the pending character runs, then reprocess. */
   private inTableText(): boolean {
-    const src = this.src, cs = this.cs, ce = this.ce, isInput = this.srcIsInput, rawRef = this.rawRef, rawS = this.rawS, rawE = this.rawE
+    const src = this.src,
+      cs = this.cs,
+      ce = this.ce,
+      isInput = this.srcIsInput,
+      rawRef = this.rawRef,
+      rawS = this.rawS,
+      rawE = this.rawE
     for (let k = 0; k < this.pendCount; k++) {
       this.src = this.pendSrc[k]!
       this.srcIsInput = (this.pendFlags[k]! & 1) !== 0
@@ -2993,15 +3118,32 @@ export class TreeBuilder {
     }
     if (
       (k === START_TAG &&
-        (id === G.CAPTION || id === G.COL || id === G.COLGROUP || id === G.TBODY || id === G.TD || id === G.TFOOT ||
-          id === G.TH || id === G.THEAD || id === G.TR)) ||
+        (id === G.CAPTION ||
+          id === G.COL ||
+          id === G.COLGROUP ||
+          id === G.TBODY ||
+          id === G.TD ||
+          id === G.TFOOT ||
+          id === G.TH ||
+          id === G.THEAD ||
+          id === G.TR)) ||
       (k === END_TAG && id === G.TABLE)
-    ) return this.closeCaption()
+    )
+      return this.closeCaption()
     if (
       k === END_TAG &&
-      (id === G.BODY || id === G.COL || id === G.COLGROUP || id === G.HTML || id === G.TBODY || id === G.TD ||
-        id === G.TFOOT || id === G.TH || id === G.THEAD || id === G.TR)
-    ) return false
+      (id === G.BODY ||
+        id === G.COL ||
+        id === G.COLGROUP ||
+        id === G.HTML ||
+        id === G.TBODY ||
+        id === G.TD ||
+        id === G.TFOOT ||
+        id === G.TH ||
+        id === G.THEAD ||
+        id === G.TR)
+    )
+      return false
     return this.inBody(k)
   }
 
@@ -3197,8 +3339,7 @@ export class TreeBuilder {
       }
     } else if (
       k === START_TAG &&
-      (id === G.CAPTION || id === G.COL || id === G.COLGROUP || id === G.TBODY || id === G.TD || id === G.TFOOT ||
-        id === G.TH || id === G.THEAD || id === G.TR)
+      (id === G.CAPTION || id === G.COL || id === G.COLGROUP || id === G.TBODY || id === G.TD || id === G.TFOOT || id === G.TH || id === G.THEAD || id === G.TR)
     ) {
       if (!this.inTableScope(G.TD) && !this.inTableScope(G.TH)) return false
       this.closeCell()
@@ -3445,10 +3586,7 @@ export class TreeBuilder {
         return DONE
       case START_TAG: {
         const id = tok.nameId
-        if (
-          (G.category(id) & G.BREAKOUT) !== 0 ||
-          (id === G.FONT && (this.tokenAttr('color') || this.tokenAttr('face') || this.tokenAttr('size')))
-        ) {
+        if ((G.category(id) & G.BREAKOUT) !== 0 || (id === G.FONT && (this.tokenAttr('color') || this.tokenAttr('face') || this.tokenAttr('size')))) {
           this.popToHtmlOrIntegrationPoint()
           return AS_HTML
         }
@@ -3491,4 +3629,3 @@ function grow(a: Int32Array<ArrayBuffer>, n: number, fill: number): Int32Array<A
   if (fill !== 0) g.fill(fill, a.length)
   return g
 }
-

@@ -62,8 +62,12 @@ export function assertTypeError(f: () => unknown, message?: string): void {
  * which its declared type doesn't say.
  */
 export type Canonical<T> = T extends readonly (infer E)[]
-  ? [Exclude<E, string>] extends [never] ? T : Canonical<Exclude<E, string>>[]
-  : T extends object ? { [K in keyof T]: Canonical<T[K]> } : T
+  ? [Exclude<E, string>] extends [never]
+    ? T
+    : Canonical<Exclude<E, string>>[]
+  : T extends object
+    ? { [K in keyof T]: Canonical<T[K]> }
+    : T
 
 /** `s.get()`, typed as {@link Canonical}. */
 export function got<S extends { get(): object }>(s: S): Canonical<ReturnType<S['get']>> {

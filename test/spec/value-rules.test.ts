@@ -16,7 +16,12 @@ describe('Extensions > $value: attribute value rules', () => {
     const global = { sanitizer: { elements: ['a', 'b'], attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ok'] } }] } as SanitizerConfig }
     assertFormatting(sanitize('<a title="ok">x</a><b title="no">y</b>', global), '<a title="ok">x</a><b>y</b>')
     const perElement = {
-      sanitizer: { elements: [{ name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ok'] } }] }, { name: 'b', attributes: ['title'] }] } as SanitizerConfig,
+      sanitizer: {
+        elements: [
+          { name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['ok'] } }] },
+          { name: 'b', attributes: ['title'] },
+        ],
+      } as SanitizerConfig,
     }
     assertFormatting(sanitize('<a title="no">x</a><b title="no">y</b>', perElement), '<a>x</a><b title="no">y</b>')
   })
@@ -27,7 +32,12 @@ describe('Extensions > $value: attribute value rules', () => {
 
   test('the attribute must first be allowed; the rule only removes or narrows', () => {
     // A rule on the a entry doesn't allow title on another element.
-    const c = { sanitizer: { elements: [{ name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['*'] } }] }, 'b'], attributes: [] } as SanitizerConfig }
+    const c = {
+      sanitizer: {
+        elements: [{ name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['*'] } }] }, 'b'],
+        attributes: [],
+      } as SanitizerConfig,
+    }
     assertFormatting(sanitize('<b title="x">y</b>', c), '<b>y</b>')
     assertFormatting(sanitize('<a title="x">y</a>', c), '<a title="x">y</a>')
   })
@@ -39,7 +49,7 @@ describe('Extensions > $value: attribute value rules', () => {
     assertFormatting(sanitize('<a title="x">y</a>', on('a', 'title', { type: 'exact', allow: ['x'], schemes: 'bogus', properties: 1 })), '<a title="x">y</a>')
   })
 
-  test("exact: the whole decoded value must match a pattern ('a&b' matches title=\"a&amp;b\")", () => {
+  test('exact: the whole decoded value must match a pattern (\'a&b\' matches title="a&amp;b")', () => {
     const c = on('a', 'title', { type: 'exact', allow: ['a&b', 'lang-*'] })
     assertFormatting(sanitize('<a title="a&amp;b">x</a>', c), '<a title="a&amp;b">x</a>')
     assertFormatting(sanitize('<a title="lang-en">x</a>', c), '<a title="lang-en">x</a>')
@@ -64,7 +74,13 @@ describe('Extensions > $value: attribute value rules', () => {
   })
 
   test('url: valid on any attribute; on a data-* attribute in a global list it needs dataAttributes: false', () => {
-    const c = { sanitizer: { elements: ['img'], attributes: [{ name: 'data-src', $value: { type: 'url', schemes: { https: true } } }], dataAttributes: false } as SanitizerConfig }
+    const c = {
+      sanitizer: {
+        elements: ['img'],
+        attributes: [{ name: 'data-src', $value: { type: 'url', schemes: { https: true } } }],
+        dataAttributes: false,
+      } as SanitizerConfig,
+    }
     assertFormatting(sanitizeUnsafe('<img data-src="http://a.example/x.png">', c), '<img>')
     assertFormatting(sanitizeUnsafe('<img data-src="https://a.example/x.png">', c), '<img data-src="https://a.example/x.png">')
     assertTypeError(() => new Sanitizer({ attributes: [{ name: 'data-src', $value: { type: 'url' } }] }))
@@ -72,7 +88,10 @@ describe('Extensions > $value: attribute value rules', () => {
 
   test('url: on the list attributes, every URL in the list, in that syntax', () => {
     const c = on('img', 'srcset', { type: 'url', schemes: { https: true }, relative: false })
-    assertFormatting(sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">', c), '<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">')
+    assertFormatting(
+      sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">', c),
+      '<img srcset="https://a.example/1.png 1x, https://a.example/2.png 2x">',
+    )
     assertFormatting(sanitizeUnsafe('<img srcset="https://a.example/1.png 1x, /2.png 2x">', c), '<img>')
   })
 
@@ -102,13 +121,23 @@ describe('Extensions > $value: attribute value rules', () => {
   test('order: the spec checks run again on the narrowed value', () => {
     const c = on('a', 'href', { type: 'tokens', allow: ['javascript:*'] })
     assertFormatting(sanitize('<a href="safe javascript:alert(1)">x</a>', c), '<a>x</a>')
-    const anim = { sanitizer: { elements: [{ name: 'set', namespace: 'http://www.w3.org/2000/svg', attributes: [{ name: 'attributeName', $value: { type: 'tokens', allow: ['href'] } }] }, { name: 'svg', namespace: 'http://www.w3.org/2000/svg' }] } as SanitizerConfig }
+    const anim = {
+      sanitizer: {
+        elements: [
+          { name: 'set', namespace: 'http://www.w3.org/2000/svg', attributes: [{ name: 'attributeName', $value: { type: 'tokens', allow: ['href'] } }] },
+          { name: 'svg', namespace: 'http://www.w3.org/2000/svg' },
+        ],
+      } as SanitizerConfig,
+    }
     assertFormatting(sanitize('<svg><set attributeName="x href"></set></svg>', anim), '<svg><set></set></svg>')
   })
 
   test('style rule: a declaration is kept only if its name is listed (escape-decoded, lowercased unless custom)', () => {
     const c = on('div', 'style', { type: 'style', properties: ['color', '--Brand'] })
-    assertStable(sanitize('<div style="COLOR: red; c\\6f lor: blue; width: 1px; --Brand: x; --brand: y">x</div>', c), '<div style="color: red; color: blue; --Brand: x;">x</div>')
+    assertStable(
+      sanitize('<div style="COLOR: red; c\\6f lor: blue; width: 1px; --Brand: x; --brand: y">x</div>', c),
+      '<div style="color: red; color: blue; --Brand: x;">x</div>',
+    )
   })
 
   test('style rule: property names must be lowercase standard names or custom properties', () => {
@@ -129,16 +158,28 @@ describe('Extensions > $value: attribute value rules', () => {
     assertStable(sanitizeUnsafe(`<div style="${decl}">x</div>`, on('div', 'style', props)), '<div style="background: url(http://x.example/a.png);">x</div>')
     assertStable(sanitizeUnsafe('<div style="background: url(javascript:x)">x</div>', on('div', 'style', props)), '<div>x</div>')
     assertStable(sanitizeUnsafe('<div style="background: url(//x.example/a.png)">x</div>', on('div', 'style', props)), '<div>x</div>')
-    assertStable(sanitizeUnsafe(`<div style="${decl}">x</div>`, on('div', 'style', props, { $urls: { schemes: { https: true } } } as SanitizerConfig)), '<div>x</div>')
     assertStable(
-      sanitizeUnsafe(`<div style="${decl}">x</div>`, on('div', 'style', { ...props, urls: { schemes: { http: true } } }, { $urls: { schemes: { https: true } } } as SanitizerConfig)),
+      sanitizeUnsafe(`<div style="${decl}">x</div>`, on('div', 'style', props, { $urls: { schemes: { https: true } } } as SanitizerConfig)),
+      '<div>x</div>',
+    )
+    assertStable(
+      sanitizeUnsafe(
+        `<div style="${decl}">x</div>`,
+        on('div', 'style', { ...props, urls: { schemes: { http: true } } }, { $urls: { schemes: { https: true } } } as SanitizerConfig),
+      ),
       '<div style="background: url(http://x.example/a.png);">x</div>',
     )
   })
 
   test('style rule: important defaults to true; false drops !important', () => {
-    assertStable(sanitize('<div style="color: red !important">x</div>', on('div', 'style', { type: 'style', properties: ['color'] })), '<div style="color: red !important;">x</div>')
-    assertStable(sanitize('<div style="color: red !important">x</div>', on('div', 'style', { type: 'style', properties: ['color'], important: false })), '<div style="color: red;">x</div>')
+    assertStable(
+      sanitize('<div style="color: red !important">x</div>', on('div', 'style', { type: 'style', properties: ['color'] })),
+      '<div style="color: red !important;">x</div>',
+    )
+    assertStable(
+      sanitize('<div style="color: red !important">x</div>', on('div', 'style', { type: 'style', properties: ['color'], important: false })),
+      '<div style="color: red;">x</div>',
+    )
   })
 
   test('style rule: no declaration kept removes the attribute; the output is re-serialized, never the source', () => {

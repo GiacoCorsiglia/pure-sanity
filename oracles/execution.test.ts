@@ -14,7 +14,7 @@ import { sanitize, type SanitizeOptions, type SanitizerConfig } from '../src/ind
 import { configArbitrary, htmlArbitrary } from '../test/support/arbitraries.ts'
 import { check, root, useBrowsers, type Engine } from './support/harness.ts'
 import { CONTEXTS, prepare, run, type Mode } from './support/execution.ts'
-import { ALL_VECTORS, CATEGORIES, VECTORS, type Category } from './vectors.ts'
+import { ALL_VECTORS, CATEGORIES, VECTORS } from './vectors.ts'
 
 const pages = useBrowsers()
 
@@ -25,8 +25,49 @@ type Controls = Partial<Record<Engine, Record<string, number>>>
 const recorded: Controls = existsSync(CONTROLS) ? (JSON.parse(readFileSync(CONTROLS, 'utf8')) as Controls) : {}
 
 const dangerous: SanitizerConfig = {
-  elements: ['a', 'img', 'svg', 'math', 'mi', 'circle', 'text', 'div', 'details', 'input', 'video', 'source', 'form', 'button', 'iframe', 'embed', 'object', 'animate', 'set', 'script'],
-  attributes: ['href', 'xlink:href', 'src', 'srcdoc', 'action', 'formaction', 'data', 'onerror', 'onload', 'onclick', 'onmouseover', 'ontoggle', 'onfocus', 'onbegin', 'attributeName', 'values', 'to', 'open', 'dur'],
+  elements: [
+    'a',
+    'img',
+    'svg',
+    'math',
+    'mi',
+    'circle',
+    'text',
+    'div',
+    'details',
+    'input',
+    'video',
+    'source',
+    'form',
+    'button',
+    'iframe',
+    'embed',
+    'object',
+    'animate',
+    'set',
+    'script',
+  ],
+  attributes: [
+    'href',
+    'xlink:href',
+    'src',
+    'srcdoc',
+    'action',
+    'formaction',
+    'data',
+    'onerror',
+    'onload',
+    'onclick',
+    'onmouseover',
+    'ontoggle',
+    'onfocus',
+    'onbegin',
+    'attributeName',
+    'values',
+    'to',
+    'open',
+    'dur',
+  ],
 }
 
 test('execution: no sanitized output runs script', async (t) => {
@@ -48,9 +89,14 @@ test('execution: no sanitized output runs script', async (t) => {
       if (process.env.ORACLE_RECORD) {
         writeFileSync(CONTROLS, `${JSON.stringify({ ...recorded, [engine]: counts }, null, 2)}\n`)
       } else if (recorded[engine]) {
-        for (const [k, n] of Object.entries(recorded[engine]!)) assert.ok((counts[k] ?? 0) >= n, `${engine} control: ${k} ran ${counts[k] ?? 0} vectors, recorded ${n}: the harness went blind`)
+        for (const [k, n] of Object.entries(recorded[engine]!))
+          assert.ok((counts[k] ?? 0) >= n, `${engine} control: ${k} ran ${counts[k] ?? 0} vectors, recorded ${n}: the harness went blind`)
       } else {
-        for (const c of CATEGORIES) assert.ok((counts[`${c} / innerHTML`] ?? 0) + (counts[`${c} / source`] ?? 0) > 0, `${engine} control: no ${c} vector ran (record with ORACLE_RECORD=1): ${JSON.stringify(counts)}`)
+        for (const c of CATEGORIES)
+          assert.ok(
+            (counts[`${c} / innerHTML`] ?? 0) + (counts[`${c} / source`] ?? 0) > 0,
+            `${engine} control: no ${c} vector ran (record with ORACLE_RECORD=1): ${JSON.stringify(counts)}`,
+          )
       }
 
       // The fixed vectors, sanitized under the fixed configs, in every context and mode.
@@ -67,13 +113,23 @@ test('execution: no sanitized output runs script', async (t) => {
 
       // Generated markup around the vectors, under generated configs.
       const vector = fc.constantFrom(...ALL_VECTORS)
-      const markup = fc.oneof(htmlArbitrary, vector, fc.tuple(htmlArbitrary, vector, htmlArbitrary).map((xs) => xs.join('')))
+      const markup = fc.oneof(
+        htmlArbitrary,
+        vector,
+        fc.tuple(htmlArbitrary, vector, htmlArbitrary).map((xs) => xs.join('')),
+      )
       const configs = fc.oneof(fc.constant(undefined), fc.constant({}), fc.constant(dangerous), configArbitrary)
       const input = fc.record({ html: markup, sanitizer: configs, context: fc.constantFrom(...CONTEXTS), mode: fc.constantFrom<Mode>('innerHTML', 'source') })
-      await check('execution', engine, input, async ({ html, sanitizer, context, mode }) => {
-        const out = sanitize(html, { sanitizer, context: mode === 'source' ? 'body' : context } as SanitizeOptions)
-        assert.deepEqual(await run(page, out, mode === 'source' ? 'body' : context, mode), [], `${JSON.stringify(out)} ran (${mode})`)
-      }, 150)
+      await check(
+        'execution',
+        engine,
+        input,
+        async ({ html, sanitizer, context, mode }) => {
+          const out = sanitize(html, { sanitizer, context: mode === 'source' ? 'body' : context } as SanitizeOptions)
+          assert.deepEqual(await run(page, out, mode === 'source' ? 'body' : context, mode), [], `${JSON.stringify(out)} ran (${mode})`)
+        },
+        150,
+      )
     })
   }
 })

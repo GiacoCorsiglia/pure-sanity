@@ -16,7 +16,28 @@ export type NoUrlPolicy = Pkg.UrlPolicy
 export type NoWithArrays = Pkg.WithArrays<SanitizerConfig>
 // They are reachable through the config type.
 export type UrlPolicy = NonNullable<SanitizerConfig['$urls']>
-export type Contexts = Assert<Same<NonNullable<SanitizeOptions['context']>, 'body' | 'html' | 'form' | 'table' | 'caption' | 'colgroup' | 'tbody' | 'thead' | 'tfoot' | 'tr' | 'td' | 'th' | 'select' | 'template' | 'textarea' | 'title' | 'script'>>
+export type Contexts = Assert<
+  Same<
+    NonNullable<SanitizeOptions['context']>,
+    | 'body'
+    | 'html'
+    | 'form'
+    | 'table'
+    | 'caption'
+    | 'colgroup'
+    | 'tbody'
+    | 'thead'
+    | 'tfoot'
+    | 'tr'
+    | 'td'
+    | 'th'
+    | 'select'
+    | 'template'
+    | 'textarea'
+    | 'title'
+    | 'script'
+  >
+>
 
 // ---- Functions ----
 

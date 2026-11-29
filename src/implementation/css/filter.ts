@@ -124,7 +124,10 @@ function passes(v: Values, from: number, to: number, custom: boolean, url: (u: s
   return true
 }
 
-const F_OTHER = 0, F_EXPRESSION = 1, F_URL = 2, F_ASSEMBLER = 3
+const F_OTHER = 0,
+  F_EXPRESSION = 1,
+  F_URL = 2,
+  F_ASSEMBLER = 3
 
 /** What function `v[i]`'s name is, without its vendor prefix (`-webkit-image-set` is `image-set`), ASCII case-insensitively. */
 function functionBase(v: Values, i: number): number {
@@ -310,9 +313,27 @@ function unit(s: string, from: number, to: number): void {
 }
 
 // Token classes for the comment-insertion table (CSS Syntax 3 §9).
-const K_NONE = 0, K_IDENT = 1, K_FUNCTION = 2, K_URL = 3, K_MINUS = 4, K_NUMBER = 5, K_PERCENTAGE = 6, K_DIMENSION = 7
-const K_CDC = 8, K_PAREN = 9, K_STAR = 10, K_PERCENT = 11, K_AT = 12, K_HASH = 13, K_HASH_DELIM = 14, K_AT_DELIM = 15
-const K_DOT = 16, K_PLUS = 17, K_SLASH = 18, K_LT = 19, K_BANG = 20
+const K_NONE = 0,
+  K_IDENT = 1,
+  K_FUNCTION = 2,
+  K_URL = 3,
+  K_MINUS = 4,
+  K_NUMBER = 5,
+  K_PERCENTAGE = 6,
+  K_DIMENSION = 7
+const K_CDC = 8,
+  K_PAREN = 9,
+  K_STAR = 10,
+  K_PERCENT = 11,
+  K_AT = 12,
+  K_HASH = 13,
+  K_HASH_DELIM = 14,
+  K_AT_DELIM = 15
+const K_DOT = 16,
+  K_PLUS = 17,
+  K_SLASH = 18,
+  K_LT = 19,
+  K_BANG = 20
 
 const bit = (...ks: number[]): number => ks.reduce((m, k) => m | (1 << k), 0)
 const FIRST9 = bit(K_IDENT, K_FUNCTION, K_URL, K_MINUS, K_NUMBER, K_PERCENTAGE, K_DIMENSION, K_CDC)

@@ -27,9 +27,27 @@ const SANITIZERS = [
   null,
   new CompiledConfig(safeDefault, true),
   // Trees no string produces: block, list and table parts moved out of their parents.
-  new CompiledConfig(configure({ replaceWithChildrenElements: ['ul', 'ol', 'dl', 'span', 'table', 'tr', 'td', 'tbody', 'object', 'button', 'a', 'nobr', 'form', 'h1', 'div'], removeElements: ['b', 'address'] }, true), false),
+  new CompiledConfig(
+    configure(
+      {
+        replaceWithChildrenElements: ['ul', 'ol', 'dl', 'span', 'table', 'tr', 'td', 'tbody', 'object', 'button', 'a', 'nobr', 'form', 'h1', 'div'],
+        removeElements: ['b', 'address'],
+      },
+      true,
+    ),
+    false,
+  ),
   new CompiledConfig(configure({ replaceWithChildrenElements: ['p', 'li', 'dd', 'section', 'pre', 'center', 'select', 'option'] }, true), false),
-  new CompiledConfig(configure({ replaceWithChildrenElements: ['caption', 'colgroup', 'thead', 'th', 'svg', 'g', 'foreignObject', 'math', 'mi', 'style'], removeElements: ['col', 'path'] }, true), false),
+  new CompiledConfig(
+    configure(
+      {
+        replaceWithChildrenElements: ['caption', 'colgroup', 'thead', 'th', 'svg', 'g', 'foreignObject', 'math', 'mi', 'style'],
+        removeElements: ['col', 'path'],
+      },
+      true,
+    ),
+    false,
+  ),
 ]
 
 /** Parses `html` with `san`, serializes it, and returns the output, its plain flag and whether its reparse matches. */
@@ -51,17 +69,101 @@ function roundTrip(html: string, context: string, san: CompiledConfig | null): {
 }
 
 const TAGS = [
-  'p', 'div', 'li', 'ul', 'ol', 'dd', 'dt', 'dl', 'h1', 'h2', 'a', 'b', 'i', 'nobr', 'button', 'form', 'object', 'marquee', 'pre', 'listing',
-  'span', 'hr', 'br', 'img', 'input', 'address', 'section', 'x-y', 'font', 'param', 'blockquote', 'center', 'table', 'tr', 'td', 'select', 'option', 'title',
-  'tbody', 'thead', 'tfoot', 'th', 'caption', 'colgroup', 'col', 'svg', 'math', 'path', 'g', 'foreignObject', 'desc', 'mi', 'mtext', 'mglyph', 'malignmark', 'annotation-xml', 'svg:title',
-  'meta', 'link', 'style', 'script', 'noframes', 'template', 'textarea', 'noscript', 'optgroup', 'selectedcontent', 'datalist', 'rb', 'rt', 'keygen', 'iframe', 'noembed', 'xmp',
+  'p',
+  'div',
+  'li',
+  'ul',
+  'ol',
+  'dd',
+  'dt',
+  'dl',
+  'h1',
+  'h2',
+  'a',
+  'b',
+  'i',
+  'nobr',
+  'button',
+  'form',
+  'object',
+  'marquee',
+  'pre',
+  'listing',
+  'span',
+  'hr',
+  'br',
+  'img',
+  'input',
+  'address',
+  'section',
+  'x-y',
+  'font',
+  'param',
+  'blockquote',
+  'center',
+  'table',
+  'tr',
+  'td',
+  'select',
+  'option',
+  'title',
+  'tbody',
+  'thead',
+  'tfoot',
+  'th',
+  'caption',
+  'colgroup',
+  'col',
+  'svg',
+  'math',
+  'path',
+  'g',
+  'foreignObject',
+  'desc',
+  'mi',
+  'mtext',
+  'mglyph',
+  'malignmark',
+  'annotation-xml',
+  'svg:title',
+  'meta',
+  'link',
+  'style',
+  'script',
+  'noframes',
+  'template',
+  'textarea',
+  'noscript',
+  'optgroup',
+  'selectedcontent',
+  'datalist',
+  'rb',
+  'rt',
+  'keygen',
+  'iframe',
+  'noembed',
+  'xmp',
 ]
 const blockArbitrary = fc
   .array(
     fc.oneof(
       fc.constantFrom(...TAGS).map((t) => `<${t}>`),
       fc.constantFrom(...TAGS).map((t) => `</${t}>`),
-      fc.constantFrom('x', '\n', '\nx', ' ', '<!--c-->', '&amp;', '<font color=red>', '<td colspan=2>', '\r', '<svg viewBox="0 0 1 1">', '<a xlink:href=y>', '</', '<!--'),
+      fc.constantFrom(
+        'x',
+        '\n',
+        '\nx',
+        ' ',
+        '<!--c-->',
+        '&amp;',
+        '<font color=red>',
+        '<td colspan=2>',
+        '\r',
+        '<svg viewBox="0 0 1 1">',
+        '<a xlink:href=y>',
+        '</',
+        '<!--',
+      ),
     ),
     { maxLength: 25 },
   )
@@ -70,13 +172,18 @@ const blockArbitrary = fc
 test('plain output always matches its reparse: skipping the check is sound', () => {
   let plain = 0
   fc.assert(
-    fc.property(fc.oneof(htmlArbitrary, blockArbitrary), fc.constantFrom('body', 'form', 'td', 'th', 'caption', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup', 'select'), fc.constantFrom(...SANITIZERS), (html, context, san) => {
-      const r = roundTrip(html, context, san)
-      if (r.plain) {
-        plain++
-        assert.ok(r.same, `plain but the reparse differs: ${JSON.stringify(r.out)}`)
-      }
-    }),
+    fc.property(
+      fc.oneof(htmlArbitrary, blockArbitrary),
+      fc.constantFrom('body', 'form', 'td', 'th', 'caption', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup', 'select'),
+      fc.constantFrom(...SANITIZERS),
+      (html, context, san) => {
+        const r = roundTrip(html, context, san)
+        if (r.plain) {
+          plain++
+          assert.ok(r.same, `plain but the reparse differs: ${JSON.stringify(r.out)}`)
+        }
+      },
+    ),
     fcParams(3000),
   )
   // The flag is useful, not just sound: most of these are plain.
@@ -105,14 +212,29 @@ test('plain is off where the reparse could differ', () => {
   ] as const) {
     assert.equal(roundTrip(html, context, null).plain, false, `${html} in ${context}`)
   }
-  for (const html of ['<p>a<b>b</b></p><ul><li>c<li>d</ul>', '<h1>t</h1><div><p>x</p></div>', '<a href=x>l</a><a>m</a>', '<pre>\n\nx</pre>', '<svg viewBox="0 0 1 1"><path d="M0"></path><g><circle></circle></g></svg>', '<table> <tr><td><p>x</table>', '<a><table><tr><td><a>y</a></td></tr></table></a>', '<meta charset=x><style>p{}</style><script>a<b</script>', '<textarea>\nx</textarea><noscript>y</noscript>', '<p><svg><foreignObject><p>x</p></foreignObject><desc>d</desc></svg><math><mi>i<b>j</b><mglyph></mglyph></mi></math>']) {
+  for (const html of [
+    '<p>a<b>b</b></p><ul><li>c<li>d</ul>',
+    '<h1>t</h1><div><p>x</p></div>',
+    '<a href=x>l</a><a>m</a>',
+    '<pre>\n\nx</pre>',
+    '<svg viewBox="0 0 1 1"><path d="M0"></path><g><circle></circle></g></svg>',
+    '<table> <tr><td><p>x</table>',
+    '<a><table><tr><td><a>y</a></td></tr></table></a>',
+    '<meta charset=x><style>p{}</style><script>a<b</script>',
+    '<textarea>\nx</textarea><noscript>y</noscript>',
+    '<p><svg><foreignObject><p>x</p></foreignObject><desc>d</desc></svg><math><mi>i<b>j</b><mglyph></mglyph></mi></math>',
+  ]) {
     assert.equal(roundTrip(html, 'body', null).plain, true, html)
   }
 })
 
 test('an output that starts as its whole input is copied when more follows', () => {
   const o = new Out()
-  for (const [first, more, want] of [['abc', 'x<', 'abcx&lt;'], ['a\ud800', '', 'a\ud800'], ['a&b', 'c', 'a&amp;bc']] as const) {
+  for (const [first, more, want] of [
+    ['abc', 'x<', 'abcx&lt;'],
+    ['a\ud800', '', 'a\ud800'],
+    ['a&b', 'c', 'a&amp;bc'],
+  ] as const) {
     o.reset(false)
     o.escaped(first, 0, first.length, false)
     if (more !== '') o.escaped(more, 0, more.length, false)

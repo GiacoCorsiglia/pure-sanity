@@ -1,6 +1,6 @@
 // The shared buffer's string reader (./units.ts): text keeps every code
 // unit, a U+FEFF at the start of a piece too (TextDecoder drops one by
-// default, which turned `﻿color: red` into `color: red`).
+// default, which turned `\uFEFFcolor: red` into `color: red`).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { text } from './units.ts'

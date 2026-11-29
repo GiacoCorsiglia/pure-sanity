@@ -22,7 +22,10 @@ for (const name of Object.keys(readManifest()) as SuiteName[]) {
   test(`${name}: every counted file exists`, () => {
     const suite = new SuiteFiles(name)
     const files = new Set(suite.files())
-    assert.deepEqual(Object.keys(suite.suite.cases).filter((f) => !files.has(f)), [])
+    assert.deepEqual(
+      Object.keys(suite.suite.cases).filter((f) => !files.has(f)),
+      [],
+    )
   })
 }
 

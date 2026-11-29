@@ -222,7 +222,10 @@ describe('parser sanitizer', () => {
   test('<html> and <body> attribute merging filters the attributes it adds', () => {
     const san = lists({ dropAttrs: ['onclick'] })
     assert.equal(
-      dump(builder.parseDocument('<body a=1><body b=2 onclick=x a=3>', { scripting: true, sanitizer: san }, () => 0)).split('\n').filter((l) => l.includes('=')).join('\n'),
+      dump(builder.parseDocument('<body a=1><body b=2 onclick=x a=3>', { scripting: true, sanitizer: san }, () => 0))
+        .split('\n')
+        .filter((l) => l.includes('='))
+        .join('\n'),
       '|     a="1"\n|     b="2"',
     )
     builder.release()
@@ -268,7 +271,7 @@ describe('node budget', () => {
     assert.equal(count('<b>x<p>y</b>z'), 3 + 6)
   })
 
-  test("the option clones that fill <selectedcontent> count", () => {
+  test('the option clones that fill <selectedcontent> count', () => {
     // select, button, selectedcontent, option, its text, and the clone of the text.
     assert.equal(count('<select><button><selectedcontent></selectedcontent></button><option>x</option></select>'), 3 + 6)
   })
@@ -290,14 +293,22 @@ describe('node budget', () => {
 // resumed marker searches (docs/DESIGN.md, D5 and "Content patching") are
 // shortcuts: these trees are the ones the full walks gave.
 const SHORTCUTS: [string, string][] = [
-  ["<select><button><selectedcontent></selectedcontent></button><option selected><a><p>x</a>y<option>z",
-    "| <select>\n|   <button>\n|     <selectedcontent>\n|       <a>\n|       <p>\n|         <a>\n|           \"x\"\n|         \"y\"\n|   <option>\n|     selected=\"\"\n|     <a>\n|     <p>\n|       <a>\n|         \"x\"\n|       \"y\"\n|   <option>\n|     \"z\""],
-  ["<p>x</p><template for=a></template><?marker name=\"a\"><template for=a>t</template>",
-    "| <p>\n|   \"x\"\n| <template>\n|   for=\"a\"\n|   content\n| \"t\"\n| <template>\n|   for=\"a\"\n|   content"],
-  ["<div><?start name=\"a\">o<?end></div><template for=a>q</template><template for=a>r</template><div><?marker name=\"a\"></div><template for=a>s</template>",
-    "| <div>\n|   \"q\"\n| <template>\n|   for=\"a\"\n|   content\n| <template>\n|   for=\"a\"\n|   content\n|     \"r\"\n| <div>\n|   \"s\"\n| <template>\n|   for=\"a\"\n|   content"],
-  ["<select><div><option>a</div><div><option selected>b<b><p>c</b></option><option>d",
-    "| <select>\n|   <div>\n|     <option>\n|       \"a\"\n|   <div>\n|     <option>\n|       selected=\"\"\n|       \"b\"\n|       <b>\n|       <p>\n|         <b>\n|           \"c\"\n|     <option>\n|       \"d\""],
+  [
+    '<select><button><selectedcontent></selectedcontent></button><option selected><a><p>x</a>y<option>z',
+    '| <select>\n|   <button>\n|     <selectedcontent>\n|       <a>\n|       <p>\n|         <a>\n|           "x"\n|         "y"\n|   <option>\n|     selected=""\n|     <a>\n|     <p>\n|       <a>\n|         "x"\n|       "y"\n|   <option>\n|     "z"',
+  ],
+  [
+    '<p>x</p><template for=a></template><?marker name="a"><template for=a>t</template>',
+    '| <p>\n|   "x"\n| <template>\n|   for="a"\n|   content\n| "t"\n| <template>\n|   for="a"\n|   content',
+  ],
+  [
+    '<div><?start name="a">o<?end></div><template for=a>q</template><template for=a>r</template><div><?marker name="a"></div><template for=a>s</template>',
+    '| <div>\n|   "q"\n| <template>\n|   for="a"\n|   content\n| <template>\n|   for="a"\n|   content\n|     "r"\n| <div>\n|   "s"\n| <template>\n|   for="a"\n|   content',
+  ],
+  [
+    '<select><div><option>a</div><div><option selected>b<b><p>c</b></option><option>d',
+    '| <select>\n|   <div>\n|     <option>\n|       "a"\n|   <div>\n|     <option>\n|       selected=""\n|       "b"\n|       <b>\n|       <p>\n|         <b>\n|           "c"\n|     <option>\n|       "d"',
+  ],
 ]
 
 test('select and content-patching shortcuts give the trees the full walks give', () => {

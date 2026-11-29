@@ -48,13 +48,7 @@ export type HtmlToken =
   | readonly ['Character', data: string]
 
 /** The tokenizer states a tokenizer test can start in (its `initialStates`). */
-export type HtmlTokenizerState =
-  | 'Data state'
-  | 'PLAINTEXT state'
-  | 'RCDATA state'
-  | 'RAWTEXT state'
-  | 'Script data state'
-  | 'CDATA section state'
+export type HtmlTokenizerState = 'Data state' | 'PLAINTEXT state' | 'RCDATA state' | 'RAWTEXT state' | 'Script data state' | 'CDATA section state'
 
 /**
  * Runs the HTML tokenizer alone (no tree construction) over `input`, after
@@ -66,10 +60,7 @@ export type HtmlTokenizerState =
  * name of the last start tag emitted, for "appropriate end tag token";
  * absent means none was. Parse errors are not reported.
  */
-export declare function tokenizeHtml(
-  input: string,
-  options: { initialState: HtmlTokenizerState; lastStartTag?: string | undefined },
-): HtmlToken[]
+export declare function tokenizeHtml(input: string, options: { initialState: HtmlTokenizerState; lastStartTag?: string | undefined }): HtmlToken[]
 
 /**
  * A fragment parsing context in the `.dat` format's notation: an element's

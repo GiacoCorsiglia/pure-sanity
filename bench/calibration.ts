@@ -11,8 +11,7 @@
 // code, and also used by the implementation benchmarks, so it imports nothing.
 
 // Fixed input for the calibration workload: markup-like text, 32 KB.
-const CALIBRATION_INPUT = '<p class="x">Hello <b>world</b> &amp; <a href="https://e.com/?a=1">link</a> more text.</p>\n'
-  .repeat(400)
+const CALIBRATION_INPUT = '<p class="x">Hello <b>world</b> &amp; <a href="https://e.com/?a=1">link</a> more text.</p>\n'.repeat(400)
 const NAMES = new Map(['p', 'b', 'a', 'i', 'div', 'span', 'class', 'href'].map((n, i) => [n, i]))
 const calibrationOut = new Int32Array(CALIBRATION_INPUT.length)
 
@@ -68,7 +67,7 @@ export function timePerCall(fn: () => unknown, n: number): number {
 
 /** Median over interleaved samples of (time per call of `fn`) ÷ (time per calibration call). */
 export function score(fn: () => unknown): number {
-  for (let i = 0; i < 20; i++) fn(), calibrationWorkload()
+  for (let i = 0; i < 20; i++) (fn(), calibrationWorkload())
   const nCase = callsFor(fn)
   const nCal = callsFor(calibrationWorkload)
   const ratios: number[] = []

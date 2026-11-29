@@ -16,8 +16,23 @@ const PASSES = 4
 
 /** The supported contexts (docs/SPEC.md, "Context"), by name. */
 export const CONTEXT_NAMES: readonly string[] = [
-  'body', 'html', 'form', 'table', 'caption', 'colgroup', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'select', 'template', 'textarea',
-  'title', 'script',
+  'body',
+  'html',
+  'form',
+  'table',
+  'caption',
+  'colgroup',
+  'tbody',
+  'thead',
+  'tfoot',
+  'tr',
+  'td',
+  'th',
+  'select',
+  'template',
+  'textarea',
+  'title',
+  'script',
 ]
 
 let main: TreeBuilder | undefined

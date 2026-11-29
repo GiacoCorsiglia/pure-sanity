@@ -32,7 +32,8 @@ export const RULES: Rule[] = [
   { suite: 'wpt', pattern: /^sanitizer-api\/.*\.dat$/, runner: 'sanitizer-dat' },
   {
     suite: 'wpt',
-    pattern: /^sanitizer-api\/(sanitizer-in-adoption-agency|sanitizer-script-tokenizer|sethtml-safety|sethtml-tree-construction|sethtmlunsafe-toplevel-template-script)\.html$/,
+    pattern:
+      /^sanitizer-api\/(sanitizer-in-adoption-agency|sanitizer-script-tokenizer|sethtml-safety|sethtml-tree-construction|sethtmlunsafe-toplevel-template-script)\.html$/,
     skip: 'run through its .dat file',
   },
   { suite: 'wpt', pattern: /^sanitizer-api\/.*\.html$/, runner: 'sanitizer-html' },
@@ -55,7 +56,11 @@ export const RULES: Rule[] = [
 
   // css-parsing-tests
   { suite: 'css-parsing-tests', pattern: /^(component_value_list|one_component_value|declaration_list|one_declaration)\.json$/, runner: 'css-parsing-tests' },
-  { suite: 'css-parsing-tests', pattern: /^(blocks_contents|one_rule|rule_list|stylesheet|stylesheet_bytes)\.json$/, skip: 'rules and stylesheets: only style values are parsed (SPEC "Deviations" §4)' },
+  {
+    suite: 'css-parsing-tests',
+    pattern: /^(blocks_contents|one_rule|rule_list|stylesheet|stylesheet_bytes)\.json$/,
+    skip: 'rules and stylesheets: only style values are parsed (SPEC "Deviations" §4)',
+  },
   { suite: 'css-parsing-tests', pattern: /^An\+B\.json$/, skip: 'An+B is selector syntax: only style values are parsed (SPEC "Deviations" §4)' },
   { suite: 'css-parsing-tests', pattern: /^color_.*\.json$/, skip: 'color parsing is a property grammar, not CSS Syntax' },
   { suite: 'css-parsing-tests', pattern: /^(README\.rst|LICENSE|generate_color_json\.py)$/, skip: 'not a test' },

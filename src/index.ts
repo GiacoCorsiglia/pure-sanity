@@ -3,7 +3,7 @@
 // sanitize() ≙ setHTML and sanitizeUnsafe() ≙ setHTMLUnsafe, and the types
 // SanitizerConfig and SanitizeOptions. The values are the implementation's
 // (./implementation/sanitizer.ts), exported with the declared types; the published
-// dist/index.d.ts is generated from ./interfaces/public.ts alone (tsdown.config.ts).
+// dist/index.d.ts is generated from ./interfaces/public.ts alone (vite.config.ts).
 
 import type * as Api from './interfaces/public.ts'
 import * as Impl from './implementation/sanitizer.ts'

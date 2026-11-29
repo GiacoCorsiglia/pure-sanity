@@ -33,7 +33,15 @@ test('a unicode-range declaration is retokenized from its source, !important and
     json(parseCssDeclarationList('unicode-range: U+0025-00FF, u+4?? !important; x: u+1')),
     json([
       ['declaration', 'unicode-range', [['unicode-range', 0x25, 0xff], ',', ' ', ['unicode-range', 0x400, 0x4ff]], true],
-      ['declaration', 'x', [['ident', 'u'], ['number', '+1', 1, 'integer']], false],
+      [
+        'declaration',
+        'x',
+        [
+          ['ident', 'u'],
+          ['number', '+1', 1, 'integer'],
+        ],
+        false,
+      ],
     ]),
   )
 })
@@ -49,11 +57,14 @@ test("a declaration's source range is its value as written, for custom propertie
 })
 
 test('a {}-block must be the whole value of a non-custom property', () => {
-  assert.equal(json(parseCssDeclarationList('a: {x}; b: {x} y; --c: {x} y')), json([
-    ['declaration', 'a', [['{}', ['ident', 'x']]], false],
-    ['error', 'invalid'],
-    ['declaration', '--c', [['{}', ['ident', 'x']], ' ', ['ident', 'y']], false],
-  ]))
+  assert.equal(
+    json(parseCssDeclarationList('a: {x}; b: {x} y; --c: {x} y')),
+    json([
+      ['declaration', 'a', [['{}', ['ident', 'x']]], false],
+      ['error', 'invalid'],
+      ['declaration', '--c', [['{}', ['ident', 'x']], ' ', ['ident', 'y']], false],
+    ]),
+  )
 })
 
 test('deep nesting and long runs cost no stack', () => {
@@ -79,7 +90,10 @@ test('a parser reused after a large input still parses small ones', () => {
 })
 
 test('numeric values survive JSON: -0 is 0, and past the double range the largest finite value', () => {
-  const values = (s: string) => parseCssComponentValueList(s).filter(Array.isArray).map((v) => (v as unknown[])[2])
+  const values = (s: string) =>
+    parseCssComponentValueList(s)
+      .filter(Array.isArray)
+      .map((v) => (v as unknown[])[2])
   for (const v of [...values('-0 -0.0 -1e-400 0'), ...values('1e400 -1e400 ' + '9'.repeat(400))]) {
     assert.ok(Object.is(v, JSON.parse(JSON.stringify(v))), String(v))
   }

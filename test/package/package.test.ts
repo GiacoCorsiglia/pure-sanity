@@ -29,7 +29,12 @@ test('import: exactly the three values, working', async () => {
 test('require() of the ES module, through the exports map', () => {
   const require = createRequire(import.meta.url)
   const m = require(pkg.name) as typeof import('../../src/index.ts')
-  assert.deepEqual(Object.keys(m).filter((k) => k !== '__esModule' && k !== 'module.exports').sort(), VALUES)
+  assert.deepEqual(
+    Object.keys(m)
+      .filter((k) => k !== '__esModule' && k !== 'module.exports')
+      .sort(),
+    VALUES,
+  )
   assert.equal(m.sanitize('<i>x</i>'), '<i>x</i>')
   assert.equal(require.resolve(pkg.name), join(dist, 'index.js'))
   assert.ok(require(`${pkg.name}/package.json`))
@@ -89,7 +94,10 @@ test('only dist/, the README, the license and package.json are published', () =>
   const r = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' })
   assert.equal(r.status, 0, r.stderr)
   const files = (JSON.parse(r.stdout) as { files: { path: string }[] }[])[0]!.files.map((f) => f.path).sort()
-  assert.deepEqual(files.filter((f) => !/^LICENSE(\.md)?$/i.test(f)), ['README.md', 'dist/index.d.ts', 'dist/index.js', 'dist/index.js.map', 'package.json'])
+  assert.deepEqual(
+    files.filter((f) => !/^LICENSE(\.md)?$/i.test(f)),
+    ['README.md', 'dist/index.d.ts', 'dist/index.js', 'dist/index.js.map', 'package.json'],
+  )
 })
 
 test('engines.node is the oldest version CI runs this file on', () => {

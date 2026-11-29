@@ -35,10 +35,15 @@ test('parseHtmlDocument matches parse5', () => {
 
 test('parseHtmlFragment matches parse5 in every context', () => {
   fc.assert(
-    fc.property(htmlArbitrary, contextArbitrary.filter((c) => c !== 'html'), fc.boolean(), (html, context, scripting) => {
-      if (inGap(html, { context, tokenizer: false })) return
-      assert.equal(parseHtmlFragment(html, context, { scripting }), parse5Fragment(html, context, { scripting }))
-    }),
+    fc.property(
+      htmlArbitrary,
+      contextArbitrary.filter((c) => c !== 'html'),
+      fc.boolean(),
+      (html, context, scripting) => {
+        if (inGap(html, { context, tokenizer: false })) return
+        assert.equal(parseHtmlFragment(html, context, { scripting }), parse5Fragment(html, context, { scripting }))
+      },
+    ),
     fcParams(500),
   )
 })
@@ -65,12 +70,16 @@ test('tokenizeHtml matches parse5 from each initial state', () => {
 after(() => {
   // A gap that filters nothing has been fixed in parse5 (or its predicate is wrong); one over its share hides too much.
   // PARSE5_GAPS_LOG=1 prints the counts, to recalibrate the shares.
-  if (process.env.PARSE5_GAPS_LOG) for (const [g, n] of filtered) console.log(`tree ${n.tree}/${seen.tree}, tokenizer ${n.tokenizer}/${seen.tokenizer}: ${g.reason}`)
+  if (process.env.PARSE5_GAPS_LOG)
+    for (const [g, n] of filtered) console.log(`tree ${n.tree}/${seen.tree}, tokenizer ${n.tokenizer}/${seen.tokenizer}: ${g.reason}`)
   if (process.env.FC_RUNS || process.env.FC_SEED) return // shares are calibrated for the default seed and runs
   for (const [gap, n] of filtered) {
     assert.ok(n.tree + n.tokenizer > 0, `parse5 gap filtered nothing: ${gap.reason}`)
     for (const kind of ['tree', 'tokenizer'] as Kind[]) {
-      assert.ok(n[kind] / seen[kind] <= gap.maxShare, `parse5 gap filtered ${n[kind]} of ${seen[kind]} ${kind} inputs, over its share ${gap.maxShare}: ${gap.reason}`)
+      assert.ok(
+        n[kind] / seen[kind] <= gap.maxShare,
+        `parse5 gap filtered ${n[kind]} of ${seen[kind]} ${kind} inputs, over its share ${gap.maxShare}: ${gap.reason}`,
+      )
     }
   }
 })

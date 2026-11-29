@@ -18,18 +18,32 @@ describe('Deviations from the specs > 5. Everything else', () => {
 
   test('config entries are compared by name and namespace, not by their attribute lists', () => {
     // Duplicates by name and namespace, whatever their attribute lists.
-    assertTypeError(() => new Sanitizer({ elements: [{ name: 'a', attributes: ['title'] }, { name: 'a', attributes: ['href'] }] }))
+    assertTypeError(
+      () =>
+        new Sanitizer({
+          elements: [
+            { name: 'a', attributes: ['title'] },
+            { name: 'a', attributes: ['href'] },
+          ],
+        }),
+    )
     assertTypeError(() => new Sanitizer({ elements: ['a', { name: 'a', attributes: ['title'] }] }))
     // The same name in another namespace is another entry.
     assert.equal(new Sanitizer({ elements: ['a', { name: 'a', namespace: SVG }] }).get().elements?.length, 2)
     // Removal and contains find an entry with attribute lists by name.
     const s = new Sanitizer({ elements: [{ name: 'a', attributes: ['title'] }, 'b'] })
     assert.equal(s.removeElement('a'), true)
-    assert.deepEqual(got(s).elements?.map((e) => e.name), ['b'])
+    assert.deepEqual(
+      got(s).elements?.map((e) => e.name),
+      ['b'],
+    )
     // Allowing an element already listed with other attributes replaces its entry.
     const t = new Sanitizer({ elements: [{ name: 'a', attributes: ['title'] }] })
     t.allowElement({ name: 'a', attributes: ['href'] })
-    assert.deepEqual(got(t).elements?.map((e) => [e.name, e.attributes?.map((a) => a.name)]), [['a', ['href']]])
+    assert.deepEqual(
+      got(t).elements?.map((e) => [e.name, e.attributes?.map((a) => a.name)]),
+      [['a', ['href']]],
+    )
   })
 
   test('customizable <select>: <selectedcontent> is written empty', () => {

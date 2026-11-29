@@ -34,7 +34,8 @@ export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
   },
   {
     engines: ['chromium', 'firefox', 'webkit'],
-    reason: 'innerHTML on a <title> or <textarea> drops a U+0000 (Chromium, WebKit) or keeps it (Firefox), where the RCDATA state turns it into U+FFFD (a <textarea> inside the fragment gets the U+FFFD)',
+    reason:
+      'innerHTML on a <title> or <textarea> drops a U+0000 (Chromium, WebKit) or keeps it (Firefox), where the RCDATA state turns it into U+FFFD (a <textarea> inside the fragment gets the U+FFFD)',
     probe: { html: 'a\0b', context: 'title' },
     maxShare: 0.05,
     matches: ({ html, context }) => (context === 'title' || context === 'textarea') && html.includes('\0'),
@@ -69,28 +70,31 @@ export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
   },
   {
     engines: ['chromium', 'firefox', 'webkit'],
-    reason: 'innerHTML on an <html> ("before head"): a U+0000 is ignored there and leaves the mode as it is; the spec treats it as "anything else", which inserts <head> and <body> first (so a later space is body text, not ignored, and a later <?pi?> is in the body)',
+    reason:
+      'innerHTML on an <html> ("before head"): a U+0000 is ignored there and leaves the mode as it is; the spec treats it as "anything else", which inserts <head> and <body> first (so a later space is body text, not ignored, and a later <?pi?> is in the body)',
     probe: { html: '\0 ', context: 'html' },
     maxShare: 0.05,
     matches: ({ html, context }) => context === 'html' && html.includes('\0'),
   },
   {
     engines: ['chromium', 'webkit'],
-    reason: 'a U+FFFD character token in "in body" (literal, or from a reference like &#0;) leaves frameset-ok as it is; the spec sets it to "not ok", so a later <frameset> is ignored',
+    reason:
+      'a U+FFFD character token in "in body" (literal, or from a reference like &#0;) leaves frameset-ok as it is; the spec sets it to "not ok", so a later <frameset> is ignored',
     probe: { html: '&#0;<frameset>', context: 'html' },
     maxShare: 0.05,
     matches: ({ html, context }) => context === 'html' && /<frameset/i.test(html) && (html.includes('\uFFFD') || html.includes('&#')),
   },
   {
     engines: ['webkit'],
-    reason: 'docs/FINDINGS.md: a valueless attribute named on… that ends a void element\'s start tag (<br onx>, <input onfoo>) is dropped',
+    reason: "docs/FINDINGS.md: a valueless attribute named on… that ends a void element's start tag (<br onx>, <input onfoo>) is dropped",
     probe: { html: '<input onfoo>', context: 'body' },
     maxShare: 0.05,
     matches: ({ html }) => /\son[^\s=>/]*\s*\/?>/i.test(html),
   },
   {
     engines: ['chromium', 'webkit'],
-    reason: 'docs/FINDINGS.md: "in template" sends only link, meta, script, style and template to "in head"; base, basefont, bgsound, noframes and title become "any other start tag" (so a later <th> is dropped)',
+    reason:
+      'docs/FINDINGS.md: "in template" sends only link, meta, script, style and template to "in head"; base, basefont, bgsound, noframes and title become "any other start tag" (so a later <th> is dropped)',
     probe: { html: '<base><th>', context: 'template' },
     maxShare: 0.05,
     matches: ({ html, context }) => (context === 'template' || /<template/i.test(html)) && /<(base|basefont|bgsound|noframes|title)\b/i.test(html),
@@ -104,7 +108,8 @@ export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
   },
   {
     engines: ['firefox'],
-    reason: 'in foreign content, a </p> or </br> whose current node is an HTML or MathML text integration point (<svg desc>, <math mi>) pops out of the <svg> or <math>; the current node is already one, so nothing is popped',
+    reason:
+      'in foreign content, a </p> or </br> whose current node is an HTML or MathML text integration point (<svg desc>, <math mi>) pops out of the <svg> or <math>; the current node is already one, so nothing is popped',
     probe: { html: '<svg><desc></p>', context: 'body' },
     maxShare: 0.05,
     matches: ({ html }) => /<(svg|math)\b/i.test(html) && /<\/(p|br)\b/i.test(html),
@@ -118,14 +123,17 @@ export const TREE_DEVIATIONS: Deviation<TreeInput>[] = [
   },
   {
     engines: ['firefox'],
-    reason: 'innerHTML on a table, table section or row: once the stack is back to the root, text there is inserted as in a table (no formatting reconstruction); the root is not a table element, so the spec reconstructs the open formatting elements around it',
+    reason:
+      'innerHTML on a table, table section or row: once the stack is back to the root, text there is inserted as in a table (no formatting reconstruction); the root is not a table element, so the spec reconstructs the open formatting elements around it',
     probe: { html: '<b><th></tr> ', context: 'tbody' },
     maxShare: 0.05,
-    matches: ({ html, context }) => ['table', 'tbody', 'thead', 'tfoot', 'tr'].includes(context) && /<(a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)\b/i.test(html),
+    matches: ({ html, context }) =>
+      ['table', 'tbody', 'thead', 'tfoot', 'tr'].includes(context) && /<(a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)\b/i.test(html),
   },
   {
     engines: ['chromium'],
-    reason: 'innerHTML on a <colgroup>: text after a table-section or row start tag in a <template> is dropped, where foster parenting puts it in the template (Chromium 153; 158 agrees)',
+    reason:
+      'innerHTML on a <colgroup>: text after a table-section or row start tag in a <template> is dropped, where foster parenting puts it in the template (Chromium 153; 158 agrees)',
     probe: { html: '<template><tbody>x', context: 'colgroup' },
     maxShare: 0.05,
     matches: ({ html, context }) => context === 'colgroup' && /<template/i.test(html) && /<(tbody|thead|tfoot|tr)\b/i.test(html),
@@ -143,14 +151,16 @@ export const CSS_DEVIATIONS: Deviation<string>[] = [
   },
   {
     engines: ['webkit'],
-    reason: 'an escaped e after a number (1\\65 3) starts an exponent; the tokenizer checks the raw code points, so it starts a unit (a dimension 1 with unit e3)',
+    reason:
+      'an escaped e after a number (1\\65 3) starts an exponent; the tokenizer checks the raw code points, so it starts a unit (a dimension 1 with unit e3)',
     probe: '--x: 1\\65 3;',
     maxShare: 0.05,
     matches: (out) => /\d\\0*[46]5/i.test(out),
   },
   {
     engines: ['webkit'],
-    reason: 'a dimension whose unit has an escape (1e3px\\;) is re-serialized from its numeric value, so a number written other than canonically (1e3, 1.0, .1, +1, 01) changes: 1000px\\;',
+    reason:
+      'a dimension whose unit has an escape (1e3px\\;) is re-serialized from its numeric value, so a number written other than canonically (1e3, 1.0, .1, +1, 01) changes: 1000px\\;',
     probe: '--x: 1e3px\\;;',
     maxShare: 0.05,
     matches: (out) => /(?:\d[.eE]|\+\d|(?<![\w.])[0.]\d)[\w.+-]*\\/.test(out.replace(/^[^:]*:/, '')),
@@ -171,7 +181,8 @@ export const CSS_DEVIATIONS: Deviation<string>[] = [
   },
   {
     engines: ['webkit'],
-    reason: 'an escaped U+00A0 or U+00D7 (\\a0, \\d7) in an ident is re-serialized unescaped: U+00A0 as a space, which splits the ident, and U+00D7 raw, which is not an ident code point (a delim)',
+    reason:
+      'an escaped U+00A0 or U+00D7 (\\a0, \\d7) in an ident is re-serialized unescaped: U+00A0 as a space, which splits the ident, and U+00D7 raw, which is not an ident code point (a delim)',
     probe: '--x: a\\a0 b;',
     maxShare: 0.05,
     matches: (out) => /\\0*(a0|d7)(?![0-9a-f])/i.test(out),
@@ -203,7 +214,8 @@ export interface ApiInput {
 export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
   {
     engines: ['chromium', 'firefox', 'webkit'],
-    reason: 'SPEC "Deviations" §2: sanitize removes every on* attribute but one (the on* rule); setHTML removes the handlers it knows, so it keeps an unknown onfoo',
+    reason:
+      'SPEC "Deviations" §2: sanitize removes every on* attribute but one (the on* rule); setHTML removes the handlers it knows, so it keeps an unknown onfoo',
     probe: { html: '<b onfoo>x', config: {}, check: 'tree' },
     spec: true,
     maxShare: 0.2,
@@ -230,7 +242,10 @@ export const SANITIZER_API_DEVIATIONS: Deviation<ApiInput>[] = [
     reason: 'replacing a <template> with its children inserts its contents; the sanitize core inserts its children, which are none',
     probe: { html: '<template>x</template>', config: { replaceWithChildrenElements: ['template'] }, check: 'tree' },
     maxShare: 0.05,
-    matches: ({ html, config, check }) => check === 'tree' && /<template/i.test(html) && (config?.replaceWithChildrenElements ?? []).some((e) => (typeof e === 'string' ? e : e.name) === 'template'),
+    matches: ({ html, config, check }) =>
+      check === 'tree' &&
+      /<template/i.test(html) &&
+      (config?.replaceWithChildrenElements ?? []).some((e) => (typeof e === 'string' ? e : e.name) === 'template'),
   },
   {
     engines: ['chromium', 'firefox', 'webkit'],

@@ -13,7 +13,7 @@ export const MAX = 1.05
 export const MIN = 0.95
 
 async function bundle(input: string, minify: boolean): Promise<string> {
-  const { Rolldown } = await import('tsdown')
+  const { Rolldown } = await import('vite-plus/pack')
   const r = await Rolldown.build({ input, write: false, logLevel: 'silent', output: { format: 'esm', minify } })
   // Every chunk and asset: a split bundle (a dynamic import) ships all of them.
   return r.output.map((o) => (o.type === 'chunk' ? o.code : typeof o.source === 'string' ? o.source : Buffer.from(o.source).toString('latin1'))).join('\n')
@@ -30,10 +30,21 @@ if (import.meta.main) {
   const ref = reference[KEY]
   const failures: { what: string }[] = []
   console.log('# Bundle size\n')
-  console.log(table(['dist/index.js', 'raw', 'minified', 'minified + gzipped (gated)', 'reference', 'limits'], [[
-    'bundled alone (rolldown)', bytes(sizes.raw), bytes(sizes.minified), `${sizes.gzipped} B`, ref === undefined ? '—' : `${ref} B`,
-    ref === undefined ? '—' : `${Math.ceil(ref * MIN)}–${Math.floor(ref * MAX)} B`,
-  ]]))
+  console.log(
+    table(
+      ['dist/index.js', 'raw', 'minified', 'minified + gzipped (gated)', 'reference', 'limits'],
+      [
+        [
+          'bundled alone (rolldown)',
+          bytes(sizes.raw),
+          bytes(sizes.minified),
+          `${sizes.gzipped} B`,
+          ref === undefined ? '—' : `${ref} B`,
+          ref === undefined ? '—' : `${Math.ceil(ref * MIN)}–${Math.floor(ref * MAX)} B`,
+        ],
+      ],
+    ),
+  )
   if (ref === undefined) failures.push({ what: `no "${KEY}" reference in bench/size-baseline.json` })
   else if (sizes.gzipped > ref * MAX) failures.push({ what: `${sizes.gzipped} B > ${MAX} × the reference ${ref} B` })
   else if (sizes.gzipped < ref * MIN) failures.push({ what: `${sizes.gzipped} B < ${MIN} × the reference ${ref} B: lower the reference to keep the saving` })

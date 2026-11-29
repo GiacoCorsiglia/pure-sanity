@@ -24,11 +24,9 @@ export interface LargeCase {
   make: () => string
 }
 
-const para =
-  '<p>Hello <b>world</b>, see <a href="https://example.com/x?a=1&amp;b=2" title="t">this link</a> &amp; <i>more</i> text here.</p>\n'
+const para = '<p>Hello <b>world</b>, see <a href="https://example.com/x?a=1&amp;b=2" title="t">this link</a> &amp; <i>more</i> text here.</p>\n'
 
-const richText =
-  para.repeat(40) + '<ul><li>one</li><li>two <img src="x.png" onerror="alert(1)"></li></ul><script>alert(1)</script>'
+const richText = para.repeat(40) + '<ul><li>one</li><li>two <img src="x.png" onerror="alert(1)"></li></ul><script>alert(1)</script>'
 
 const messy =
   '<div><b><i>misnested</b></i><table><tr>foster<td>cell<p>unclosed</table>' +
@@ -87,8 +85,10 @@ export const CONTEXT_CASES: { context: 'table' | 'select'; name: string; html: s
   {
     context: 'table',
     name: 'table rows',
-    html: '<caption>Prices</caption><thead><tr><th>Item<th>Price</thead><tbody>' +
-      '<tr><td><a href="https://example.com/i">item</a></td><td><b>1.00</b> &euro;</td></tr>'.repeat(60) + '</tbody>',
+    html:
+      '<caption>Prices</caption><thead><tr><th>Item<th>Price</thead><tbody>' +
+      '<tr><td><a href="https://example.com/i">item</a></td><td><b>1.00</b> &euro;</td></tr>'.repeat(60) +
+      '</tbody>',
   },
   {
     context: 'select',

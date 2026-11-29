@@ -7,7 +7,25 @@ import { assertFormatting, assertStable, assertTypeError, specTest } from '../su
 const test = specTest(import.meta.url)
 
 type Context = NonNullable<SanitizeOptions['context']>
-const CONTEXTS: Context[] = ['body', 'td', 'th', 'caption', 'html', 'form', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup', 'select', 'template', 'textarea', 'title', 'script']
+const CONTEXTS: Context[] = [
+  'body',
+  'td',
+  'th',
+  'caption',
+  'html',
+  'form',
+  'table',
+  'tbody',
+  'thead',
+  'tfoot',
+  'tr',
+  'colgroup',
+  'select',
+  'template',
+  'textarea',
+  'title',
+  'script',
+]
 const unsafe = (html: string, context: Context): string => sanitizeUnsafe(html, { context })
 
 describe('Context', () => {
@@ -23,7 +41,23 @@ describe('Context', () => {
   })
 
   test('deliberately absent and foreign contexts throw TypeError', () => {
-    for (const context of ['style', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext', 'noscript', 'head', 'frameset', 'div', 'p', 'svg', 'math', 'svg path', 'foreignObject']) {
+    for (const context of [
+      'style',
+      'xmp',
+      'iframe',
+      'noembed',
+      'noframes',
+      'plaintext',
+      'noscript',
+      'head',
+      'frameset',
+      'div',
+      'p',
+      'svg',
+      'math',
+      'svg path',
+      'foreignObject',
+    ]) {
       assertTypeError(() => sanitize('x', { context: context as Context }), context)
     }
   })
@@ -52,7 +86,10 @@ describe('Context', () => {
   })
 
   test('declarative shadow roots are ordinary templates', () => {
-    assertFormatting(unsafe('<div><template shadowrootmode="open"><b>x</b></template></div>', 'body'), '<div><template shadowrootmode="open"><b>x</b></template></div>')
+    assertFormatting(
+      unsafe('<div><template shadowrootmode="open"><b>x</b></template></div>', 'body'),
+      '<div><template shadowrootmode="open"><b>x</b></template></div>',
+    )
     // The safe default doesn't keep shadowrootmode.
     assert.equal(sanitize('<div><template shadowrootmode="open"><b>x</b></template></div>').includes('shadowrootmode'), false)
   })

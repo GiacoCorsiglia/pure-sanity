@@ -6,8 +6,29 @@
 // deep nesting costs no stack.
 
 import {
-  AT_KEYWORD, CLOSE_CURLY, COLON, DIMENSION, EOF, FUNCTION, HASH, IDENT, mirror, OPEN_CURLY, OPEN_PAREN, OPEN_SQUARE,
-  SEMICOLON, Tokenizer, UNICODE_RANGE, WHITESPACE, DELIM, STRING, URL, BAD_URL, BAD_STRING, NUMBER, PERCENTAGE,
+  AT_KEYWORD,
+  CLOSE_CURLY,
+  COLON,
+  DIMENSION,
+  EOF,
+  FUNCTION,
+  HASH,
+  IDENT,
+  mirror,
+  OPEN_CURLY,
+  OPEN_PAREN,
+  OPEN_SQUARE,
+  SEMICOLON,
+  Tokenizer,
+  UNICODE_RANGE,
+  WHITESPACE,
+  DELIM,
+  STRING,
+  URL,
+  BAD_URL,
+  BAD_STRING,
+  NUMBER,
+  PERCENTAGE,
 } from './tokenizer.ts'
 
 /** Slots per value. */
@@ -346,7 +367,11 @@ export class Parser {
     const stack = this.stack
     stack.n = 0
     let closer = -1
-    let nw0 = -1, nw1 = -1, nw2 = -1, nw = 0, curly = 0
+    let nw0 = -1,
+      nw1 = -1,
+      nw2 = -1,
+      nw = 0,
+      curly = 0
     for (let t = tok.type; t !== EOF; t = tok.next()) {
       if (closer < 0) {
         if (semicolon && t === SEMICOLON) break

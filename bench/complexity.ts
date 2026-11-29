@@ -32,22 +32,34 @@ const DUMP_LINEAR_MAX = 1.1
 const KNOWN_SLACK = 0.5
 
 // Built on first use, so a constructor that throws fails the cases using it, not the gate.
-const styled = lazy(() => new Sanitizer({
-  elements: ['p', 'div', 'span', 'b', 'a'],
-  attributes: [{ name: 'style', $value: { type: 'style', properties: ['color', 'margin', 'background', 'font-family'] } }],
-  comments: false,
-  dataAttributes: false,
-}))
-const globbed = lazy(() => new Sanitizer({
-  elements: [
-    { name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['*a*a*a*a*a*a*b'] } }] },
-    { name: 'p', attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['lead', 'lang-*', '*-x*y'] } }] },
-  ],
-}))
-const urls = lazy(() => new Sanitizer({
-  elements: [{ name: 'a', attributes: ['href'] }, { name: 'img', attributes: ['src', 'srcset'] }],
-  $urls: { schemes: { https: true, mailto: true }, relative: true },
-}))
+const styled = lazy(
+  () =>
+    new Sanitizer({
+      elements: ['p', 'div', 'span', 'b', 'a'],
+      attributes: [{ name: 'style', $value: { type: 'style', properties: ['color', 'margin', 'background', 'font-family'] } }],
+      comments: false,
+      dataAttributes: false,
+    }),
+)
+const globbed = lazy(
+  () =>
+    new Sanitizer({
+      elements: [
+        { name: 'a', attributes: [{ name: 'title', $value: { type: 'exact', allow: ['*a*a*a*a*a*a*b'] } }] },
+        { name: 'p', attributes: [{ name: 'class', $value: { type: 'tokens', allow: ['lead', 'lang-*', '*-x*y'] } }] },
+      ],
+    }),
+)
+const urls = lazy(
+  () =>
+    new Sanitizer({
+      elements: [
+        { name: 'a', attributes: ['href'] },
+        { name: 'img', attributes: ['src', 'srcset'] },
+      ],
+      $urls: { schemes: { https: true, mailto: true }, relative: true },
+    }),
+)
 
 /** A config allowing `n` custom elements and `n` attributes. */
 function bigConfig(n: number): SanitizerConfig {
@@ -111,14 +123,29 @@ export const CASES: { name: string; n: number; maxN?: number; quadraticOutput?: 
   { name: 'deep nesting, N <div>', n: 20_000, make: (n) => rep('<div>', n) + 'x', targets: ['sanitize'] },
   { name: 'deep nesting, N <div> closed', n: 20_000, make: (n) => rep('<div>', n) + 'x' + rep('</div>', n), targets: ['sanitize'] },
   // Formatting elements: the adoption agency, Noah's Ark, reconstruction.
-  { name: 'unclosed formatting (adoption agency)', n: 1_000, make: (n) => rep('<b><i><u><s><em><strong><font><code>', n) + rep('<p>x</b>y</i>z</u>', 4 * n), targets: ['sanitize'] },
+  {
+    name: 'unclosed formatting (adoption agency)',
+    n: 1_000,
+    make: (n) => rep('<b><i><u><s><em><strong><font><code>', n) + rep('<p>x</b>y</i>z</u>', 4 * n),
+    targets: ['sanitize'],
+  },
   { name: 'N <a> (each closes the last)', n: 4_000, make: (n) => rep('<a href=x>t', n), targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'N <nobr>', n: 4_000, make: (n) => rep('<nobr>t', n), targets: ['sanitize', 'parseHtmlFragment'] },
   { name: "Noah's Ark: N distinct <b>", n: 600, make: (n) => Array.from({ length: n }, (_, i) => `<b c=${i}>`).join('') + 'x', targets: ['sanitize'] },
   { name: "Noah's Ark: N identical <b>", n: 4_000, make: (n) => rep('<b>', n) + 'x', targets: ['sanitize'] },
-  { name: 'misnested </b> with N block children', n: 4_000, make: (n) => '<b>' + rep('<div>x</div>', n) + '<div>y</b>z', targets: ['sanitize', 'parseHtmlFragment'] },
+  {
+    name: 'misnested </b> with N block children',
+    n: 4_000,
+    make: (n) => '<b>' + rep('<div>x</div>', n) + '<div>y</b>z',
+    targets: ['sanitize', 'parseHtmlFragment'],
+  },
   // Tables and foster parenting.
-  { name: 'huge table (foster parenting)', n: 3_000, make: (n) => '<table>' + rep('<tr><td>c</td>foster <b>text</b></tr>', n) + '</table>', targets: ['sanitize', 'parseHtmlFragment'] },
+  {
+    name: 'huge table (foster parenting)',
+    n: 3_000,
+    make: (n) => '<table>' + rep('<tr><td>c</td>foster <b>text</b></tr>', n) + '</table>',
+    targets: ['sanitize', 'parseHtmlFragment'],
+  },
   { name: 'foster-parented text runs', n: 4_000, make: (n) => '<table>' + rep('a<tr>', n), targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'foster-parented elements under N <div>', n: 2_000, make: (n) => rep('<div>', n) + '<table>' + rep('<span>x', n), targets: ['sanitize'] },
   // Foreign content.
@@ -133,7 +160,12 @@ export const CASES: { name: string; n: number; maxN?: number; quadraticOutput?: 
   { name: 'long comment', n: 200_000, make: (n) => '<!--' + rep('a-', n) + '-->', targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'unterminated comment with --!', n: 100_000, make: (n) => '<!--' + rep('--!a', n), targets: ['sanitize', 'parseHtmlFragment'] },
   { name: 'char refs in text', n: 50_000, make: (n) => '<p>' + rep('&amp;&notin;&notit;&#x41;&lt', n), targets: ['sanitize', 'parseHtmlFragment'] },
-  { name: 'char refs in one attribute', n: 50_000, make: (n) => `<a title="${rep('&amp;&notin;&notit;&#x41;&lt', n)}">x</a>`, targets: ['sanitize', 'parseHtmlFragment'] },
+  {
+    name: 'char refs in one attribute',
+    n: 50_000,
+    make: (n) => `<a title="${rep('&amp;&notin;&notit;&#x41;&lt', n)}">x</a>`,
+    targets: ['sanitize', 'parseHtmlFragment'],
+  },
   { name: 'unmatched ampersands', n: 200_000, make: (n) => rep('&a', n), targets: ['sanitize'] },
   { name: 'long named-reference prefix', n: 50_000, make: (n) => rep('&CounterClockwiseContourIntegra', n), targets: ['sanitize'] },
   { name: 'N bogus comments', n: 50_000, make: (n) => rep('<!x>', n), targets: ['sanitize', 'parseHtmlFragment'] },
@@ -150,18 +182,50 @@ export const CASES: { name: string; n: number; maxN?: number; quadraticOutput?: 
   // Inherent to the spec (R10): every <div>x reconstructs all N formatting
   // elements, so the tree has N² nodes (and its dump N³ characters). The
   // parser interface has no node budget, so it stays super-linear (hence maxN).
-  { name: 'reconstruction: N <b c=i> reopened in N <div>s (inherent)', n: 100, maxN: 400, quadraticOutput: true, make: (n) => reconstruction(n), targets: ['parseHtmlFragment'] },
+  {
+    name: 'reconstruction: N <b c=i> reopened in N <div>s (inherent)',
+    n: 100,
+    maxN: 400,
+    quadraticOutput: true,
+    make: (n) => reconstruction(n),
+    targets: ['parseHtmlFragment'],
+  },
   // Deep cases go through sanitize() only: the parser interface's dump of a
   // tree N deep is N² characters.
   { name: '<option> under <select> and N <div>', n: 1_000, make: (n) => '<select>' + rep('<div>', n) + rep('<option>x', n), targets: ['sanitize'] },
-  { name: 'N <option selected> with a <selectedcontent>', n: 1_000, make: (n) => '<select><button><selectedcontent></selectedcontent></button>' + rep('<option selected>x', n), targets: ['parseHtmlFragment'] },
-  { name: 'N <option selected> with a <selectedcontent>, under N <div>', n: 1_000, make: (n) => '<select><button><selectedcontent></selectedcontent></button>' + rep('<div>', n) + rep('<option selected>x', n), targets: ['sanitize'] },
+  {
+    name: 'N <option selected> with a <selectedcontent>',
+    n: 1_000,
+    make: (n) => '<select><button><selectedcontent></selectedcontent></button>' + rep('<option selected>x', n),
+    targets: ['parseHtmlFragment'],
+  },
+  {
+    name: 'N <option selected> with a <selectedcontent>, under N <div>',
+    n: 1_000,
+    make: (n) => '<select><button><selectedcontent></selectedcontent></button>' + rep('<div>', n) + rep('<option selected>x', n),
+    targets: ['sanitize'],
+  },
   { name: 'N misnested <a> in <option>s', n: 1_000, make: (n) => '<select>' + rep('<option><a><p></a>x', n), targets: ['parseHtmlFragment'] },
-  { name: 'N misnested <a> in <option>s under N <div>', n: 1_000, make: (n) => '<select>' + rep('<div>', n) + rep('<option><a><p></a>', n), targets: ['sanitize'] },
+  {
+    name: 'N misnested <a> in <option>s under N <div>',
+    n: 1_000,
+    make: (n) => '<select>' + rep('<div>', n) + rep('<option><a><p></a>', n),
+    targets: ['sanitize'],
+  },
   { name: 'N <template for> and no marker', n: 4_000, make: (n) => rep('<p>x</p>', n) + rep('<template for=a></template>', n), targets: ['parseHtmlFragment'] },
-  { name: 'N <template for> and N markers after N <p>', n: 4_000, make: (n) => rep('<p>x</p>', n) + rep('<?start name=a><b>y</b><?end>', n) + rep('<template for=a></template>', n), targets: ['parseHtmlFragment'] },
+  {
+    name: 'N <template for> and N markers after N <p>',
+    n: 4_000,
+    make: (n) => rep('<p>x</p>', n) + rep('<?start name=a><b>y</b><?end>', n) + rep('<template for=a></template>', n),
+    targets: ['parseHtmlFragment'],
+  },
   { name: 'N distinct tag names', n: 2_000, make: (n) => Array.from({ length: n }, (_, i) => `<x${i.toString(36)}>`).join(''), targets: ['parseHtmlFragment'] },
-  { name: 'N <html a_i> (attribute merge)', n: 1_000, make: (n) => Array.from({ length: n }, (_, i) => `<html a${i}=x>`).join(''), targets: ['sanitize', 'parseHtmlFragment'] },
+  {
+    name: 'N <html a_i> (attribute merge)',
+    n: 1_000,
+    make: (n) => Array.from({ length: n }, (_, i) => `<html a${i}=x>`).join(''),
+    targets: ['sanitize', 'parseHtmlFragment'],
+  },
   { name: 'N dropped elements (script/style)', n: 10_000, make: (n) => rep('<script>a</script><style>b</style>t', n), targets: ['sanitize'] },
   // CSS in a style attribute under a style rule.
   { name: 'CSS: declaration flood', n: 20_000, make: (n) => style(rep('color: red; ', n)), targets: ['sanitize (style rule)'] },
@@ -177,16 +241,25 @@ export const CASES: { name: string; n: number; maxN?: number; quadraticOutput?: 
   { name: 'node budget: reconstruction amplification', n: 200, make: (n) => reconstruction(n), targets: ['sanitize'] },
   // Patterns (SPEC "Extensions"): the pattern fixed, the value growing.
   { name: 'glob: "*a*a*a*a*a*a*b" on N "a"s', n: 50_000, make: (n) => `<a title="${rep('a', n)}">x</a>`, targets: ['sanitize (glob rule)'] },
-  { name: 'glob: tokens rule on N class tokens', n: 20_000, make: (n) => `<p class="${rep('lang-x lead other ', n)}">x</p>`, targets: ['sanitize (glob rule)'] },
+  {
+    name: 'glob: tokens rule on N class tokens',
+    n: 20_000,
+    make: (n) => `<p class="${rep('lang-x lead other ', n)}">x</p>`,
+    targets: ['sanitize (glob rule)'],
+  },
   // URL policies.
   { name: '$urls: N <a href>', n: 4_000, make: (n) => rep('<a href="https://example.com/a?b=1">x</a>', n), targets: ['sanitize ($urls)'] },
   { name: '$urls: N disallowed <a href>', n: 4_000, make: (n) => rep('<a href="  JaVa\tScRiPt:alert(1)">x</a>', n), targets: ['sanitize ($urls)'] },
-  { name: '$urls: srcset with N candidates', n: 10_000, make: (n) => `<img srcset="${rep('https://example.com/a.png 1x, ', n)}b.png 2x">`, targets: ['sanitize ($urls)'] },
+  {
+    name: '$urls: srcset with N candidates',
+    n: 10_000,
+    make: (n) => `<img srcset="${rep('https://example.com/a.png 1x, ', n)}b.png 2x">`,
+    targets: ['sanitize ($urls)'],
+  },
   // Compiling a large config, with the allowlist growing.
   { name: 'config: new Sanitizer with N elements and attributes, then first use', n: 4_000, make: (n) => bigConfig(n), targets: ['new Sanitizer + first use'] },
   { name: 'config: dictionary with N elements and attributes', n: 4_000, make: (n) => bigConfig(n), targets: ['sanitize (dictionary)'] },
 ]
-
 
 type Fn = (x: any) => unknown
 
@@ -263,7 +336,9 @@ if (import.meta.main) {
           : r.exponent > known[key]!.exponent + KNOWN_SLACK
             ? `FAIL: worse than the recorded exponent ${known[key]!.exponent}`
             : 'known super-linear'
-        : r.exponent <= LINEAR_MAX ? 'ok' : 'FAIL: super-linear'
+        : r.exponent <= LINEAR_MAX
+          ? 'ok'
+          : 'FAIL: super-linear'
       // Through the parser interface the result is a dump; a case only
       // measures the parser if its dump grows linearly.
       let dumpExponent: number | undefined
@@ -271,15 +346,20 @@ if (import.meta.main) {
         const [a, b] = [size, 4 * size].map((k) => String(fn(make(k))).length)
         dumpExponent = Math.log2(b! / a!) / 2
         if (dumpExponent > DUMP_LINEAR_MAX)
-          failures.push({ what: `${key}: the dump grows with exponent ${dumpExponent.toFixed(2)}, so the case can't measure the parser; run it through sanitize() only`, reportOnly: false })
+          failures.push({
+            what: `${key}: the dump grows with exponent ${dumpExponent.toFixed(2)}, so the case can't measure the parser; run it through sanitize() only`,
+            reportOnly: false,
+          })
       }
       results[key] = { n: size, times: r.times, exponent: r.exponent, known: listed, verdict, ...(dumpExponent === undefined ? {} : { dumpExponent }) }
-      if (verdict.startsWith('FAIL')) failures.push({ what: `${key}: ${verdict.slice(6)} (exponent ${r.exponent.toFixed(2)})`, reportOnly: opts.reportOnly.includes(`complexity:${target}`) })
+      if (verdict.startsWith('FAIL'))
+        failures.push({ what: `${key}: ${verdict.slice(6)} (exponent ${r.exponent.toFixed(2)})`, reportOnly: opts.reportOnly.includes(`complexity:${target}`) })
       const ms = r.times.map((t) => t.toFixed(1).padStart(8)).join(' ')
       console.log(`${key.padEnd(72)} N=${String(size).padEnd(7)} ${ms} ms  ${r.exponent.toFixed(2)}  ${verdict}`)
     }
   }
-  for (const key of Object.keys(known)) if (!seen.has(key)) failures.push({ what: `${key}: listed in bench/complexity-known.json but no such case`, reportOnly: false })
+  for (const key of Object.keys(known))
+    if (!seen.has(key)) failures.push({ what: `${key}: listed in bench/complexity-known.json but no such case`, reportOnly: false })
   console.log(`\n${Object.keys(results).length} of ${seen.size} cases measured; ${Object.keys(known).length} listed as known super-linear.`)
   finish('complexity', opts, failures, 'Fixed a listed case? Remove it from bench/complexity-known.json, with the reason (the list only shrinks).')
   writeResults(opts.json, 'complexity', { linearMax: LINEAR_MAX, superlinearMin: SUPERLINEAR_MIN, results })

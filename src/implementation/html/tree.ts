@@ -552,7 +552,6 @@ export class Tree {
     return (this.nodes[n * NODE_STRIDE]! & (F_RAW << 5)) !== 0
   }
 
-
   /** The attribute's namespace (ANS_*). */
   attrNs(i: number): number {
     return this.attrs[i * ATTR_STRIDE + 3]! & 3

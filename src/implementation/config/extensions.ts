@@ -66,7 +66,12 @@ export function urlPolicyMembers(d: Record<string, unknown>, where: string): Url
   }
   if (relative !== undefined) out.relative = flag(relative, `${where}.relative`)
   if (schemeRelative !== undefined) {
-    out.schemeRelative = typeof schemeRelative === 'boolean' ? schemeRelative : isObject(schemeRelative) ? hostList(schemeRelative, `${where}.schemeRelative`) : fail(`${where}.schemeRelative`, 'expected a boolean or a host list')
+    out.schemeRelative =
+      typeof schemeRelative === 'boolean'
+        ? schemeRelative
+        : isObject(schemeRelative)
+          ? hostList(schemeRelative, `${where}.schemeRelative`)
+          : fail(`${where}.schemeRelative`, 'expected a boolean or a host list')
   }
   return out
 }
@@ -143,9 +148,13 @@ export function valueRule(v: unknown, attrName: string, attrNs: string | null, w
       const props = d.properties
       if (props === undefined) fail(where, 'properties is required')
       let properties: string[] | Record<string, string[]>
-      if (isObject(props) && typeof (props as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function') properties = strings(props, `${where}.properties`)
+      if (isObject(props) && typeof (props as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function')
+        properties = strings(props, `${where}.properties`)
       else {
-        const entries = plainEntries(props, `${where}.properties`).map(([k, x]): [string, string[]] => [k, patterns(x, `${where}.properties[${JSON.stringify(k)}]`)])
+        const entries = plainEntries(props, `${where}.properties`).map(([k, x]): [string, string[]] => [
+          k,
+          patterns(x, `${where}.properties[${JSON.stringify(k)}]`),
+        ])
         properties = {}
         for (const [k, x] of entries) Object.defineProperty(properties, k, { value: x, enumerable: true, writable: true, configurable: true })
       }
@@ -160,6 +169,7 @@ export function valueRule(v: unknown, attrName: string, attrNs: string | null, w
       return out
     }
   }
+  // oxlint-disable-next-line typescript/no-base-to-string -- any value, only to name it in the error
   return fail(where, `unknown type ${JSON.stringify(typeof type === 'string' ? type : String(type))}`)
 }
 

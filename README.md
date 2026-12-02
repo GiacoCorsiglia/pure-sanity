@@ -1,14 +1,17 @@
-# pure-sanity
+# Pure Sanity
 
 [![npm](https://img.shields.io/npm/v/pure-sanity)](https://www.npmjs.com/package/pure-sanity)
 [![license: MIT](https://img.shields.io/npm/l/pure-sanity)](https://github.com/GiacoCorsiglia/pure-sanity/blob/main/LICENSE)
 
-The browser's [HTML Sanitizer API](https://developer.mozilla.org/en-US/docs/Web/API/HTML_Sanitizer_API), for strings. Runs anywhere: Node.js, Deno, Bun, workers and browsers.
+The browser's [HTML Sanitizer API](https://developer.mozilla.org/en-US/docs/Web/API/HTML_Sanitizer_API), for strings. Runs anywhere: Node.js, Deno, Bun, workers and browsers.  Zero dependencies.
 
+**Important:** This package—including the README beyond this point—was written entirely by LLMs.  I designed the API, but haven't looked at the code.  It's an experiment.  On one hand, HTML sanitization seems eminently *verifiable*, as smart people have already written a spec and lots of test cases that pure-sanity reuses.  This makes it a great candidate for LLM implementation.  On the other hand, it's security sensitive.  How much do you trust the bots?
+
+- **Zero dependencies.**. No transitive dependencies, no bundled dependencies.
 - **Behaves like the browser.** Follows the WHATWG spec and is tested against the web-platform-tests, so a config that works in `setHTML` works here.
 - **Sanitizes while parsing.** It doesn't filter a finished tree, and the output is checked to parse back to the tree that was sanitized.
 - **Safe on hostile input.** Time is linear in the input, nesting is capped at 256, and no input blows up.
-- **Small and fast.** Zero dependencies, ~63 KB minified and gzipped, and about [3× faster than sanitize-html](https://github.com/GiacoCorsiglia/pure-sanity/blob/main/docs/BENCHMARKING.md#comparisons) on rich text.
+- **Small and fast.** ~63 KB minified and gzipped, and about [3× faster than sanitize-html](https://github.com/GiacoCorsiglia/pure-sanity/blob/main/docs/BENCHMARKING.md#comparisons) on rich text.
 
 ## Install
 

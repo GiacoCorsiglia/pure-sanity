@@ -3,8 +3,26 @@
   "version": "0.0.0",
   "private": true,
   "description": "Zero-dependency, spec-compliant HTML sanitizer in TypeScript",
+  "keywords": [
+    "html",
+    "sanitizer",
+    "sanitize",
+    "xss",
+    "sanitizer-api",
+    "sethtml",
+    "whatwg",
+    "security"
+  ],
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GiacoCorsiglia/pure-sanity.git"
+  },
+  "homepage": "https://github.com/GiacoCorsiglia/pure-sanity#readme",
+  "bugs": {
+    "url": "https://github.com/GiacoCorsiglia/pure-sanity/issues"
+  },
   "engines": {
     "node": ">=22.12"
   },

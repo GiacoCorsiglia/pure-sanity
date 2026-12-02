@@ -190,6 +190,9 @@ importers:
       isomorphic-dompurify:
         specifier: ^4.6.0
         version: 4.6.0
+      node:
+        specifier: runtime:22.22.0
+        version: runtime:22.22.0
       parse5:
         specifier: 8.0.1
         version: 8.0.1
@@ -1218,6 +1221,148 @@ packages:
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
     hasBin: true
 
+  node@runtime:22.22.0:
+    resolution:
+      type: variations
+      variants:
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-tatt7rjVS5c4A5qP/cR4HMS4GykeebINNgD4MNHWacs=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-aix-ppc64.tar.gz
+          targets:
+            - cpu: ppc64
+              os: aix
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-XtTbD88er4TZGtEkYmMdc79FdsE3fhktIi5IAmqQJkA=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-darwin-arm64.tar.gz
+          targets:
+            - cpu: arm64
+              os: darwin
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-XqUMnW3qPfo6u2ayZW96ThyM7yNDK1WNRftTjHtd7c4=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-darwin-x64.tar.gz
+          targets:
+            - cpu: x64
+              os: darwin
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-JbqV37locfou+XfxH5XqkIGMj6FcDyEQdx2wjUukI74=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-linux-arm64.tar.gz
+          targets:
+            - cpu: arm64
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-qSaE2HIFifGXdvsYbFo6TSc8E0NvyMRLYd0+7vgfDTo=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-linux-armv7l.tar.gz
+          targets:
+            - cpu: armv7l
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-VGgO7FmDMLmGOrN62kZFZBW3duRjRZWEdvzSISq98PM=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-linux-ppc64le.tar.gz
+          targets:
+            - cpu: ppc64le
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-myTMbdFxBnJdeWRa3wo7YvozEOTTCqERR90/4tgyXvQ=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-linux-s390x.tar.gz
+          targets:
+            - cpu: s390x
+              os: linux
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-wzw57ZyA3t3ed8lg0AEZkYueNSQm/WBLpBY41lJqR0Q=
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-linux-x64.tar.gz
+          targets:
+            - cpu: x64
+              os: linux
+        - resolution:
+            archive: zip
+            bin:
+              node: node.exe
+            integrity: sha256-W0T9QQ33tM0KGJGgWntgb4+32HhqlJl7mWo3LoJHjXo=
+            prefix: node-v22.22.0-win-arm64
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-win-arm64.zip
+          targets:
+            - cpu: arm64
+              os: win32
+        - resolution:
+            archive: zip
+            bin:
+              node: node.exe
+            integrity: sha256-yX+jdtK+zciGP808ot2ag6nzRo7nzPem0HbsZqZFx3o=
+            prefix: node-v22.22.0-win-x64
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-win-x64.zip
+          targets:
+            - cpu: x64
+              os: win32
+        - resolution:
+            archive: zip
+            bin:
+              node: node.exe
+            integrity: sha256-XX9s/FBHTPeEAnzp3av0egGY6ktYgwGrhnXejFYhckc=
+            prefix: node-v22.22.0-win-x86
+            type: binary
+            url: https://nodejs.org/download/release/v22.22.0/node-v22.22.0-win-x86.zip
+          targets:
+            - cpu: x86
+              os: win32
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-WI+XWbUcK0kXIlrgmFwYm0GBWOtFBK/i/rv9MHhrbKE=
+            type: binary
+            url: https://unofficial-builds.nodejs.org/download/release/v22.22.0/node-v22.22.0-linux-arm64-musl.tar.gz
+          targets:
+            - cpu: arm64
+              os: linux
+              libc: musl
+        - resolution:
+            archive: tarball
+            bin:
+              node: bin/node
+            integrity: sha256-xIAvCUF5BZIkn70B6fDkMTuZrrsh2IrcLbppM73D3Eg=
+            type: binary
+            url: https://unofficial-builds.nodejs.org/download/release/v22.22.0/node-v22.22.0-linux-x64-musl.tar.gz
+          targets:
+            - cpu: x64
+              os: linux
+              libc: musl
+    version: 22.22.0
+    hasBin: true
+
   obug@3.0.0:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
     engines: {node: '>=12.20.0'}
@@ -2222,6 +2367,8 @@ snapshots:
   mrmime@2.0.1: {}
 
   nanoid@3.3.20: {}
+
+  node@runtime:22.22.0: {}
 
   obug@3.0.0: {}
 

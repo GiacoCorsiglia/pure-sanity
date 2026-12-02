@@ -29,10 +29,9 @@ jobs:
         with:
           path: .cache/suites
           key: suites-${{ hashFiles('test/suites.json') }}
-      # pnpm from packageManager, Node, the store cache and a frozen install.
+      # pnpm, Node from devEngines, the store cache and a frozen install.
       - uses: pnpm/setup@v3
         with:
-          runtime: node@22.22.0
           cache: true
           save-cache: false
           require-lockfile: true

@@ -456,7 +456,7 @@ known rather than guessed.
 Builds the package and imports `dist/` as a user would. It checks that
 exactly the five names SPEC lists are exported, that `require()` of the
 ES module works on the oldest supported Node (CI runs this file on
-Node 22.12, fetched with `npx node@22.12.0`, which `engines` must match), that `dist/index.d.ts` is the public interface with the
+Node 22.12, fetched with `pnpm dlx node@22.12.0`, which `engines` must match), that `dist/index.d.ts` is the public interface with the
 internal export stripped, and that nothing else is published.
 
 ### Oracles

@@ -91,9 +91,11 @@ export type Checks = [
 })
 
 test('only dist/, the README, the license and package.json are published', () => {
-  const r = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' })
+  // pnpm, as the release workflow publishes with it (npm would also refuse
+  // to run on a Node other than devEngines.runtime's).
+  const r = spawnSync('pnpm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' })
   assert.equal(r.status, 0, r.stderr)
-  const files = (JSON.parse(r.stdout) as { files: { path: string }[] }[])[0]!.files.map((f) => f.path).sort()
+  const files = (JSON.parse(r.stdout) as { files: { path: string }[] }).files.map((f) => f.path).sort()
   assert.deepEqual(
     files.filter((f) => !/^LICENSE(\.md)?$/i.test(f)),
     ['README.md', 'dist/index.d.ts', 'dist/index.js', 'dist/index.js.map', 'package.json'],

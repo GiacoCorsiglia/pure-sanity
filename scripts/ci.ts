@@ -82,8 +82,8 @@ const JOBS: Record<string, () => void> = {
   },
   'package-oldest-node'() {
     run('pnpm', 'build')
-    // The oldest Node package.json supports, fetched by npx (the `node` package), so this runs the same locally.
-    tests('Package, Node 22.12', ['test/package/package.test.ts'], ['npx', '--yes', 'node@22.12.0', '--experimental-strip-types', '--no-warnings'])
+    // The oldest Node package.json supports, fetched by pnpm dlx (the `node` package), so this runs the same locally.
+    tests('Package, Node 22.12', ['test/package/package.test.ts'], ['pnpm', 'dlx', 'node@22.12.0', '--experimental-strip-types', '--no-warnings'])
   },
   'properties-weekly'() {
     // One seed for the whole run, printed, so a failure reruns with FC_SEED=<it>.

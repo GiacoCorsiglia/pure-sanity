@@ -25,8 +25,8 @@ jobs:
       id-token: write # OIDC, for trusted publishing and provenance
     timeout-minutes: 60 # backstop only
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: .cache/suites
           key: suites-${{ hashFiles('test/suites.json') }}

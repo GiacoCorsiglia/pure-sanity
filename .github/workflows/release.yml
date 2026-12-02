@@ -25,17 +25,17 @@ jobs:
     timeout-minutes: 60 # backstop only
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.22.0
-          cache: pnpm
-          registry-url: https://registry.npmjs.org
       - uses: actions/cache@v4
         with:
           path: .cache/suites
           key: suites-${{ hashFiles('test/suites.json') }}
-      - run: pnpm install --frozen-lockfile
+      # pnpm from packageManager, Node, the store cache and a frozen install.
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@22.22.0
+          cache: true
+          save-cache: false
+          require-lockfile: true
 
       - name: Check the tag matches package.json
         run: |
@@ -51,8 +51,13 @@ jobs:
       # pnpm pack resolves `catalog:` versions in package.json; npm publishes
       # the tarball, since trusted publishing needs npm 11.5.1 or later.
       - run: pnpm pack
-      - run: npm install -g npm@11.6.2
-      - run: npm publish pure-sanity-*.tgz --access public --provenance
+      - name: Publish
+        run: |
+          # A token only for a publish before trusted publishing is set up;
+          # without the NPM_TOKEN secret, npm authenticates by OIDC.
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
+          fi
+          npx --yes npm@11.6.2 publish pure-sanity-*.tgz --access public --provenance
         env:
-          # Only for a publish before trusted publishing is set up; unset afterwards.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -1,6 +1,6 @@
 {
   "name": "pure-sanity",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Zero-dependency, spec-compliant HTML sanitizer in TypeScript",
   "keywords": [
     "html",

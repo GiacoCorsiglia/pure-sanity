@@ -1,6 +1,6 @@
 # Publishes to npm when a GitHub release is published. The release's tag
 # must be `v` + package.json's version. npm authenticates this workflow by
-# OIDC (trusted publishing) and attaches a signed provenance statement
+# OIDC (trusted publishing), and pnpm attaches a signed provenance statement
 # linking the package to this commit and workflow run.
 name: Release
 
@@ -47,16 +47,15 @@ jobs:
       # Format, lint, typecheck, build and test, as CI's check job does.
       - run: node scripts/ci.ts check
 
-      # pnpm pack resolves `catalog:` versions in package.json; npm publishes
-      # the tarball, since trusted publishing needs npm 11.5.1 or later.
-      - run: pnpm pack
+      # pnpm resolves `catalog:` versions as it packs. The release checks out
+      # the tag (a detached HEAD), so skip pnpm's branch checks.
       - name: Publish
         run: |
           # A token only for a publish before trusted publishing is set up;
-          # without the NPM_TOKEN secret, npm authenticates by OIDC.
+          # without the NPM_TOKEN secret, pnpm authenticates by OIDC.
           if [ -n "$NPM_TOKEN" ]; then
             echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
           fi
-          npx --yes npm@11.6.2 publish pure-sanity-*.tgz --access public --provenance
+          pnpm publish --access public --provenance --no-git-checks
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

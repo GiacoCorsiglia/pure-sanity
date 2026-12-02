@@ -1,0 +1,58 @@
+# Publishes to npm when a GitHub release is published. The release's tag
+# must be `v` + package.json's version. npm authenticates this workflow by
+# OIDC (trusted publishing) and attaches a signed provenance statement
+# linking the package to this commit and workflow run.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # OIDC, for trusted publishing and provenance
+    timeout-minutes: 60 # backstop only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - uses: actions/cache@v4
+        with:
+          path: .cache/suites
+          key: suites-${{ hashFiles('test/suites.json') }}
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check the tag matches package.json
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match package.json ($version)" >&2
+            exit 1
+          fi
+
+      # Format, lint, typecheck, build and test, as CI's check job does.
+      - run: node scripts/ci.ts check
+
+      # pnpm pack resolves `catalog:` versions in package.json; npm publishes
+      # the tarball, since trusted publishing needs npm 11.5.1 or later.
+      - run: pnpm pack
+      - run: npm install -g npm@11.6.2
+      - run: npm publish pure-sanity-*.tgz --access public --provenance
+        env:
+          # Only for a publish before trusted publishing is set up; unset afterwards.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

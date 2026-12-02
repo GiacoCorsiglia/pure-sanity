@@ -1,7 +1,8 @@
-# Publishes to npm when a GitHub release is published. The release's tag
-# must be `v` + package.json's version. npm authenticates this workflow by
-# OIDC (trusted publishing), and pnpm attaches a signed provenance statement
-# linking the package to this commit and workflow run.
+# Stages a version on npm when a GitHub release is published; approve it on
+# npmjs.com to publish it. The release's tag must be `v` + package.json's
+# version. npm authenticates this workflow by OIDC (trusted publishing), and
+# pnpm attaches a signed provenance statement linking the package to this
+# commit and workflow run.
 name: Release
 
 on:
@@ -47,15 +48,9 @@ jobs:
       # Format, lint, typecheck, build and test, as CI's check job does.
       - run: node scripts/ci.ts check
 
-      # pnpm resolves `catalog:` versions as it packs. The release checks out
-      # the tag (a detached HEAD), so skip pnpm's branch checks.
-      - name: Publish
-        run: |
-          # A token only for a publish before trusted publishing is set up;
-          # without the NPM_TOKEN secret, pnpm authenticates by OIDC.
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
-          fi
-          pnpm publish --access public --provenance --no-git-checks
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Stages the version: it goes live only once a maintainer approves it
+      # with 2FA on npmjs.com ("Staged Packages"); the trusted publisher
+      # allows only staging. pnpm resolves `catalog:` versions as it packs.
+      # The release checks out the tag (a detached HEAD), so skip pnpm's
+      # branch checks.
+      - run: pnpm stage publish --access public --provenance --no-git-checks

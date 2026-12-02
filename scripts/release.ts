@@ -1,6 +1,6 @@
 // `pnpm run release <version>`: cuts a release. The GitHub release it creates
-// starts .github/workflows/release.yml, which checks, builds and publishes
-// to npm.
+// starts .github/workflows/release.yml, which checks, builds and stages it on
+// npm; approve it on npmjs.com ("Staged Packages", 2FA) to publish it.
 //   pnpm run release patch            0.1.0 → 0.1.1 (also minor, major, prerelease, …)
 //   pnpm run release 0.2.0            an exact version
 //   pnpm run release prerelease --preid rc
@@ -62,6 +62,7 @@ try {
   throw e
 }
 
-console.log(
-  `\nReleased ${tag}. The publish workflow is running: gh run watch $(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')`,
-)
+console.log(`
+Released ${tag} on GitHub. The release workflow is running:
+  gh run watch $(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+When it finishes, approve ${tag} on npmjs.com ("Staged Packages") to publish it.`)
